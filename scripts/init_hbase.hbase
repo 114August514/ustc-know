@@ -1,0 +1,15 @@
+# Idempotent HBase table setup for USTC Campus Search Engine
+unless exists('ustc_docs')
+  create 'ustc_docs', {NAME => 'meta', COMPRESSION => 'NONE', VERSIONS => 1}, {NAME => 'content', COMPRESSION => 'NONE', VERSIONS => 1}
+end
+
+unless exists('ustc_inverted_index')
+  create 'ustc_inverted_index', {NAME => 'df', VERSIONS => 1}, {NAME => 'p', VERSIONS => 1}
+end
+
+unless exists('ustc_meta')
+  create 'ustc_meta', {NAME => 's', VERSIONS => 1}
+end
+
+list
+exit

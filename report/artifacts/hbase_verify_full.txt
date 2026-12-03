@@ -1,0 +1,28 @@
+hbase:001:0> count 'ustc_docs'
+Current count: 1000, row: 5c_fusep_20a317dd9e2dc935
+Current count: 2000, row: c0_zhb_8d8960c184344aed
+2638 row(s)
+Took 0.2849 seconds
+=> 2638
+hbase:002:0> get 'ustc_meta', 'corpus_stats'
+COLUMN  CELL
+ s:avg_title_dl timestamp=2026-11-24T23:33:49.783, value=9.7358
+ s:avgdl timestamp=2026-11-24T23:33:49.783, value=643.5777
+ s:built_at timestamp=2026-11-24T23:33:49.783, value=2026-11-24T15:33:49Z
+ s:doc_count timestamp=2026-11-24T23:33:49.783, value=2638
+ s:doc_kind_counts timestamp=2026-11-24T23:33:49.783, value={"general": 1136, "notice": 552, "guide": 189, "form": 443, "curriculum": 177, "policy": 141}
+ s:doc_type_counts timestamp=2026-11-24T23:33:49.783, value={"html": 1661, "xlsx": 31, "docx": 233, "doc": 290, "pdf": 333, "pptx": 30, "zip": 34, "ppt": 1, "xls": 25}
+ s:region_buckets timestamp=2026-11-24T23:33:49.783, value={"00-3f": 700, "40-7f": 676, "80-bf": 606, "c0-ff": 656}
+ s:run_id timestamp=2026-11-24T23:33:49.783, value=expanded_20261124
+ s:site_counts timestamp=2026-11-24T23:33:49.783, value={"saids": 103, "teach": 150, "finance": 35, "stuhome": 138, "bwc": 35, "young": 87, "zsb": 30, "job": 161, "yz": 11, "press": 31, "zhc": 35, "math": 168, "sz": 101, "ispc": 82, "zhb": 116, "ustcnet": 78, "vista": 166, "cs": 133, "cybersec": 135, "sse": 163, "fusep": 21, "sgy": 65, "sist": 169, "iat": 120, "lib": 170, "scc": 135}
+ s:term_count timestamp=2026-11-24T23:33:49.783, value=73309
+1 row(s)
+Took 0.0570 seconds
+hbase:003:0> scan 'hbase:meta', {FILTER => "PrefixFilter('ustc_docs,')", COLUMNS => ['info:regioninfo']}
+ROW  COLUMN+CELL
+ ustc_docs,40,1795534387965.748d0cf715067c97d5a33f50ab245454. column=info:regioninfo, timestamp=2026-11-24T23:33:08.754, value={ENCODED => 748d0cf715067c97d5a33f50ab245454, NAME => 'ustc_docs,40,1795534387965.748d0cf715067c97d5a33f50ab245454.', STARTKEY => '40', ENDKEY => '80'}
+ ustc_docs,80,1795534387965.fdeb88d9ed22fc94cb8cffa598be3a95. column=info:regioninfo, timestamp=2026-11-24T23:33:08.755, value={ENCODED => fdeb88d9ed22fc94cb8cffa598be3a95, NAME => 'ustc_docs,80,1795534387965.fdeb88d9ed22fc94cb8cffa598be3a95.', STARTKEY => '80', ENDKEY => 'c0'}
+ ustc_docs,c0,1795534387965.3015705de9b4944a3e9a2218efb36ee5. column=info:regioninfo, timestamp=2026-11-24T23:33:08.772, value={ENCODED => 3015705de9b4944a3e9a2218efb36ee5, NAME => 'ustc_docs,c0,1795534387965.3015705de9b4944a3e9a2218efb36ee5.', STARTKEY => 'c0', ENDKEY => ''}
+3 row(s)
+Took 0.0084 seconds
+hbase:004:0> exit

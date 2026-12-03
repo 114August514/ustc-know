@@ -1,0 +1,32 @@
+# Big-data runtime & Python/JS environments
+.runtime/
+.venv/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+web/node_modules/
+web/dist/
+
+# Logs, PIDs & local secrets
+derby.log
+*.log
+.env
+.env.*
+
+# Runtime state & large local data (distribute offline packs via USTC Pan)
+data/runtime/
+data/logs/
+data/pids/
+data/files/
+data/exports/*.sqlite
+data/exports/*.sqlite-*
+data/exports/*.json
+data/corpus/*.jsonl
+!data/corpus/smoke.jsonl
+
+# Generated design preview artifacts & screenshots
+web/design/before/
+web/design/after/
+web/design/demo.html
+web/design/demo.css

@@ -1,0 +1,29 @@
+# Idempotent / resettable HBase table setup with 4-region pre-splitting on salted ustc_docs RowKeys
+# Usage:
+#   hbase shell scripts/init_hbase_presplit.hbase
+#   RESET_HBASE=1 hbase shell scripts/init_hbase_presplit.hbase
+
+def recreate_if_needed(name)
+  if ENV['RESET_HBASE'] == '1' && exists(name)
+    disable(name)
+    drop(name)
+  end
+end
+
+recreate_if_needed('ustc_docs')
+unless exists('ustc_docs')
+  create 'ustc_docs', {NAME => 'meta', COMPRESSION => 'NONE', VERSIONS => 1}, {NAME => 'content', COMPRESSION => 'NONE', VERSIONS => 1}, SPLITS => ['40', '80', 'c0']
+end
+
+recreate_if_needed('ustc_inverted_index')
+unless exists('ustc_inverted_index')
+  create 'ustc_inverted_index', {NAME => 'df', VERSIONS => 1}, {NAME => 'p', VERSIONS => 1}
+end
+
+recreate_if_needed('ustc_meta')
+unless exists('ustc_meta')
+  create 'ustc_meta', {NAME => 's', VERSIONS => 1}
+end
+
+list
+exit

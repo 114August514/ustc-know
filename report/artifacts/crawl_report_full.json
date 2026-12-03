@@ -1,0 +1,532 @@
+{
+  "generated_at": "2026-11-24T08:52:56Z",
+  "total_docs": 842,
+  "total_elapsed_sec": 556.35,
+  "site_count": 26,
+  "active_sites": 26,
+  "doc_types": {
+    "html": 511,
+    "xlsx": 14,
+    "docx": 102,
+    "doc": 91,
+    "pdf": 107,
+    "zip": 2,
+    "pptx": 8,
+    "xls": 6,
+    "ppt": 1
+  },
+  "parse_status": {
+    "complete": 821,
+    "metadata_only": 3,
+    "partial": 13,
+    "js_only": 1,
+    "unreadable_scan": 4
+  },
+  "sites": [
+    {
+      "id": "saids",
+      "name": "人工智能与数据科学学院",
+      "dept_type": "college",
+      "opportunity_relevant": true,
+      "total": 33,
+      "html_count": 20,
+      "attachment_count": 13,
+      "doc_types": {
+        "html": 20,
+        "xlsx": 3,
+        "docx": 5,
+        "doc": 5
+      },
+      "parse_status": {
+        "complete": 33
+      },
+      "elapsed_sec": 71.14
+    },
+    {
+      "id": "zsb",
+      "name": "中科大本科生招生网",
+      "dept_type": "admin",
+      "opportunity_relevant": false,
+      "total": 30,
+      "html_count": 20,
+      "attachment_count": 10,
+      "doc_types": {
+        "html": 20,
+        "pdf": 10
+      },
+      "parse_status": {
+        "complete": 30
+      },
+      "elapsed_sec": 56.24
+    },
+    {
+      "id": "job",
+      "name": "中科大就业信息网",
+      "dept_type": "admin",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "docx": 9,
+        "doc": 4,
+        "zip": 1,
+        "pdf": 1
+      },
+      "parse_status": {
+        "complete": 34,
+        "metadata_only": 1
+      },
+      "elapsed_sec": 28.95
+    },
+    {
+      "id": "teach",
+      "name": "中科大教务处",
+      "dept_type": "admin",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "doc": 3,
+        "pdf": 6,
+        "pptx": 5,
+        "docx": 1
+      },
+      "parse_status": {
+        "complete": 35
+      },
+      "elapsed_sec": 80.8
+    },
+    {
+      "id": "finance",
+      "name": "中科大财务处",
+      "dept_type": "admin",
+      "opportunity_relevant": false,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "pdf": 15
+      },
+      "parse_status": {
+        "complete": 35
+      },
+      "elapsed_sec": 115.12
+    },
+    {
+      "id": "stuhome",
+      "name": "中科大学工在线",
+      "dept_type": "admin",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "doc": 4,
+        "docx": 5,
+        "pdf": 5,
+        "zip": 1
+      },
+      "parse_status": {
+        "complete": 33,
+        "partial": 1,
+        "metadata_only": 1
+      },
+      "elapsed_sec": 92.7
+    },
+    {
+      "id": "yz",
+      "name": "中科大研究生招生在线",
+      "dept_type": "admin",
+      "opportunity_relevant": true,
+      "total": 11,
+      "html_count": 11,
+      "attachment_count": 0,
+      "doc_types": {
+        "html": 11
+      },
+      "parse_status": {
+        "complete": 11
+      },
+      "elapsed_sec": 9.07
+    },
+    {
+      "id": "bwc",
+      "name": "中科大保卫与校园管理处",
+      "dept_type": "admin",
+      "opportunity_relevant": false,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "doc": 4,
+        "docx": 10,
+        "xlsx": 1
+      },
+      "parse_status": {
+        "complete": 35
+      },
+      "elapsed_sec": 70.49
+    },
+    {
+      "id": "press",
+      "name": "中科大出版社",
+      "dept_type": "support",
+      "opportunity_relevant": false,
+      "total": 31,
+      "html_count": 20,
+      "attachment_count": 11,
+      "doc_types": {
+        "html": 20,
+        "doc": 8,
+        "docx": 3
+      },
+      "parse_status": {
+        "complete": 31
+      },
+      "elapsed_sec": 56.69
+    },
+    {
+      "id": "ispc",
+      "name": "中科大信息科学实验中心",
+      "dept_type": "support",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "pdf": 5,
+        "doc": 7,
+        "docx": 1,
+        "xls": 2
+      },
+      "parse_status": {
+        "complete": 30,
+        "partial": 5
+      },
+      "elapsed_sec": 64.99
+    },
+    {
+      "id": "zhb",
+      "name": "中科大科技成果转化处",
+      "dept_type": "admin",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "pdf": 10,
+        "doc": 2,
+        "docx": 3
+      },
+      "parse_status": {
+        "complete": 35
+      },
+      "elapsed_sec": 64.65
+    },
+    {
+      "id": "young",
+      "name": "中科大校团委青春科大",
+      "dept_type": "admin",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "docx": 8,
+        "doc": 3,
+        "xlsx": 3,
+        "pdf": 1
+      },
+      "parse_status": {
+        "complete": 35
+      },
+      "elapsed_sec": 90.98
+    },
+    {
+      "id": "vista",
+      "name": "中科大国合部",
+      "dept_type": "admin",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "doc": 7,
+        "docx": 7,
+        "pdf": 1
+      },
+      "parse_status": {
+        "complete": 34,
+        "js_only": 1
+      },
+      "elapsed_sec": 39.18
+    },
+    {
+      "id": "ustcnet",
+      "name": "中科大网络信息中心",
+      "dept_type": "support",
+      "opportunity_relevant": true,
+      "total": 31,
+      "html_count": 20,
+      "attachment_count": 11,
+      "doc_types": {
+        "html": 20,
+        "pdf": 6,
+        "docx": 4,
+        "doc": 1
+      },
+      "parse_status": {
+        "complete": 29,
+        "partial": 1,
+        "unreadable_scan": 1
+      },
+      "elapsed_sec": 76.6
+    },
+    {
+      "id": "zhc",
+      "name": "中科大资产与后勤保障处",
+      "dept_type": "admin",
+      "opportunity_relevant": false,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "doc": 5,
+        "xlsx": 1,
+        "docx": 6,
+        "pdf": 1,
+        "ppt": 1,
+        "pptx": 1
+      },
+      "parse_status": {
+        "complete": 34,
+        "metadata_only": 1
+      },
+      "elapsed_sec": 43.87
+    },
+    {
+      "id": "cs",
+      "name": "中科大计算机科学与技术学院",
+      "dept_type": "college",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "docx": 9,
+        "xls": 2,
+        "pdf": 2,
+        "doc": 2
+      },
+      "parse_status": {
+        "complete": 34,
+        "partial": 1
+      },
+      "elapsed_sec": 31.58
+    },
+    {
+      "id": "cybersec",
+      "name": "中科大网络空间安全学院",
+      "dept_type": "college",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "docx": 10,
+        "doc": 4,
+        "pdf": 1
+      },
+      "parse_status": {
+        "complete": 35
+      },
+      "elapsed_sec": 73.55
+    },
+    {
+      "id": "sgy",
+      "name": "中科大少年班学院",
+      "dept_type": "college",
+      "opportunity_relevant": true,
+      "total": 20,
+      "html_count": 20,
+      "attachment_count": 0,
+      "doc_types": {
+        "html": 20
+      },
+      "parse_status": {
+        "complete": 20
+      },
+      "elapsed_sec": 23.01
+    },
+    {
+      "id": "math",
+      "name": "中科大数学科学学院",
+      "dept_type": "college",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "pdf": 5,
+        "docx": 8,
+        "doc": 1,
+        "xlsx": 1
+      },
+      "parse_status": {
+        "complete": 35
+      },
+      "elapsed_sec": 72.91
+    },
+    {
+      "id": "sist",
+      "name": "中科大信息科学技术学院",
+      "dept_type": "college",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "docx": 4,
+        "doc": 7,
+        "pdf": 4
+      },
+      "parse_status": {
+        "complete": 31,
+        "partial": 1,
+        "unreadable_scan": 3
+      },
+      "elapsed_sec": 29.38
+    },
+    {
+      "id": "sz",
+      "name": "中科大苏州高等研究院",
+      "dept_type": "research_inst",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "docx": 6,
+        "pdf": 6,
+        "doc": 3
+      },
+      "parse_status": {
+        "complete": 34,
+        "partial": 1
+      },
+      "elapsed_sec": 40.48
+    },
+    {
+      "id": "sse",
+      "name": "中科大软件学院",
+      "dept_type": "college",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "doc": 11,
+        "xls": 2,
+        "pdf": 1,
+        "docx": 1
+      },
+      "parse_status": {
+        "complete": 35
+      },
+      "elapsed_sec": 29.63
+    },
+    {
+      "id": "iat",
+      "name": "中科大先进技术研究院",
+      "dept_type": "research_inst",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "doc": 8,
+        "xlsx": 5,
+        "docx": 2
+      },
+      "parse_status": {
+        "complete": 34,
+        "partial": 1
+      },
+      "elapsed_sec": 32.58
+    },
+    {
+      "id": "lib",
+      "name": "中国科大图书馆",
+      "dept_type": "support",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "pdf": 14,
+        "doc": 1
+      },
+      "parse_status": {
+        "complete": 34,
+        "partial": 1
+      },
+      "elapsed_sec": 139.52
+    },
+    {
+      "id": "scc",
+      "name": "中国科大超级计算中心",
+      "dept_type": "support",
+      "opportunity_relevant": true,
+      "total": 35,
+      "html_count": 20,
+      "attachment_count": 15,
+      "doc_types": {
+        "html": 20,
+        "pdf": 13,
+        "pptx": 2
+      },
+      "parse_status": {
+        "complete": 34,
+        "partial": 1
+      },
+      "elapsed_sec": 72.3
+    },
+    {
+      "id": "fusep",
+      "name": "中国科大 FuSEP 科研交流项目",
+      "dept_type": "research_inst",
+      "opportunity_relevant": true,
+      "total": 21,
+      "html_count": 20,
+      "attachment_count": 1,
+      "doc_types": {
+        "html": 20,
+        "doc": 1
+      },
+      "parse_status": {
+        "complete": 21
+      },
+      "elapsed_sec": 233.99
+    }
+  ]
+}

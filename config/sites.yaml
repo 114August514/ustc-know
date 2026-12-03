@@ -1,0 +1,364 @@
+defaults:
+  delay_sec: 0.25
+  max_pages: 50
+  max_files: 40
+
+sites:
+  # === 23 个大作业参考网站 ===
+  - id: saids
+    name: 人工智能与数据科学学院
+    dept_type: college
+    seed_urls:
+      - https://saids.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - saids.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 80
+    delay_sec: 0.25
+
+  - id: zsb
+    name: 中科大本科生招生网
+    dept_type: admin
+    seed_urls:
+      - https://zsb.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - zsb.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 3
+    max_pages: 30
+    max_files: 25
+    delay_sec: 0.35
+
+  - id: job
+    name: 中科大就业信息网
+    dept_type: admin
+    seed_urls:
+      - https://www.job.ustc.edu.cn/
+    allowed_hosts:
+      - www.job.ustc.edu.cn
+      - job.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 80
+    delay_sec: 0.25
+
+  - id: teach
+    name: 中科大教务处
+    dept_type: admin
+    seed_urls:
+      - https://www.teach.ustc.edu.cn/
+      - https://www.teach.ustc.edu.cn/download/all
+      - https://www.teach.ustc.edu.cn/category/notice
+      - https://www.teach.ustc.edu.cn/category/document/doc-administration
+    allowed_hosts:
+      - www.teach.ustc.edu.cn
+      - teach.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 80
+    delay_sec: 0.25
+
+  - id: finance
+    name: 中科大财务处
+    dept_type: admin
+    seed_urls:
+      - https://finance.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - finance.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 3
+    max_pages: 30
+    max_files: 25
+    delay_sec: 0.35
+
+  - id: stuhome
+    name: 中科大学工在线
+    dept_type: admin
+    seed_urls:
+      - https://stuhome.ustc.edu.cn/main.htm
+      - https://stuhome.ustc.edu.cn/2316/list.htm
+      - https://stuhome.ustc.edu.cn/2301/list.htm
+    allowed_hosts:
+      - stuhome.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 80
+    delay_sec: 0.25
+
+  - id: yz
+    name: 中科大研究生招生在线
+    dept_type: admin
+    seed_urls:
+      - https://yz.ustc.edu.cn/
+    allowed_hosts:
+      - yz.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 65
+    max_files: 55
+    delay_sec: 0.25
+
+  - id: bwc
+    name: 中科大保卫与校园管理处
+    dept_type: admin
+    seed_urls:
+      - https://bwc.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - bwc.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 3
+    max_pages: 30
+    max_files: 25
+    delay_sec: 0.35
+
+  - id: press
+    name: 中科大出版社
+    dept_type: support
+    seed_urls:
+      - https://press.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - press.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 3
+    max_pages: 30
+    max_files: 25
+    delay_sec: 0.35
+
+  - id: ispc
+    name: 中科大信息科学实验中心
+    dept_type: support
+    seed_urls:
+      - https://ispc.ustc.edu.cn/main.htm
+      - https://ispc.ustc.edu.cn/_web/main.psp
+    allowed_hosts:
+      - ispc.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 65
+    max_files: 55
+    delay_sec: 0.25
+
+  - id: zhb
+    name: 中科大科技成果转化处
+    dept_type: admin
+    seed_urls:
+      - https://zhb.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - zhb.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 65
+    max_files: 55
+    delay_sec: 0.25
+
+  - id: young
+    name: 中科大校团委青春科大
+    dept_type: admin
+    seed_urls:
+      - https://young.ustc.edu.cn/main.htm
+      - https://young.ustc.edu.cn/xtwryxx/list.htm
+    allowed_hosts:
+      - young.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 65
+    max_files: 55
+    delay_sec: 0.25
+
+  - id: vista
+    name: 中科大国合部
+    dept_type: admin
+    seed_urls:
+      - https://oic.ustc.edu.cn/
+      - https://oic.ustc.edu.cn/download/
+      - https://vista.ustc.edu.cn/
+    allowed_hosts:
+      - vista.ustc.edu.cn
+      - oic.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 80
+    delay_sec: 0.25
+
+  - id: ustcnet
+    name: 中科大网络信息中心
+    dept_type: support
+    seed_urls:
+      - https://ustcnet.ustc.edu.cn/main.htm
+      - https://ustcnet.ustc.edu.cn/33490/list.htm
+    allowed_hosts:
+      - ustcnet.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 65
+    max_files: 55
+    delay_sec: 0.25
+
+  - id: zhc
+    name: 中科大资产与后勤保障处
+    dept_type: admin
+    seed_urls:
+      - https://zhc.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - zhc.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 3
+    max_pages: 30
+    max_files: 25
+    delay_sec: 0.35
+
+  - id: cs
+    name: 中科大计算机科学与技术学院
+    dept_type: college
+    seed_urls:
+      - https://cs.ustc.edu.cn/main.htm
+      - https://cs.ustc.edu.cn/20158/list.htm
+      - https://cs.ustc.edu.cn/20165/list.htm
+      - https://cs.ustc.edu.cn/20166/list.htm
+    allowed_hosts:
+      - cs.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 80
+    delay_sec: 0.25
+
+  - id: cybersec
+    name: 中科大网络空间安全学院
+    dept_type: college
+    seed_urls:
+      - https://cybersec.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - cybersec.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 80
+    delay_sec: 0.25
+
+  - id: sgy
+    name: 中科大少年班学院
+    dept_type: college
+    seed_urls:
+      - https://sgy.ustc.edu.cn/main.htm
+      - https://sgy.ustc.edu.cn/37821/list.htm
+      - https://sgy.ustc.edu.cn/37833/list.htm
+    allowed_hosts:
+      - sgy.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 65
+    max_files: 55
+    delay_sec: 0.25
+
+  - id: math
+    name: 中科大数学科学学院
+    dept_type: college
+    seed_urls:
+      - https://math.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - math.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 80
+    delay_sec: 0.25
+
+  - id: sist
+    name: 中科大信息科学技术学院
+    dept_type: college
+    seed_urls:
+      - https://sist.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - sist.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 80
+    delay_sec: 0.25
+
+  - id: sz
+    name: 中科大苏州高等研究院
+    dept_type: research_inst
+    seed_urls:
+      - https://sz.ustc.edu.cn/index.html
+    allowed_hosts:
+      - sz.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 65
+    max_files: 55
+    delay_sec: 0.25
+
+  - id: sse
+    name: 中科大软件学院
+    dept_type: college
+    seed_urls:
+      - https://sse.ustc.edu.cn/?pageid=210/main.htm
+    allowed_hosts:
+      - sse.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 80
+    delay_sec: 0.25
+
+  - id: iat
+    name: 中科大先进技术研究院
+    dept_type: research_inst
+    seed_urls:
+      - https://iat.ustc.edu.cn/iat/index.html
+    allowed_hosts:
+      - iat.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 65
+    max_files: 55
+    delay_sec: 0.25
+
+  # === 扩展高价值站点（科研、国际交流与学生活动入口） ===
+  - id: lib
+    name: 中国科大图书馆
+    dept_type: support
+    seed_urls:
+      - https://lib.ustc.edu.cn/
+    allowed_hosts:
+      - lib.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 80
+    delay_sec: 0.25
+
+  - id: scc
+    name: 中国科大超级计算中心
+    dept_type: support
+    seed_urls:
+      - https://scc.ustc.edu.cn/
+      - https://scc.ustc.edu.cn/40921/list.htm
+    allowed_hosts:
+      - scc.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 80
+    delay_sec: 0.25
+
+  - id: fusep
+    name: 中国科大 FuSEP 科研交流项目
+    dept_type: research_inst
+    seed_urls:
+      - https://fusep.ustc.edu.cn/fusep/
+    allowed_hosts:
+      - fusep.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 3
+    max_pages: 30
+    max_files: 25
+    delay_sec: 0.35
