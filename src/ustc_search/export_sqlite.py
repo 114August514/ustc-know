@@ -278,7 +278,7 @@ def search_sqlite_fts(db_path: Path, query: str, limit: int = 10) -> list[dict]:
             SELECT d.doc_id, d.title, d.url, d.parent_page_url, d.site_name,
                    d.doc_type, d.doc_kind, d.doc_year, d.published_at, d.collected_at,
                    d.parse_status, d.summary,
-                   bm25(docs_fts, 5.0, 1.0) AS rank_score
+                   bm25(docs_fts, 0.0, 5.0, 1.0) AS rank_score
             FROM docs_fts
             JOIN docs d ON d.doc_id = docs_fts.doc_id
             WHERE docs_fts MATCH ?
