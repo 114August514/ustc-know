@@ -5,6 +5,7 @@
 - 产品与交互升级规划：[PRODUCT_PLAN.md](PRODUCT_PLAN.md)
 - 里程碑与推进计划：[PLAN.md](PLAN.md)
 - 前端设计规范：[web/DESIGN.md](web/DESIGN.md)
+- 离线验证、索引重建及 Windows/WSL 说明：[docs/VALIDATION.md](docs/VALIDATION.md)
 
 ## 端到端架构
 
