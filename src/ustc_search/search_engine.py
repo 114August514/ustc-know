@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 import yaml
 
-from ustc_search.enrichment import classify_doc_kind, extract_doc_year, resolve_local_file
+from ustc_search.enrichment import classify_doc_kind, extract_doc_year, resolve_local_file, valid_newer_version
 from ustc_search.hbase_client import DEFAULT_HBASE_REST_URL, HBaseRestClient
 from ustc_search.schema import make_row_key
 from ustc_search.tokenizer import tokenize_text
@@ -43,6 +43,28 @@ def _safe_json(raw: str | None, default: Any) -> Any:
         return json.loads(raw)
     except (json.JSONDecodeError, TypeError):
         return default
+
+
+def _validate_cached_version_hints(doc: dict) -> dict:
+    """Apply current version rules to hints saved by older index exporters."""
+    def valid_hint(candidate: Any) -> bool:
+        if not isinstance(candidate, dict):
+            return False
+        # Legacy references were computed with their source snapshot but did
+        # not retain the target's collection date. Use the source collection
+        # date as a conservative bound until the index is rebuilt. New refs
+        # retain their own date, including editions collected in later runs.
+        if not candidate.get("collected_at"):
+            candidate = {**candidate, "collected_at": doc.get("collected_at")}
+        return valid_newer_version(doc, candidate)
+
+    newer = doc.get("newer_version")
+    if not valid_hint(newer):
+        doc["newer_version"] = None
+    for related in doc.get("related_docs") or []:
+        if isinstance(related, dict) and related.get("is_newer"):
+            related["is_newer"] = valid_hint(related)
+    return doc
 
 
 def _matches_filter(value: str | None, filter_spec: str | None) -> bool:
@@ -342,13 +364,13 @@ class HBaseSearchEngine:
         if not candidates:
             return {"backend": "hbase", "query": raw_query, "terms": query_terms, "total_candidates": 0, "hits": []}
 
-        has_filters = any([site_id, dept_type, doc_type, doc_kind, year, opportunity_only, attachments_only])
-        fetch_cap = max(limit * 8, 160) if has_filters or sort_by == "newest" else max(limit * 4, 80)
-        top_candidates = candidates[:fetch_cap]
-        doc_rows = self.hbase.multi_get("ustc_docs", [c["row_key"] for c in top_candidates])
+        # Metadata filters, newest ordering, and final score bonuses can promote
+        # any candidate. The REST client batches multigets, so fetch the complete
+        # match set before applying the result limit.
+        doc_rows = self.hbase.multi_get("ustc_docs", [c["row_key"] for c in candidates])
 
         pairs: list[tuple[dict, dict, str]] = []
-        for cand in top_candidates:
+        for cand in candidates:
             rk = cand["row_key"]
             cols = doc_rows.get(rk)
             if not cols:
@@ -428,7 +450,7 @@ class HBaseSearchEngine:
         }
         if include_body:
             data["content_text"] = cols.get("content:body", "")
-        return data
+        return _validate_cached_version_hints(data)
 
 
 class SQLiteSearchEngine:
@@ -445,7 +467,7 @@ class SQLiteSearchEngine:
     def _connect(self) -> sqlite3.Connection:
         if not self.db_path.is_file():
             raise FileNotFoundError(f"SQLite index not found: {self.db_path}")
-        conn = sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)
+        conn = sqlite3.connect(f"{self.db_path.resolve().as_uri()}?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row
         return conn
 
@@ -600,14 +622,15 @@ class SQLiteSearchEngine:
 
             rows = conn.execute(
                 """
-                SELECT d.*, bm25(docs_fts, 5.0, 1.0) AS rank_score
+                SELECT d.*, bm25(docs_fts, 0.0, 5.0, 1.0) AS rank_score
                 FROM docs_fts
                 JOIN docs d ON d.doc_id = docs_fts.doc_id
                 WHERE docs_fts MATCH ?
                 ORDER BY rank_score
-                LIMIT ?
                 """,
-                (fts_expr, max(limit * 10, 220)),
+                # Keep all matches for metadata filtering and final reranking;
+                # a relevance cutoff here also breaks sort_by="newest".
+                (fts_expr,),
             ).fetchall()
         finally:
             conn.close()
@@ -708,7 +731,7 @@ class SQLiteSearchEngine:
         }
         if include_body:
             data["content_text"] = row["content_text"] or ""
-        return data
+        return _validate_cached_version_hints(data)
 
 
 class HybridSearchEngine:

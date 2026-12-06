@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections import Counter, defaultdict
+from datetime import date
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from ustc_search.tokenizer import compute_idf, tokenize_text
 
@@ -257,24 +260,114 @@ def build_term_weights_from_docs(docs: list[dict], top_terms: int = 40) -> dict[
     return weights_map
 
 
-def _is_candidate_newer(base: dict, cand: dict, sim: float) -> bool:
-    if sim < 0.26:
-        return False
-    b_year = base.get("doc_year")
-    c_year = cand.get("doc_year")
-    b_pub = base.get("published_at") or ""
-    c_pub = cand.get("published_at") or ""
+_NAVIGATION_PATH_RE = re.compile(
+    r"(?:^|/)(?:main|index|default|home|list\d*|list[_-]\d+)"
+    r"(?:\.(?:html?|aspx?|php|psp))?$|"
+    r"(?:^|/)(?:downloads?(?:/all)?|notices?|news|archives?|categories|faculty)/?$",
+    re.IGNORECASE,
+)
+_GENERIC_TITLES = {
+    "首页", "主页", "通知公告", "新闻动态", "文档下载", "资料下载", "下载中心",
+    "规章制度", "办事指南", "招生信息", "招生工作", "本科生", "研究生", "教授",
+    "副教授", "学院简介", "学院动态", "部门介绍", "联系我们", "点击此处手动下载",
+    "立即下载", "下载", "提示信息",
+}
+_WEBPLUS_DATE_RE = re.compile(r"/(\d{4})/(\d{2})(\d{2})/[^/]+/page\.html?$", re.IGNORECASE)
 
-    if b_year is not None and c_year is not None:
-        if c_year > b_year:
-            return True
-        if c_year == b_year and len(b_pub) == 10 and len(c_pub) == 10 and c_pub > b_pub:
-            return True
-        return False
 
-    if b_year is None and c_year is not None and c_year >= 2024 and sim >= 0.40:
+def _version_family_title(title: str) -> str:
+    """Keep document identity while removing only explicit year/edition decorations."""
+    text = unicodedata.normalize("NFKC", title or "").casefold().strip()
+    text = re.sub(r"\.(?:pdf|docx?|xlsx?|pptx?|zip)\s*$", "", text)
+    text = re.sub(r"^附件\s*[\d一二三四五六七八九十]+\s*[:、.\-]?\s*", "", text)
+    text = re.sub(r"(?:19|20)\d{2}\s*[-/—至]\s*(?:19|20)\d{2}\s*学年", "", text)
+    text = re.sub(r"(?:19|20)\d{2}\s*(?:年度|学年|年|届|级)?\s*(?:修订|修正|更新)?\s*版?", "", text)
+    text = re.sub(r"\bv(?:ersion)?\s*\d+(?:\.\d+)*\b", "", text)
+    text = re.sub(r"第\s*[\d一二三四五六七八九十]+\s*版", "", text)
+    text = re.sub(r"(?:修订|修正|更新)(?:版|本)?", "", text)
+    return re.sub(r"[\W_]+", "", text)
+
+
+def _is_navigation_doc(doc: dict) -> bool:
+    if doc.get("doc_type") != "html":
+        return False
+    try:
+        # Query strings/fragments must not hide main.htm or list.htm endpoints.
+        path = unquote(urlsplit(doc.get("url") or "").path).rstrip("/")
+    except ValueError:
         return True
-    return False
+    if not path or _NAVIGATION_PATH_RE.search(path):
+        return True
+    title = _version_family_title(doc.get("title") or "")
+    site_title = _version_family_title(doc.get("site_name") or "")
+    # The corpus alternates between the university's full name and abbreviations.
+    university_prefix = r"^(?:中国科学技术大学|中国科大|中科大|ustc)"
+    return title in _GENERIC_TITLES or re.sub(university_prefix, "", title) == re.sub(
+        university_prefix, "", site_title
+    )
+
+
+def _version_publication_date(doc: dict) -> date | None:
+    """Validate explicit publication metadata; never infer a date from content/doc_year."""
+    raw = doc.get("published_at")
+    if not isinstance(raw, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+        return None
+    try:
+        published = date.fromisoformat(raw)
+        collected = doc.get("collected_at")
+        if collected and published > date.fromisoformat(str(collected)[:10]):
+            return None
+    except ValueError:
+        return None
+
+    # WebPlus dates in an article URL are stronger evidence than a date found
+    # in attachment text (which may be a deadline or an agreement's end date).
+    source_url = doc.get("url") if doc.get("doc_type") == "html" else doc.get("parent_page_url")
+    try:
+        match = _WEBPLUS_DATE_RE.search(unquote(urlsplit(source_url or "").path))
+        if match and published != date(*(int(part) for part in match.groups())):
+            return None
+    except ValueError:
+        return None
+    return published
+
+
+def valid_newer_version(base: dict, cand: dict) -> bool:
+    """Return whether metadata supports a later edition of the same document family.
+
+    This also accepts cached document references, allowing readers to suppress
+    stale, overly broad version hints without rebuilding an existing index.
+    Missing or uncertain dates cannot be replaced by title/body years. Similar
+    content alone is insufficient evidence of a replacement edition.
+    """
+    if not base.get("site_id") or base.get("site_id") != cand.get("site_id"):
+        return False
+    if not base.get("doc_type") or base.get("doc_type") != cand.get("doc_type"):
+        return False
+    if base.get("doc_id") and base.get("doc_id") == cand.get("doc_id"):
+        return False
+    if _is_navigation_doc(base) or _is_navigation_doc(cand):
+        return False
+
+    families = [_version_family_title(doc.get("title") or "") for doc in (base, cand)]
+    if len(families[0]) < 6 or families[0] != families[1]:
+        return False
+    # Generic attachment link text is no more useful than a generic page title.
+    if families[0] in _GENERIC_TITLES or any("<" in (doc.get("title") or "") for doc in (base, cand)):
+        return False
+    kinds = [doc.get("doc_kind") or classify_doc_kind(
+        doc.get("title") or "", doc.get("url") or "", doc.get("doc_type") or ""
+    ) for doc in (base, cand)]
+    if kinds[0] != kinds[1]:
+        return False
+
+    base_date = _version_publication_date(base)
+    candidate_date = _version_publication_date(cand)
+    return base_date is not None and candidate_date is not None and candidate_date > base_date
+
+
+def _is_candidate_newer(base: dict, cand: dict, sim: float) -> bool:
+    return sim >= 0.26 and valid_newer_version(base, cand)
 
 
 def compute_related_and_newer_docs(
@@ -341,6 +434,8 @@ def compute_related_and_newer_docs(
                 "doc_type": other["doc_type"],
                 "doc_kind": other.get("doc_kind") or "general",
                 "published_at": other.get("published_at") or None,
+                "collected_at": other.get("collected_at") or None,
+                "parent_page_url": other.get("parent_page_url") or None,
                 "doc_year": other.get("doc_year"),
                 "similarity": round(float(sim), 4),
                 "is_newer": is_newer,
@@ -355,7 +450,6 @@ def compute_related_and_newer_docs(
             newer_version = max(
                 newer_pool,
                 key=lambda item: (
-                    item["doc_year"] or 0,
                     item["published_at"] or "",
                     item["similarity"],
                 ),
