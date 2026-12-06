@@ -69,6 +69,21 @@ SKIP_EXTENSIONS = {
     ".swf",
     ".xml",
     ".rss",
+    ".exe",
+    ".dmg",
+    ".msi",
+    ".jar",
+    ".pkg",
+    ".deb",
+    ".rpm",
+    ".apk",
+    ".iso",
+    ".img",
+    ".ova",
+    ".bin",
+    ".xz",
+    ".bz2",
+    ".appimage",
 }
 
 DOC_EXTENSIONS: dict[str, DocType] = {
@@ -167,11 +182,31 @@ def canonicalize_url(raw_url: str) -> str | None:
 
     scheme = parts.scheme.lower()
     netloc = parts.hostname.lower() if parts.hostname else ""
-    if parts.port and not ((scheme == "http" and parts.port == 80) or (scheme == "https" and parts.port == 443)):
-        netloc = f"{netloc}:{parts.port}"
+    try:
+        port = parts.port
+    except ValueError:
+        return None
+    if not netloc:
+        return None
+    if port and not ((scheme == "http" and port == 80) or (scheme == "https" and port == 443)):
+        netloc = f"{netloc}:{port}"
     path = parts.path or "/"
     query = urlencode(filtered_qs, doseq=True)
     return urlunsplit((scheme, netloc, path, query, ""))
+
+
+def _maybe_unquote_pct(text: str) -> str:
+    if not text:
+        return ""
+    cleaned = text.strip()
+    if re.search(r"%[0-9a-fA-F]{2}", cleaned):
+        try:
+            decoded = unquote(cleaned)
+            if decoded.strip():
+                return decoded.strip()
+        except Exception:
+            pass
+    return cleaned
 
 
 def _extract_filename_from_cd(content_disposition: str | None) -> str:
@@ -179,10 +214,10 @@ def _extract_filename_from_cd(content_disposition: str | None) -> str:
         return ""
     m_star = re.search(r"filename\*\s*=\s*(?:UTF-8''|utf-8'')?([^;\r\n]+)", content_disposition)
     if m_star:
-        return unquote(m_star.group(1).strip().strip('"'))
+        return _maybe_unquote_pct(m_star.group(1).strip().strip('"'))
     m = re.search(r'filename\s*=\s*"?([^";\r\n]+)"?', content_disposition, re.I)
     if m:
-        return m.group(1).strip()
+        return _maybe_unquote_pct(m.group(1).strip())
     return ""
 
 
@@ -224,12 +259,16 @@ def detect_doc_type(
 
 def extract_publish_date(text: str, url: str) -> str | None:
     """Extract YYYY-MM-DD publish date from WebPlus URLs or page header metadata."""
+    max_date = dt.date.today() + dt.timedelta(days=1)
+
     # Pattern 1: WebPlus URL like /2026/0409/c15436a726133/page.htm
     m_url = re.search(r"/(20\d{2})/(\d{2})(\d{2})/", url)
     if m_url:
         y, m, d = int(m_url.group(1)), int(m_url.group(2)), int(m_url.group(3))
         try:
-            return dt.date(y, m, d).isoformat()
+            cand = dt.date(y, m, d)
+            if cand <= max_date:
+                return cand.isoformat()
         except ValueError:
             pass
 
@@ -238,7 +277,9 @@ def extract_publish_date(text: str, url: str) -> str | None:
     if m_url2:
         y, m, d = int(m_url2.group(1)), int(m_url2.group(2)), int(m_url2.group(3))
         try:
-            return dt.date(y, m, d).isoformat()
+            cand = dt.date(y, m, d)
+            if cand <= max_date:
+                return cand.isoformat()
         except ValueError:
             pass
 
@@ -250,9 +291,11 @@ def extract_publish_date(text: str, url: str) -> str | None:
     ):
         for match in re.finditer(pat, head):
             y, m, d = int(match.group(1)), int(match.group(2)), int(match.group(3))
-            if 2005 <= y <= 2030:
+            if 2005 <= y <= max_date.year:
                 try:
-                    return dt.date(y, m, d).isoformat()
+                    cand = dt.date(y, m, d)
+                    if cand <= max_date:
+                        return cand.isoformat()
                 except ValueError:
                     continue
     return None
@@ -385,7 +428,11 @@ def parse_html(
                     candidates.append((str(val), tag.get_text(" ", strip=True)))
 
         for href, anchor_text in candidates:
-            abs_url = canonicalize_url(urljoin(canonical, href))
+            try:
+                joined_url = urljoin(canonical, href)
+            except ValueError:
+                continue
+            abs_url = canonicalize_url(joined_url)
             if not abs_url or abs_url == canonical or abs_url in seen_links or _should_skip_url(abs_url):
                 continue
             seen_links.add(abs_url)
@@ -460,12 +507,13 @@ def parse_html(
 
 def _guess_attachment_title(url: str, link_text: str, content_disposition: str | None) -> str:
     cd_name = _extract_filename_from_cd(content_disposition)
-    if link_text and len(link_text.strip()) >= 3 and link_text.strip().lower() not in {"下载", "download", "点击下载", "附件"}:
-        return link_text.strip()[:250]
+    clean_link = _maybe_unquote_pct(link_text)
+    if clean_link and len(clean_link) >= 3 and clean_link.lower() not in {"下载", "download", "点击下载", "附件"}:
+        return clean_link[:250]
     if cd_name:
         return cd_name[:250]
-    seg = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
-    return (seg or link_text or url)[:250]
+    seg = _maybe_unquote_pct(urlsplit(url).path.rsplit("/", 1)[-1])
+    return (seg or clean_link or url)[:250]
 
 
 def parse_binary_document(

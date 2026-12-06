@@ -39,10 +39,55 @@ def _host_allowed(url: str, allowed_hosts: set[str]) -> bool:
     return host in allowed_hosts
 
 
+def _path_allowed(url: str, allowed_prefixes: list[str]) -> bool:
+    if not allowed_prefixes:
+        return True
+    path = urlsplit(url).path or "/"
+    return any(path.startswith(prefix) for prefix in allowed_prefixes)
+
+
 def _normalize_site_scheme(url: str, prefer_https: bool) -> str:
     if prefer_https and url.startswith("http://"):
         return "https://" + url[7:]
     return url
+
+
+class _OversizedResponse(Exception):
+    """Raised immediately while streaming when a response exceeds MAX_FILE_BYTES or time budget."""
+
+
+def _read_bounded_response(
+    client: httpx.Client,
+    url: str,
+    *,
+    max_bytes: int = MAX_FILE_BYTES,
+    max_elapsed_sec: float = 30.0,
+) -> httpx.Response:
+    if not hasattr(client, "stream"):
+        return client.get(url)
+    started = time.monotonic()
+    with client.stream("GET", url) as resp:
+        cl_header = resp.headers.get("content-length")
+        if cl_header and cl_header.isdigit() and int(cl_header) > max_bytes:
+            raise _OversizedResponse(f"Content-Length {cl_header} exceeds {max_bytes}")
+        chunks: list[bytes] = []
+        total = 0
+        for chunk in resp.iter_bytes(chunk_size=65536):
+            total += len(chunk)
+            if total > max_bytes or (time.monotonic() - started) > max_elapsed_sec:
+                raise _OversizedResponse(f"Streamed response exceeded {max_bytes} bytes or {max_elapsed_sec}s")
+            chunks.append(chunk)
+        clean_headers = [
+            (k, v)
+            for k, v in resp.headers.raw
+            if k.lower() not in (b"content-encoding", b"content-length", b"transfer-encoding")
+        ]
+        return httpx.Response(
+            status_code=resp.status_code,
+            headers=clean_headers,
+            content=b"".join(chunks),
+            request=resp.request,
+        )
 
 
 def _fetch_with_tls_fallback(
@@ -53,19 +98,23 @@ def _fetch_with_tls_fallback(
 ) -> tuple[httpx.Response, str | None]:
     """Try strict TLS first; fallback to insecure TLS or HTTP only when needed."""
     try:
-        resp = strict_client.get(url)
+        resp = _read_bounded_response(strict_client, url)
         return resp, None
+    except _OversizedResponse:
+        raise
     except httpx.HTTPError as exc:
         if "CERTIFICATE_VERIFY_FAILED" in str(exc) or "SSL" in str(exc).upper():
             try:
-                resp = insecure_client.get(url)
+                resp = _read_bounded_response(insecure_client, url)
                 return resp, "目标站点 TLS 证书链校验未通过，已仅以只读方式完成抓取"
+            except _OversizedResponse:
+                raise
             except httpx.HTTPError:
                 if not (allow_http_downgrade and url.startswith("https://")):
                     raise
         elif not (allow_http_downgrade and url.startswith("https://")):
             raise
-        resp = strict_client.get("http://" + url[8:])
+        resp = _read_bounded_response(strict_client, "http://" + url[8:])
         return resp, "HTTPS 访问失败，已回退只读 HTTP"
 
 
@@ -75,10 +124,12 @@ def crawl_site(
     files_dir: Path,
     max_pages_override: int | None = None,
     max_files_override: int | None = None,
+    external_hosts_out: Counter[str] | None = None,
 ) -> list[DocumentRecord]:
     """Crawl one USTC site using a priority queue favoring download centers and attachments."""
     site_id = site_cfg["id"]
     allowed_hosts = {h.lower() for h in site_cfg.get("allowed_hosts", [])}
+    allowed_path_prefixes = [str(p).strip() for p in site_cfg.get("allowed_path_prefixes", []) if str(p).strip()]
     max_pages = max_pages_override if max_pages_override is not None else int(site_cfg.get("max_pages", defaults.get("max_pages", 40)))
     max_files = max_files_override if max_files_override is not None else int(site_cfg.get("max_files", defaults.get("max_files", 40)))
     delay_sec = float(site_cfg.get("delay_sec", defaults.get("delay_sec", 0.35)))
@@ -88,11 +139,13 @@ def crawl_site(
     heap: list[tuple[int, int, str, str | None, str, str | None, bool, bool]] = []
     seq = 0
     seen_urls: set[str] = set()
+    seed_urls_norm: set[str] = set()
 
     for seed in site_cfg.get("seed_urls", []):
         c_seed = canonicalize_url(seed)
         if c_seed and c_seed not in seen_urls:
             seen_urls.add(c_seed)
+            seed_urls_norm.add(c_seed)
             heapq.heappush(heap, (-100, seq, c_seed, None, site_cfg["name"], None, is_attachment_url(c_seed), False))
             seq += 1
 
@@ -152,6 +205,12 @@ def crawl_site(
             doc_type = detect_doc_type(final_url, content_type=ctype, content_disposition=cdisp)
 
             if doc_type == "html":
+                if (
+                    allowed_path_prefixes
+                    and final_url not in seed_urls_norm
+                    and not _path_allowed(final_url, allowed_path_prefixes)
+                ):
+                    continue
                 if pages_done >= max_pages:
                     # Only inspect links when we still need files, without bloating HTML budget
                     _, discovered = parse_html(
@@ -163,6 +222,10 @@ def crawl_site(
                         section_hint=section_hint,
                     )
                     for link in discovered:
+                        if external_hosts_out is not None:
+                            ext_host = (urlsplit(link.url).hostname or "").lower()
+                            if ext_host.endswith(".ustc.edu.cn") and ext_host not in allowed_hosts:
+                                external_hosts_out[ext_host] += 1
                         norm_url = _normalize_site_scheme(link.url, prefer_https)
                         if link.is_file_hint and files_done < max_files and norm_url not in seen_urls and _host_allowed(norm_url, allowed_hosts):
                             seen_urls.add(norm_url)
@@ -187,8 +250,14 @@ def crawl_site(
                 records.append(rec)
 
                 for link in discovered:
+                    if external_hosts_out is not None:
+                        ext_host = (urlsplit(link.url).hostname or "").lower()
+                        if ext_host.endswith(".ustc.edu.cn") and ext_host not in allowed_hosts:
+                            external_hosts_out[ext_host] += 1
                     norm_url = _normalize_site_scheme(link.url, prefer_https)
                     if norm_url in seen_urls or not _host_allowed(norm_url, allowed_hosts):
+                        continue
+                    if not link.is_file_hint and allowed_path_prefixes and not _path_allowed(norm_url, allowed_path_prefixes):
                         continue
                     seen_urls.add(norm_url)
                     heapq.heappush(
@@ -261,16 +330,20 @@ def main(argv: list[str] | None = None) -> int:
 
     t0 = time.monotonic()
 
-    def _run_one(site_cfg: dict) -> tuple[dict, list[DocumentRecord], float]:
+    external_hosts_total: Counter[str] = Counter()
+
+    def _run_one(site_cfg: dict) -> tuple[dict, list[DocumentRecord], float, Counter[str]]:
         s_start = time.monotonic()
+        ext_counter: Counter[str] = Counter()
         recs = crawl_site(
             site_cfg,
             defaults,
             files_dir=args.files_dir,
             max_pages_override=args.max_pages,
             max_files_override=args.max_files,
+            external_hosts_out=ext_counter,
         )
-        return site_cfg, recs, round(time.monotonic() - s_start, 2)
+        return site_cfg, recs, round(time.monotonic() - s_start, 2), ext_counter
 
     workers = max(1, min(args.workers, len(selected)))
     print(f"[CRAWL] Starting {len(selected)} sites with workers={workers} ...")
@@ -286,7 +359,8 @@ def main(argv: list[str] | None = None) -> int:
     total = 0
 
     with args.out.open("w", encoding="utf-8") as fout:
-        for site_cfg, recs, elapsed_sec in site_results:
+        for site_cfg, recs, elapsed_sec, ext_counter in site_results:
+            external_hosts_total.update(ext_counter)
             s_types = Counter(r.doc_type for r in recs)
             s_status = Counter(r.parse_status for r in recs)
             html_cnt = s_types.get("html", 0)
@@ -317,6 +391,10 @@ def main(argv: list[str] | None = None) -> int:
     if producer is not None:
         producer.flush(10.0)
 
+    configured_hosts = {h.lower() for s in all_sites for h in s.get("allowed_hosts", [])}
+    unindexed_external_hosts = {
+        h: cnt for h, cnt in external_hosts_total.most_common(60) if h not in configured_hosts
+    }
     total_elapsed = round(time.monotonic() - t0, 2)
     report_data = {
         "generated_at": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
@@ -326,6 +404,7 @@ def main(argv: list[str] | None = None) -> int:
         "active_sites": sum(1 for s in site_summaries if s["total"] > 0),
         "doc_types": dict(type_counts),
         "parse_status": dict(status_counts),
+        "discovered_external_ustc_hosts": unindexed_external_hosts,
         "sites": site_summaries,
     }
     report_path.write_text(json.dumps(report_data, ensure_ascii=False, indent=2), encoding="utf-8")

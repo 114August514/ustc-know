@@ -37,6 +37,11 @@ DEFAULT_SQLITE_PATH = PROJECT_ROOT / "data" / "exports" / "ustc_full_index.sqlit
 DEFAULT_SITES_YAML = PROJECT_ROOT / "config" / "sites.yaml"
 
 _DOC_ID_RE = re.compile(r"^[a-f0-9]{16}$")
+_PROCUREMENT_RE = re.compile(r"(?:单一来源采购|采购公示|招标公告|中标公示|废标公告|采购方案)")
+
+
+def _is_procurement_doc(title: str) -> bool:
+    return bool(_PROCUREMENT_RE.search(title or ""))
 
 FEED_TOPICS: dict[str, dict[str, Any]] = {
     "all": {"label": "全校最新动态", "query": "通知 截止 报名 申请 办法"},
@@ -494,6 +499,8 @@ class HBaseSearchEngine:
         for hit in search_res.get("hits", []):
             if is_navigation_doc(hit):
                 continue
+            if topic == "opportunity" and _is_procurement_doc(hit.get("title") or ""):
+                continue
             if topic_cfg.get("require_deadline") and not hit.get("has_deadline"):
                 continue
             if topic_cfg.get("require_form") and not hit.get("has_form"):
@@ -839,6 +846,8 @@ class SQLiteSearchEngine:
                 "opportunity_relevant": bool(row["opportunity_relevant"]),
             }
             if is_navigation_doc(raw_item_probe):
+                continue
+            if topic == "opportunity" and _is_procurement_doc(raw_item_probe["title"]):
                 continue
             if not _passes_common_filters(
                 raw_item_probe,
