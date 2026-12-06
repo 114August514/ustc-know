@@ -429,8 +429,43 @@ export class UstcDocInspector extends LitElement {
       font-size: 0.6875rem;
       font-weight: 600;
     }
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      margin: 10px 0;
+      border-radius: var(--md-sys-shape-corner-medium);
+      background: var(--md-sys-color-surface-container-low);
+    }
+    .reading-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--ustc-font-sans);
+      font-size: 0.8125rem;
+      line-height: 1.5;
+      color: var(--md-sys-color-on-surface);
+    }
+    .reading-table td {
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--md-sys-color-outline-variant);
+      vertical-align: top;
+      min-width: 72px;
+    }
+    .reading-table tr:last-child td {
+      border-bottom: none;
+    }
+    .reading-table tr.head-row td {
+      font-weight: 600;
+      background: var(--md-sys-color-surface-container);
+    }
+    .pdf-assist {
+      flex-shrink: 0;
+      padding: 8px 14px;
+      background: var(--md-sys-color-surface);
+      border-bottom: 1px solid var(--md-sys-color-outline-variant);
+    }
     .pdf-frame {
       flex: 1;
+      min-height: 0;
       width: 100%;
       border: none;
       background: var(--md-sys-color-surface-container-low);
@@ -578,7 +613,8 @@ export class UstcDocInspector extends LitElement {
 
   private onReaderKeydown = (e: KeyboardEvent): void => {
     if (!this.doc || this.modalOverlayOpen || this.hitCount === 0) return;
-    if (this.activeTab !== "text" || this.getEffectiveHighlight() !== null) return;
+    if (this.getEffectiveHighlight() !== null) return;
+    if (this.renderRoot.querySelector(".body-scroll.pdf-mode, .relations-list")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const path = e.composedPath();
     const inInput = path.some(
@@ -793,8 +829,8 @@ export class UstcDocInspector extends LitElement {
     return html`<div class="raw-body">${renderHighlighted(normalized, this.searchTerms)}</div>`;
   }
 
-  private renderNormalizedBody(body: string, title: string): TemplateResult {
-    const blocks = normalizeReading(body, title);
+  private renderNormalizedBody(body: string, title: string, docType?: string): TemplateResult {
+    const blocks = normalizeReading(body, title, docType);
     return html`
       <article class="reading-article">
         ${blocks.map((blk) => {
@@ -808,6 +844,22 @@ export class UstcDocInspector extends LitElement {
               `;
             case "cells":
               return html`<div class="reading-cells">${blk.items.map((x) => html`<span>${x}</span>`)}</div>`;
+            case "table":
+              return html`
+                <div class="table-wrap">
+                  <table class="reading-table">
+                    <tbody>
+                      ${blk.rows.map(
+                        (row, rIdx) => html`
+                          <tr class=${rIdx === 0 ? "head-row" : ""}>
+                            ${row.map((cell) => html`<td>${renderHighlighted(cell, this.searchTerms)}</td>`)}
+                          </tr>
+                        `,
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              `;
             case "meta":
               return html`<p class="reading-meta">${blk.text}</p>`;
             case "heading":
@@ -826,9 +878,140 @@ export class UstcDocInspector extends LitElement {
     `;
   }
 
+  private renderSpeedCard(
+    canPreviewPdf: boolean,
+    activeHighlight: BodyHighlightTarget | null,
+    defaultOpen: boolean,
+  ): TemplateResult {
+    return html`
+      <div class="speed-card">
+        <details ?open=${defaultOpen}>
+          <summary>
+            <span class="summary-left">
+              <span class="sparkle">${iconSparkle()}</span>
+              <span>本文速读卡</span>
+            </span>
+            <span class="meta-line">
+              ${this.analysisLoading
+                ? "正在解析条款…"
+                : this.analysis
+                  ? `${this.analysis.key_clauses.length} 条要点（点击跳段）`
+                  : ""}
+            </span>
+          </summary>
+
+          <div class="speed-body">
+            ${this.analysisLoading
+              ? html`<md-linear-progress indeterminate aria-label="生成速读卡"></md-linear-progress>`
+              : nothing}
+            ${this.analysisError ? html`<div class="banner-note">${this.analysisError}</div>` : nothing}
+            ${this.analysis
+              ? html`
+                  <p class="overview-text">${this.analysis.overview}</p>
+                  ${this.analysis.status_note
+                    ? html`
+                        <div class="banner-note">
+                          <span>${this.analysis.status_note}</span>
+                          ${canPreviewPdf
+                            ? html`
+                                <button
+                                  type="button"
+                                  class="link-btn"
+                                  @click=${() => this.emitTabChange("pdf")}
+                                >
+                                  切回原件预览
+                                </button>
+                              `
+                            : nothing}
+                        </div>
+                      `
+                    : nothing}
+
+                  ${this.analysis.deadlines.length > 0
+                    ? html`
+                        <div class="inline-pills">
+                          ${this.analysis.deadlines.map(
+                            (dl) => html`
+                              <button
+                                type="button"
+                                class="mini-pill"
+                                title="点击定位到正文截止时间"
+                                @click=${() =>
+                                  this.jumpToHighlight(
+                                    "时间节点",
+                                    dl.quote,
+                                    dl.char_start,
+                                    dl.char_end,
+                                  )}
+                              >
+                                ${iconClock()}
+                                <span>${dl.text}</span>
+                              </button>
+                            `,
+                          )}
+                        </div>
+                      `
+                    : nothing}
+
+                  ${this.analysis.forms.length > 0
+                    ? html`
+                        <div class="inline-pills">
+                          ${this.analysis.forms.map(
+                            (f) => html`
+                              <a
+                                class="mini-pill"
+                                href=${f.has_local_file ? `/api/files/${f.doc_id}?download=1` : f.url}
+                                target=${f.has_local_file ? "_self" : "_blank"}
+                                rel="noreferrer"
+                              >
+                                ${iconDownload()}
+                                <span>${f.title}</span>
+                              </a>
+                            `,
+                          )}
+                        </div>
+                      `
+                    : nothing}
+
+                  ${this.analysis.key_clauses.length > 0
+                    ? html`
+                        <ol class="clause-list">
+                          ${this.analysis.key_clauses.map(
+                            (cl) => html`
+                              <li>
+                                <button
+                                  type="button"
+                                  class="clause-btn ${activeHighlight?.charStart === cl.char_start ? "active" : ""}"
+                                  @click=${() =>
+                                    this.jumpToHighlight(
+                                      cl.label,
+                                      cl.quote,
+                                      cl.char_start,
+                                      cl.char_end,
+                                    )}
+                                >
+                                  <span class="clause-tag">${cl.label}</span>
+                                  <span class="clause-quote">${cl.quote}</span>
+                                </button>
+                              </li>
+                            `,
+                          )}
+                        </ol>
+                      `
+                    : nothing}
+                `
+              : nothing}
+          </div>
+        </details>
+      </div>
+    `;
+  }
+
   render() {
     const doc = this.doc;
-    const canPreviewPdf = Boolean(doc && doc.doc_type === "pdf" && doc.file_preview_url);
+    const canPreviewPdf = Boolean(
+      doc && doc.file_preview_url && (doc.preview_mode === "pdf" || doc.doc_type === "pdf"),
+    );
     const relCount =
       (doc?.parent_doc ? 1 : 0) +
       (doc?.child_attachments?.length || 0) +
@@ -837,8 +1020,8 @@ export class UstcDocInspector extends LitElement {
 
     const tabs: Array<{ id: "text" | "pdf" | "relations"; label: string }> = canPreviewPdf
       ? [
-          { id: "pdf", label: "PDF 原件" },
-          { id: "text", label: "纯文本" },
+          { id: "pdf", label: doc?.doc_type === "pdf" ? "PDF 原件" : "原件预览" },
+          { id: "text", label: "提取文本" },
         ]
       : [{ id: "text", label: "正文" }];
     if (relCount > 0) {
@@ -969,15 +1152,18 @@ export class UstcDocInspector extends LitElement {
                       : nothing}
 
                     ${effectiveTab === "pdf" && canPreviewPdf
-                      ? this.modalOverlayOpen
-                        ? html`<div class="banner-note">已打开弹窗，关闭后恢复 PDF 预览。</div>`
-                        : html`
-                            <iframe
-                              class="pdf-frame"
-                              title=${doc.title}
-                              src=${doc.file_preview_url!}
-                            ></iframe>
-                          `
+                      ? html`
+                          <div class="pdf-assist">${this.renderSpeedCard(canPreviewPdf, activeHighlight, false)}</div>
+                          ${this.modalOverlayOpen
+                            ? html`<div class="banner-note">已打开弹窗，关闭后恢复 PDF 预览。</div>`
+                            : html`
+                                <iframe
+                                  class="pdf-frame"
+                                  title=${doc.title}
+                                  src=${doc.file_preview_url!}
+                                ></iframe>
+                              `}
+                        `
                       : effectiveTab === "relations"
                         ? html`
                             <div class="relations-list">
@@ -1005,7 +1191,13 @@ export class UstcDocInspector extends LitElement {
                                         type="button"
                                         class="link-btn"
                                         @click=${() =>
-                                          this.emitOpenDocId(att.doc_id, att.doc_type === "pdf" ? "pdf" : "text")}
+                                          this.emitOpenDocId(
+                                            att.doc_id,
+                                            att.has_local_file &&
+                                              ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"].includes(att.doc_type)
+                                              ? "pdf"
+                                              : "text",
+                                          )}
                                       >
                                         ${att.title}
                                       </button>
@@ -1045,130 +1237,22 @@ export class UstcDocInspector extends LitElement {
                             </div>
                           `
                         : html`
-                            <div class="speed-card">
-                              <details open>
-                                <summary>
-                                  <span class="summary-left">
-                                    <span class="sparkle">${iconSparkle()}</span>
-                                    <span>本文速读卡</span>
-                                  </span>
-                                  <span class="meta-line">
-                                    ${this.analysisLoading
-                                      ? "正在解析条款…"
-                                      : this.analysis
-                                        ? `${this.analysis.key_clauses.length} 条要点（点击跳段）`
-                                        : ""}
-                                  </span>
-                                </summary>
+                            ${this.renderSpeedCard(canPreviewPdf, activeHighlight, true)}
 
-                                <div class="speed-body">
-                                  ${this.analysisLoading
-                                    ? html`<md-linear-progress indeterminate aria-label="生成速读卡"></md-linear-progress>`
-                                    : nothing}
-                                  ${this.analysisError
-                                    ? html`<div class="banner-note">${this.analysisError}</div>`
-                                    : nothing}
-                                  ${this.analysis
-                                    ? html`
-                                        <p class="overview-text">${this.analysis.overview}</p>
-                                        ${this.analysis.status_note
-                                          ? html`
-                                              <div class="banner-note">
-                                                <span>${this.analysis.status_note}</span>
-                                                ${canPreviewPdf
-                                                  ? html`
-                                                      <button
-                                                        type="button"
-                                                        class="link-btn"
-                                                        @click=${() => this.emitTabChange("pdf")}
-                                                      >
-                                                        查看 PDF 原件
-                                                      </button>
-                                                    `
-                                                  : nothing}
-                                              </div>
-                                            `
-                                          : nothing}
-
-                                        ${this.analysis.deadlines.length > 0
-                                          ? html`
-                                              <div class="inline-pills">
-                                                ${this.analysis.deadlines.map(
-                                                  (dl) => html`
-                                                    <button
-                                                      type="button"
-                                                      class="mini-pill"
-                                                      title="点击定位到正文截止时间"
-                                                      @click=${() =>
-                                                        this.jumpToHighlight(
-                                                          "时间节点",
-                                                          dl.quote,
-                                                          dl.char_start,
-                                                          dl.char_end,
-                                                        )}
-                                                    >
-                                                      ${iconClock()}
-                                                      <span>${dl.text}</span>
-                                                    </button>
-                                                  `,
-                                                )}
-                                              </div>
-                                            `
-                                          : nothing}
-
-                                        ${this.analysis.forms.length > 0
-                                          ? html`
-                                              <div class="inline-pills">
-                                                ${this.analysis.forms.map(
-                                                  (f) => html`
-                                                    <a
-                                                      class="mini-pill"
-                                                      href=${f.has_local_file ? `/api/files/${f.doc_id}?download=1` : f.url}
-                                                      target=${f.has_local_file ? "_self" : "_blank"}
-                                                      rel="noreferrer"
-                                                    >
-                                                      ${iconDownload()}
-                                                      <span>${f.title}</span>
-                                                    </a>
-                                                  `,
-                                                )}
-                                              </div>
-                                            `
-                                          : nothing}
-
-                                        ${this.analysis.key_clauses.length > 0
-                                          ? html`
-                                              <ol class="clause-list">
-                                                ${this.analysis.key_clauses.map(
-                                                  (cl) => html`
-                                                    <li>
-                                                      <button
-                                                        type="button"
-                                                        class="clause-btn ${activeHighlight?.charStart === cl.char_start
-                                                          ? "active"
-                                                          : ""}"
-                                                        @click=${() =>
-                                                          this.jumpToHighlight(
-                                                            cl.label,
-                                                            cl.quote,
-                                                            cl.char_start,
-                                                            cl.char_end,
-                                                          )}
-                                                      >
-                                                        <span class="clause-tag">${cl.label}</span>
-                                                        <span class="clause-quote">${cl.quote}</span>
-                                                      </button>
-                                                    </li>
-                                                  `,
-                                                )}
-                                              </ol>
-                                            `
-                                          : nothing}
-                                      `
-                                    : nothing}
-                                </div>
-                              </details>
-                            </div>
+                            ${canPreviewPdf && !activeHighlight
+                              ? html`
+                                  <div class="banner-note">
+                                    <span>以下为检索与跳段定位用的提取文本，完整表格与版式可切回原件预览。</span>
+                                    <button
+                                      type="button"
+                                      class="link-btn"
+                                      @click=${() => this.emitTabChange("pdf")}
+                                    >
+                                      切回原件预览
+                                    </button>
+                                  </div>
+                                `
+                              : nothing}
 
                             ${this.analysis && !this.analysis.status_note
                               ? html`
@@ -1286,7 +1370,7 @@ export class UstcDocInspector extends LitElement {
                                 `
                               : activeHighlight || this.showRawText
                                 ? this.renderExactBody(rawBody, activeHighlight)
-                                : this.renderNormalizedBody(rawBody, doc.title)}
+                                : this.renderNormalizedBody(rawBody, doc.title, doc.doc_type)}
                           `}
                   </div>
 

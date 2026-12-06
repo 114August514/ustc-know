@@ -541,14 +541,17 @@ export class UstcApp extends LitElement {
       const fullDoc = await getDocument(docIdOrKey, this.filters.backend, ctrl.signal);
       if (ctrl.signal.aborted) return;
       this.selectedDoc = fullDoc;
-      if (preferredTab === "pdf" && !(fullDoc.doc_type === "pdf" && fullDoc.file_preview_url)) {
+      const canPreviewPdf = Boolean(
+        fullDoc.file_preview_url && (fullDoc.preview_mode === "pdf" || fullDoc.doc_type === "pdf"),
+      );
+      if (preferredTab === "pdf" && !canPreviewPdf) {
         this.inspectorTab = "text";
       } else if (
         preferredTab === "text" &&
         !citationToFocus &&
         fullDoc.doc_type === "pdf" &&
         fullDoc.parse_status === "unreadable_scan" &&
-        fullDoc.file_preview_url
+        canPreviewPdf
       ) {
         this.inspectorTab = "pdf";
       }
@@ -656,7 +659,8 @@ export class UstcApp extends LitElement {
             : curIdx - 1;
       const hit = activeHits[nextIdx];
       if (hit) {
-        void this.openDocumentById(hit.doc_id || hit.row_key, "text", null, false);
+        const canPreview = Boolean(hit.file_preview_url && (hit.preview_mode === "pdf" || hit.doc_type === "pdf"));
+        void this.openDocumentById(hit.doc_id || hit.row_key, canPreview ? "pdf" : "text", null, false);
       }
     }
   };

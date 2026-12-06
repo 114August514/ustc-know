@@ -282,6 +282,19 @@ export class UstcOverviewCard extends LitElement {
     .dl-link:hover {
       color: var(--md-sys-color-primary);
     }
+    .clue-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 4px 8px;
+    }
+    .clue-source {
+      max-width: 300px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      vertical-align: bottom;
+    }
     .mono {
       font-family: var(--ustc-font-mono);
       color: var(--md-sys-color-on-surface);
@@ -552,8 +565,17 @@ export class UstcOverviewCard extends LitElement {
                                 ${this.data.highlights.contacts.map(
                                   (ct) => html`
                                     <li>
-                                      <span class="mono">${ct.text}</span>
-                                      <span>（${ct.title.slice(0, 20)}）</span>
+                                      <div class="clue-row">
+                                        <span class="mono">${ct.text}</span>
+                                        <button
+                                          type="button"
+                                          class="link-btn clue-source"
+                                          title=${ct.title}
+                                          @click=${() => this.emitOpenDoc(ct.doc_id, "text")}
+                                        >
+                                          ${ct.title}
+                                        </button>
+                                      </div>
                                     </li>
                                   `,
                                 )}
@@ -575,7 +597,13 @@ export class UstcOverviewCard extends LitElement {
                                         class="link-btn form-title"
                                         title=${f.title}
                                         @click=${() =>
-                                          this.emitOpenDoc(f.doc_id, f.doc_type === "pdf" ? "pdf" : "text")}
+                                          this.emitOpenDoc(
+                                            f.doc_id,
+                                            f.has_local_file &&
+                                              ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"].includes(f.doc_type)
+                                              ? "pdf"
+                                              : "text",
+                                          )}
                                       >
                                         ${f.title}
                                       </button>
@@ -608,7 +636,7 @@ export class UstcOverviewCard extends LitElement {
                                 ${this.data.newer_version_alerts.map(
                                   (al) => html`
                                     <li>
-                                      <span>《${al.older_title.slice(0, 24)}》已有新版：</span>
+                                      <span>《${al.older_title}》已有新版：</span>
                                       <button
                                         type="button"
                                         class="link-btn"

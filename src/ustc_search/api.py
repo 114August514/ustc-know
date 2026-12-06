@@ -14,6 +14,12 @@ from pydantic import BaseModel, Field
 
 from ustc_search.doc_analyzer import analyze_document, ask_document
 from ustc_search.enrichment import DOC_KIND_LABELS, resolve_local_file
+from ustc_search.previews import (
+    PREVIEWABLE_OFFICE_TYPES,
+    ensure_preview_pdf,
+    resolve_preview_pdf,
+    soffice_binary,
+)
 from ustc_search.search_engine import FEED_TOPICS, PROJECT_ROOT, HybridSearchEngine
 from ustc_search.synthesizer import synthesize_answer, synthesize_feed
 
@@ -83,14 +89,27 @@ def _attach_file_urls(doc: dict, engine: HybridSearchEngine) -> dict:
     doc_id = doc.get("doc_id") or ""
     site_id = doc.get("site_id") or ""
     doc_type = doc.get("doc_type") or "html"
-    local_path = resolve_local_file(site_id, doc_id, doc_type, files_root=engine.hbase_engine.files_root)
+    files_root = engine.hbase_engine.files_root
+    local_path = resolve_local_file(site_id, doc_id, doc_type, files_root=files_root)
     doc["has_local_file"] = local_path is not None
     if local_path is not None:
-        doc["file_preview_url"] = f"/api/files/{doc_id}"
         doc["file_download_url"] = f"/api/files/{doc_id}?download=1"
+        if doc_type == "pdf":
+            doc["file_preview_url"] = f"/api/files/{doc_id}"
+            doc["preview_mode"] = "pdf"
+        elif doc_type in PREVIEWABLE_OFFICE_TYPES and (
+            resolve_preview_pdf(site_id, doc_id, files_root=files_root) is not None
+            or soffice_binary() is not None
+        ):
+            doc["file_preview_url"] = f"/api/files/{doc_id}?preview=pdf"
+            doc["preview_mode"] = "pdf"
+        else:
+            doc["file_preview_url"] = f"/api/files/{doc_id}"
+            doc["preview_mode"] = None
     else:
         doc["file_preview_url"] = None
         doc["file_download_url"] = None
+        doc["preview_mode"] = None
     doc["doc_kind_label"] = DOC_KIND_LABELS.get(doc.get("doc_kind", "general"), doc.get("doc_kind", ""))
     return doc
 
@@ -275,6 +294,7 @@ def ask_doc(key: str, req: DocAskRequest) -> dict:
 def get_local_file(
     doc_id: str,
     download: bool = Query(False),
+    preview: Literal["pdf"] | None = Query(None),
     backend: Literal["auto", "hbase", "sqlite"] = Query("auto"),
 ) -> FileResponse:
     engine = get_engine()
@@ -285,19 +305,40 @@ def get_local_file(
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
 
+    files_root = engine.hbase_engine.files_root
     local_path = resolve_local_file(
         doc["site_id"],
         doc["doc_id"],
         doc["doc_type"],
-        files_root=engine.hbase_engine.files_root,
+        files_root=files_root,
     )
     if local_path is None:
         raise HTTPException(status_code=404, detail="Local cached attachment file not found")
 
-    ext = doc["doc_type"]
     title_clean = "".join(ch if ch not in '\\/:*?"<>|\r\n' else "_" for ch in (doc.get("title") or doc["doc_id"])).strip()
     if not title_clean:
         title_clean = doc["doc_id"]
+
+    if preview == "pdf" and not download:
+        pdf_path = ensure_preview_pdf(
+            local_path,
+            doc["site_id"],
+            doc["doc_id"],
+            doc["doc_type"],
+            files_root=files_root,
+        )
+        if pdf_path is None:
+            raise HTTPException(status_code=404, detail="PDF preview unavailable for this document")
+        stem = title_clean[: -len(doc["doc_type"]) - 1] if title_clean.lower().endswith(f".{doc['doc_type']}") else title_clean
+        pdf_filename = f"{stem}.pdf"
+        content_disposition = f"inline; filename=\"{doc['doc_id']}.pdf\"; filename*=UTF-8''{quote(pdf_filename)}"
+        return FileResponse(
+            path=str(pdf_path),
+            media_type="application/pdf",
+            headers={"Content-Disposition": content_disposition},
+        )
+
+    ext = doc["doc_type"]
     filename = title_clean if title_clean.lower().endswith(f".{ext}") else f"{title_clean}.{ext}"
     disposition_type = "attachment" if download else "inline"
     ascii_fallback = f"{doc['doc_id']}.{ext}"

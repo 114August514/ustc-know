@@ -16,6 +16,8 @@ const PARSE_STATUS_TEXT: Record<string, string> = {
   failed: "暂无法显示正文",
 };
 
+const PREVIEWABLE_TYPES = new Set(["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"]);
+
 @customElement("ustc-result-list")
 export class UstcResultList extends LitElement {
   static styles = css`
@@ -365,10 +367,8 @@ export class UstcResultList extends LitElement {
   @property({ type: Array }) checkedIds: string[] = [];
 
   private openHit(hit: DocumentItem): void {
-    const preferredTab =
-      hit.doc_type === "pdf" && hit.parse_status === "unreadable_scan" && hit.file_preview_url
-        ? "pdf"
-        : "text";
+    const canPreview = Boolean(hit.file_preview_url && (hit.preview_mode === "pdf" || hit.doc_type === "pdf"));
+    const preferredTab = canPreview ? "pdf" : "text";
     this.dispatchEvent(
       new CustomEvent("select-doc", { detail: { doc: hit, preferredTab }, bubbles: true, composed: true }),
     );
@@ -644,7 +644,10 @@ export class UstcResultList extends LitElement {
                                         class="att-btn"
                                         title=${att.title}
                                         @click=${() =>
-                                          this.openDocId(att.doc_id, att.doc_type === "pdf" ? "pdf" : "text")}
+                                          this.openDocId(
+                                            att.doc_id,
+                                            att.has_local_file && PREVIEWABLE_TYPES.has(att.doc_type) ? "pdf" : "text",
+                                          )}
                                       >
                                         ${att.title}
                                       </button>

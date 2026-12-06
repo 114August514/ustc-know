@@ -19,6 +19,7 @@ data/runtime/
 data/logs/
 data/pids/
 data/files/
+data/previews/
 data/exports/*.sqlite
 data/exports/*.sqlite-*
 data/exports/*.json

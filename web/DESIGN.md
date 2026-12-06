@@ -78,8 +78,8 @@ Last updated: 2026-12-06
   - 结果区上方先放置无边框柔和蓝底 `<ustc-overview-card>`（Google AI Overview 形态），默认展示最多 3 条**按 `doc_id` 去重**的原文引证，底部提供 `展开其余 N 条` 按钮；下部附时间节点、联系方式、可下载申请表与新版提醒。
   - 下方 `<ustc-result-list>` 依次呈现：工具栏计数（区分「符合筛选的 N 份」与「找到约 M 份结果」）→ 部分检索词未命中提示条（`以下结果均未包含：…`）→ 极简结果流（`站点头像 + 站点 › 栏目 + 类型 + 日期`，通过水平间距自然分隔而非冗余 `·` 符号；左侧 3px 主题蓝选中条 → 蓝色大标题 + `报`/`表`/`有新版` → 首条截止日期提示 → 2 行摘要 → 浅灰附件胶囊）。
 - **右侧阅读器（`<ustc-doc-inspector>`）**：
-  - 顶部标题、元信息、`<md-tabs>`（`PDF 原件` / `纯文本` / `正文` / `附件与相关`）、`下载原件` 与 `查看官网`。
-  - 正文上方置顶可折叠「本文速读卡」（一句话定位、截止节点跳段、附件下载、3–5 条 `key_clauses` 锚点按钮）与「针对本文提问（仅限当前文件）」交互区；点选任意条款或追问出处时，正文顶栏显示 `已定位原文段落` 状态条并提供一键 `清除定位`；浏览普通搜索结果全文时，页脚显示 `第 i / n 处命中` 与 `上一处` / `下一处` 按钮。
+  - 顶部标题、元信息、`<md-tabs>`（有原件或预转 PDF 预览时：`PDF 原件`/`原件预览` + `提取文本`；无本地二进制原件时：`正文`；另含 `附件与相关 (N)`）、`下载原件` 与 `查看官网`。
+  - 打开任何 `.pdf` 或 `.doc/.docx/.xls/.xlsx/.ppt/.pptx` 默认进入原件预览，保留完整红头与表格框线，并在预览区上方保留一行折叠式「本文速读卡」；点击速读条款或追问出处时自动切换至「提取文本」并滚屏居中高亮，正文支持 HTML `<table>` 表格还原与 `已定位原文段落` 一键 `清除定位`；浏览普通搜索结果全文时，页脚显示 `第 i / n 处命中` 与 `上一处` / `下一处` 按钮。
 
 ## 6. Components
 
@@ -91,7 +91,7 @@ Last updated: 2026-12-06
 | `<ustc-topic-bar>` | Google 风格专题 Tab 与工具筛选条 | `<md-tabs>` + `<md-primary-tab>`、`<md-filter-chip>`、原生 `<select>` 与年份输入 |
 | `<ustc-overview-card>` | AI 概览与专题结论卡 | `<md-linear-progress>`、默认 3 条去重引证 + `<md-outlined-button>` 展开、`AI 深度梳理` 按钮 |
 | `<ustc-result-list>` | 极简搜索/专题结果流 | `<md-checkbox>` 多选汇总、来源路径、高亮合并 `<mark>`、`报`/`表`/`有新版` 标记 |
-| `<ustc-doc-inspector>` | 文档阅读器 + 速读卡 + 局部追问 | `normalizeReading()` 宋体排版、精确偏移高亮锚点 `scrollIntoView({ block: "center" })`、`PDF <iframe>`（弹窗时让位） |
+| `<ustc-doc-inspector>` | 文档阅读器 + 速读卡 + 局部追问 | `normalizeReading()` 表格与公文宋体排版、预转 PDF/原件 `<iframe>` 预览、精确偏移高亮锚点 `scrollIntoView({ block: "center" })` |
 | `<ustc-sources-dialog>` | 收录站点目录与引擎状态弹框 | `<md-dialog>`、站名搜索、SQLite/HBase 状态展示与切换 |
 
 ## 7. Motion & Interaction

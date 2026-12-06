@@ -63,6 +63,7 @@ export interface DocumentItem {
   has_local_file: boolean;
   file_preview_url: string | null;
   file_download_url: string | null;
+  preview_mode?: "pdf" | null;
   keywords: string[];
   parent_doc: DocRefBrief | null;
   child_attachments: DocRefBrief[];

@@ -52,6 +52,9 @@ Last updated: 2026-12-06
 3. **结论卡抽取引用按 `doc_id` 去重（`CHANGES.md` #8）**：[ustc-overview-card.ts](../src/components/ustc-overview-card.ts) 在抽取列表展示与「展开其余 N 条」计数前对 `citations` 按 `doc_id` 保留首次出现，同时完整保留 `byIdx` 给 LLM 内联 `[1][2]` 引用。
 4. **阅读器全文命中定位条与 `n` / `Shift+N` + 一键清除定位（`CHANGES.md` #7）**：[ustc-doc-inspector.ts](../src/components/ustc-doc-inspector.ts) 现已在页脚展示 `第 i / n 处命中` 与 `上一处` / `下一处` 按钮及 `n` / `Shift+N` 快捷键，并在引用/条款锚定状态新增顶部 `已定位原文段落` 状态条与 `清除定位` 按钮。
 5. **M3 官方 Shape & Motion 全局收敛**：[web/src/theme.css](../src/theme.css) 现已定义 `--md-sys-shape-corner-*` 与 `--md-sys-motion-*` 及 `prefers-reduced-motion`，全部 7 个 Lit 组件对齐同一圆角与过渡节奏。
+6. **办公文档离线预转 PDF 秒开与表格排版（2026-12-06 体验增强）**：
+   - [src/ustc_search/previews.py](../../src/ustc_search/previews.py) 与 `/api/files/{doc_id}?preview=pdf` 为 `.doc/.docx/.xls/.xlsx/.ppt/.pptx` 提供离线 LibreOffice 预渲染与毫秒级缓存命中；[ustc-doc-inspector.ts](../src/components/ustc-doc-inspector.ts) 默认直接展示「原件预览 / PDF 原件」，同时保留可折叠速读卡联动跳段与 [reading.ts](../src/lib/reading.ts) 提取文本 `<table>` 表格渲染。
+   - [ustc-overview-card.ts](../src/components/ustc-overview-card.ts) 移除联系方式与新版提醒中的标题硬切片（`.slice(...)`），改为 CSS 省略号截断 + 可点击出处链接，避免标题自带括号被截断成半个括号。
 
 ---
 
