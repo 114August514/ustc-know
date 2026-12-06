@@ -204,7 +204,9 @@ export class UstcDocInspector extends LitElement {
     .speed-body {
       margin-top: 10px;
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 10px;
+      min-width: 0;
     }
     .overview-text {
       margin: 0;
@@ -232,7 +234,9 @@ export class UstcDocInspector extends LitElement {
       margin: 0;
       padding: 0;
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 6px;
+      min-width: 0;
     }
     .clause-btn {
       width: 100%;
@@ -279,6 +283,8 @@ export class UstcDocInspector extends LitElement {
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
+      min-width: 0;
+      max-width: 100%;
     }
     .mini-pill {
       border: none;
@@ -287,6 +293,9 @@ export class UstcDocInspector extends LitElement {
       color: var(--md-sys-color-primary);
       padding: 4px 10px;
       font-size: 0.75rem;
+      max-width: 100%;
+      min-width: 0;
+      overflow: hidden;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
@@ -294,6 +303,15 @@ export class UstcDocInspector extends LitElement {
       font-variant-numeric: tabular-nums;
       text-decoration: none;
       transition: background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
+    }
+    .mini-pill svg {
+      flex-shrink: 0;
+    }
+    .mini-pill span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .mini-pill:hover {
       background: var(--md-sys-color-surface-container-high);
@@ -304,7 +322,9 @@ export class UstcDocInspector extends LitElement {
       background: var(--md-sys-color-surface-container-low);
       padding: 12px 14px;
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 10px;
+      min-width: 0;
     }
     .ask-head {
       display: flex;
@@ -382,6 +402,33 @@ export class UstcDocInspector extends LitElement {
       margin: 8px 0;
       font-size: 0.875rem;
       color: var(--md-sys-color-on-surface-variant);
+    }
+    .reading-fields {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 6px 0 8px;
+      font-family: var(--ustc-font-sans);
+    }
+    .field-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: var(--md-sys-shape-corner-small);
+      background: var(--md-sys-color-surface-container-low);
+      color: var(--md-sys-color-on-surface);
+      font-size: 0.8125rem;
+      line-height: 1.45;
+    }
+    .reading-placeholder {
+      margin: 6px 0 10px;
+      padding: 6px 10px;
+      border-radius: var(--md-sys-shape-corner-small);
+      background: var(--md-sys-color-surface-container-low);
+      font-family: var(--ustc-font-sans);
+      font-size: 0.75rem;
+      color: var(--md-sys-color-on-surface-variant);
+      font-variant-numeric: tabular-nums;
     }
     .reading-meta {
       margin: 0 0 6px;
@@ -462,6 +509,17 @@ export class UstcDocInspector extends LitElement {
       padding: 8px 14px;
       background: var(--md-sys-color-surface);
       border-bottom: 1px solid var(--md-sys-color-outline-variant);
+    }
+    .pdf-assist .speed-body {
+      max-height: 36vh;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding-right: 2px;
+    }
+    @media (max-width: 1023px) {
+      .pdf-assist .speed-body {
+        max-height: 28vh;
+      }
     }
     .pdf-frame {
       flex: 1;
@@ -660,8 +718,11 @@ export class UstcDocInspector extends LitElement {
     });
   }
 
-  private clearActiveAnchor(): void {
+  private clearActiveAnchor(restoreFormatted = true): void {
     this.customHighlight = null;
+    if (restoreFormatted) {
+      this.showRawText = false;
+    }
     this.dispatchEvent(new CustomEvent("clear-citation", { bubbles: true, composed: true }));
   }
 
@@ -844,6 +905,14 @@ export class UstcDocInspector extends LitElement {
               `;
             case "cells":
               return html`<div class="reading-cells">${blk.items.map((x) => html`<span>${x}</span>`)}</div>`;
+            case "fields":
+              return html`
+                <div class="reading-fields">
+                  ${blk.items.map((x) => html`<span class="field-chip">${renderHighlighted(x, this.searchTerms)}</span>`)}
+                </div>
+              `;
+            case "placeholder":
+              return html`<div class="reading-placeholder">${blk.text}</div>`;
             case "table":
               return html`
                 <div class="table-wrap">
@@ -878,10 +947,105 @@ export class UstcDocInspector extends LitElement {
     `;
   }
 
+  private renderAskBox(): TemplateResult | typeof nothing {
+    if (!this.analysis || this.analysis.status_note) return nothing;
+    return html`
+      <div class="ask-box">
+        <div class="ask-head">
+          <span>针对本文提问（仅限当前文件）</span>
+          ${this.llmConfigured
+            ? html`
+                <button
+                  type="button"
+                  class="link-btn"
+                  ?disabled=${this.askLoading || !this.questionInput.trim()}
+                  @click=${() => void this.submitQuestion(this.questionInput, "llm")}
+                >
+                  用词元计划重整
+                </button>
+              `
+            : nothing}
+        </div>
+
+        ${this.analysis.suggested_questions.length > 0
+          ? html`
+              <md-chip-set aria-label="推荐追问问题">
+                ${this.analysis.suggested_questions.map(
+                  (sq) => html`
+                    <md-assist-chip
+                      label=${sq}
+                      @click=${() => void this.submitQuestion(sq, "extractive")}
+                    ></md-assist-chip>
+                  `,
+                )}
+              </md-chip-set>
+            `
+          : nothing}
+
+        <form
+          class="ask-form"
+          @submit=${(e: Event) => {
+            e.preventDefault();
+            void this.submitQuestion(this.questionInput, "extractive");
+          }}
+        >
+          <input
+            class="ask-input"
+            type="text"
+            placeholder="输入你想在这份文档里查的问题，如：提交邮箱或学分要求…"
+            .value=${this.questionInput}
+            @input=${(e: Event) => {
+              this.questionInput = (e.target as HTMLInputElement).value;
+            }}
+          />
+          <md-filled-tonal-button type="submit" ?disabled=${this.askLoading}>
+            提问
+          </md-filled-tonal-button>
+        </form>
+
+        ${this.askLoading ? html`<md-linear-progress indeterminate aria-label="检索本篇出处"></md-linear-progress>` : nothing}
+        ${this.askError ? html`<div class="banner-note">${this.askError}</div>` : nothing}
+        ${this.askData && !this.askLoading
+          ? html`
+              <div class="ask-answer">
+                ${this.askData.low_relevance_warning
+                  ? html`<div class="meta-line">${this.askData.low_relevance_warning}</div>`
+                  : nothing}
+                ${this.askData.citations.length > 0
+                  ? html`
+                      <div class="ask-cits">
+                        ${this.askData.citations.map(
+                          (c) => html`
+                            <button
+                              type="button"
+                              class="mini-pill"
+                              @click=${() =>
+                                this.jumpToHighlight(
+                                  `出处 [${c.index}]`,
+                                  c.quote,
+                                  c.char_start,
+                                  c.char_end,
+                                )}
+                            >
+                              [${c.index}] 第 ${c.paragraph_index + 1} 段：${c.quote.slice(0, 36)}…
+                            </button>
+                          `,
+                        )}
+                      </div>
+                    `
+                  : html`<div class="meta-line">本文未检索到匹配该问题的原文句子。</div>`}
+              </div>
+            `
+          : nothing}
+      </div>
+    `;
+  }
+
   private renderSpeedCard(
     canPreviewPdf: boolean,
     activeHighlight: BodyHighlightTarget | null,
     defaultOpen: boolean,
+    includeAskBox = false,
   ): TemplateResult {
     return html`
       <div class="speed-card">
@@ -889,7 +1053,7 @@ export class UstcDocInspector extends LitElement {
           <summary>
             <span class="summary-left">
               <span class="sparkle">${iconSparkle()}</span>
-              <span>本文速读卡</span>
+              <span>本文速读卡${includeAskBox ? "与局部追问" : ""}</span>
             </span>
             <span class="meta-line">
               ${this.analysisLoading
@@ -999,6 +1163,8 @@ export class UstcDocInspector extends LitElement {
                         </ol>
                       `
                     : nothing}
+
+                  ${includeAskBox ? this.renderAskBox() : nothing}
                 `
               : nothing}
           </div>
@@ -1153,7 +1319,7 @@ export class UstcDocInspector extends LitElement {
 
                     ${effectiveTab === "pdf" && canPreviewPdf
                       ? html`
-                          <div class="pdf-assist">${this.renderSpeedCard(canPreviewPdf, activeHighlight, false)}</div>
+                          <div class="pdf-assist">${this.renderSpeedCard(canPreviewPdf, activeHighlight, false, true)}</div>
                           ${this.modalOverlayOpen
                             ? html`<div class="banner-note">已打开弹窗，关闭后恢复 PDF 预览。</div>`
                             : html`
@@ -1254,108 +1420,13 @@ export class UstcDocInspector extends LitElement {
                                 `
                               : nothing}
 
-                            ${this.analysis && !this.analysis.status_note
-                              ? html`
-                                  <div class="ask-box">
-                                    <div class="ask-head">
-                                      <span>针对本文提问（仅限当前文件）</span>
-                                      ${this.llmConfigured
-                                        ? html`
-                                            <button
-                                              type="button"
-                                              class="link-btn"
-                                              ?disabled=${this.askLoading || !this.questionInput.trim()}
-                                              @click=${() => void this.submitQuestion(this.questionInput, "llm")}
-                                            >
-                                              用词元计划重整
-                                            </button>
-                                          `
-                                        : nothing}
-                                    </div>
-
-                                    ${this.analysis.suggested_questions.length > 0
-                                      ? html`
-                                          <md-chip-set aria-label="推荐追问问题">
-                                            ${this.analysis.suggested_questions.map(
-                                              (sq) => html`
-                                                <md-assist-chip
-                                                  label=${sq}
-                                                  @click=${() => void this.submitQuestion(sq, "extractive")}
-                                                ></md-assist-chip>
-                                              `,
-                                            )}
-                                          </md-chip-set>
-                                        `
-                                      : nothing}
-
-                                    <form
-                                      class="ask-form"
-                                      @submit=${(e: Event) => {
-                                        e.preventDefault();
-                                        void this.submitQuestion(this.questionInput, "extractive");
-                                      }}
-                                    >
-                                      <input
-                                        class="ask-input"
-                                        type="text"
-                                        placeholder="输入你想在这份文档里查的问题，如：提交邮箱或学分要求…"
-                                        .value=${this.questionInput}
-                                        @input=${(e: Event) => {
-                                          this.questionInput = (e.target as HTMLInputElement).value;
-                                        }}
-                                      />
-                                      <md-filled-tonal-button type="submit" ?disabled=${this.askLoading}>
-                                        提问
-                                      </md-filled-tonal-button>
-                                    </form>
-
-                                    ${this.askLoading
-                                      ? html`<md-linear-progress indeterminate aria-label="检索本篇出处"></md-linear-progress>`
-                                      : nothing}
-                                    ${this.askError
-                                      ? html`<div class="banner-note">${this.askError}</div>`
-                                      : nothing}
-                                    ${this.askData && !this.askLoading
-                                      ? html`
-                                          <div class="ask-answer">
-                                            ${this.askData.low_relevance_warning
-                                              ? html`<div class="meta-line">${this.askData.low_relevance_warning}</div>`
-                                              : nothing}
-                                            ${this.askData.citations.length > 0
-                                              ? html`
-                                                  <div class="ask-cits">
-                                                    ${this.askData.citations.map(
-                                                      (c) => html`
-                                                        <button
-                                                          type="button"
-                                                          class="mini-pill"
-                                                          @click=${() =>
-                                                            this.jumpToHighlight(
-                                                              `出处 [${c.index}]`,
-                                                              c.quote,
-                                                              c.char_start,
-                                                              c.char_end,
-                                                            )}
-                                                        >
-                                                          [${c.index}] 第 ${c.paragraph_index + 1} 段：${c.quote.slice(0, 36)}…
-                                                        </button>
-                                                      `,
-                                                    )}
-                                                  </div>
-                                                `
-                                              : html`<div class="meta-line">本文未检索到匹配该问题的原文句子。</div>`}
-                                          </div>
-                                        `
-                                      : nothing}
-                                  </div>
-                                `
-                              : nothing}
+                            ${this.renderAskBox()}
 
                             ${activeHighlight
                               ? html`
                                   <div class="banner-note primary" role="status">
                                     <span>已定位原文段落：<strong>${activeHighlight.label}</strong></span>
-                                    <button type="button" class="link-btn" @click=${this.clearActiveAnchor}>
+                                    <button type="button" class="link-btn" @click=${() => this.clearActiveAnchor(true)}>
                                       清除定位
                                     </button>
                                   </div>
@@ -1409,7 +1480,7 @@ export class UstcDocInspector extends LitElement {
                               type="button"
                               class="link-btn"
                               @click=${() => {
-                                this.clearActiveAnchor();
+                                this.clearActiveAnchor(false);
                                 this.showRawText = !this.showRawText;
                               }}
                             >
