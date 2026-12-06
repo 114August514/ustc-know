@@ -5,11 +5,11 @@ import path from "node:path";
 function printHelp() {
   console.log(`Usage: check-ui-guardrails.mjs [--root <dir>] [--help]
 
-Enforces UI discipline on React + Tailwind v4 + shadcn/ui projects:
+Enforces UI discipline on pure Google M3 (Lit + @material/web) + USTC Blue projects:
   1. Only src/theme.css may exist as a *.css file under src/.
-  2. No raw color literals (#hex, rgb(), rgba(), hsl(), hsla()) in src/**/*.tsx (outside src/components/ui/).
-  3. No inline style={{ ... }} in src/**/*.tsx (outside src/components/ui/) unless marked with /* dynamic-style */.
-  4. No raw <dialog>, <select>, or type="checkbox" in business TSX files (use @/components/ui/*).
+  2. No raw color literals (#hex, rgb(), rgba(), hsl(), hsla()) in src/**/*.ts.
+  3. No legacy React / Tailwind / Radix / shadcn / Lucide / cmdk imports in src/**/*.ts.
+  4. No inline HTML style="..." attributes in src/**/*.ts (style all layouts in Lit static styles using CSS variables).
 `);
 }
 
@@ -51,6 +51,9 @@ function walkFiles(dir) {
   return out;
 }
 
+const LEGACY_IMPORT_RE =
+  /\bfrom\s+["'](?:react|react-dom|lucide-react|cmdk|radix-ui|react-resizable-panels|class-variance-authority|tailwind-merge|clsx|@\/components\/ui\/)[^"']*["']/;
+
 function runChecks(root) {
   const srcDir = path.join(root, "src");
   if (!fs.existsSync(srcDir)) {
@@ -60,7 +63,6 @@ function runChecks(root) {
 
   const files = walkFiles(srcDir);
   const violations = [];
-  const uiPrefix = `src${path.sep}components${path.sep}ui${path.sep}`;
 
   for (const file of files) {
     const rel = path.relative(root, file);
@@ -71,8 +73,12 @@ function runChecks(root) {
       continue;
     }
 
-    if (!rel.endsWith(".tsx")) continue;
-    if (rel.startsWith(uiPrefix)) continue;
+    if (!rel.endsWith(".ts") && !rel.endsWith(".tsx")) continue;
+
+    if (rel.endsWith(".tsx")) {
+      violations.push(`${rel}:1: legacy .tsx files are disallowed under pure Lit + @material/web stack`);
+      continue;
+    }
 
     const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
     lines.forEach((line, idx) => {
@@ -86,18 +92,12 @@ function runChecks(root) {
         violations.push(`${rel}:${lineNo}: raw color literal forbidden outside src/theme.css`);
       }
 
-      if (/\bstyle=\{\{/.test(line) && !line.includes("/* dynamic-style */")) {
-        violations.push(`${rel}:${lineNo}: inline style={{...}} forbidden (use Tailwind utilities or /* dynamic-style */ for dynamic dimensions)`);
+      if (LEGACY_IMPORT_RE.test(line)) {
+        violations.push(`${rel}:${lineNo}: legacy React/Tailwind/Radix import forbidden in pure M3 stack`);
       }
 
-      if (/<dialog\b/.test(line)) {
-        violations.push(`${rel}:${lineNo}: raw <dialog> forbidden (use @/components/ui/dialog)`);
-      }
-      if (/<select\b/.test(line)) {
-        violations.push(`${rel}:${lineNo}: raw <select> forbidden (use @/components/ui/select)`);
-      }
-      if (/type=["']checkbox["']/.test(line)) {
-        violations.push(`${rel}:${lineNo}: raw type="checkbox" forbidden (use @/components/ui/checkbox)`);
+      if (/\bstyle\s*=\s*["']/.test(line)) {
+        violations.push(`${rel}:${lineNo}: inline style="..." attribute forbidden (use Lit static styles with theme variables)`);
       }
     });
   }

@@ -1,0 +1,631 @@
+import { LitElement, css, html, nothing } from "lit";
+import { customElement, property } from "lit/decorators.js";
+import "@material/web/button/filled-tonal-button.js";
+import "@material/web/button/outlined-button.js";
+import "@material/web/button/text-button.js";
+import "@material/web/checkbox/checkbox.js";
+import { DOC_KIND_LABELS, formatDocType } from "../api";
+import { renderHighlighted } from "../lib/highlight";
+import { iconAttach, iconClock, iconDownload } from "../lib/icons";
+import type { DocumentItem } from "../types";
+
+const PARSE_STATUS_TEXT: Record<string, string> = {
+  unreadable_scan: "扫描版，建议直接查看原件",
+  js_only: "需在官网页面查看",
+  metadata_only: "仅收录标题与来源",
+  failed: "暂无法显示正文",
+};
+
+@customElement("ustc-result-list")
+export class UstcResultList extends LitElement {
+  static styles = css`
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+    :host {
+      display: block;
+      width: 100%;
+    }
+    :host([hidden]) {
+      display: none;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+      margin-bottom: 10px;
+      font-size: 0.8125rem;
+      color: var(--md-sys-color-on-surface-variant);
+      font-variant-numeric: tabular-nums;
+    }
+    .toolbar strong {
+      color: var(--md-sys-color-on-surface);
+      font-weight: 600;
+    }
+    .toolbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .shimmer-list {
+      display: grid;
+      gap: 18px;
+      padding: 8px 0;
+    }
+    .shimmer-row {
+      display: grid;
+      gap: 8px;
+    }
+    .shimmer {
+      height: 12px;
+      border-radius: 6px;
+      background: var(--md-sys-color-surface-container-high);
+    }
+    .shimmer.title {
+      height: 18px;
+      width: 68%;
+    }
+    .shimmer.meta {
+      width: 44%;
+    }
+    .shimmer.body {
+      width: 92%;
+    }
+    .state-box {
+      border-radius: 16px;
+      background: var(--md-sys-color-surface-container-low);
+      padding: 20px;
+      text-align: center;
+      font-size: 0.875rem;
+      color: var(--md-sys-color-on-surface-variant);
+    }
+    .state-box.error {
+      background: var(--md-sys-color-error-container);
+      color: var(--md-sys-color-on-error-container);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      text-align: left;
+    }
+    .state-box h2 {
+      margin: 0 0 6px;
+      font-size: 1rem;
+      color: var(--md-sys-color-on-surface);
+    }
+    ul.serp {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 6px;
+    }
+    li.serp-item {
+      border-radius: 16px;
+      padding: 14px 16px;
+      cursor: pointer;
+      transition: background-color 140ms ease;
+    }
+    li.serp-item:hover {
+      background: var(--md-sys-color-surface-container-low);
+    }
+    li.serp-item.selected {
+      background: var(--md-sys-color-surface-container);
+    }
+    .item-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .item-main {
+      min-width: 0;
+      flex: 1;
+    }
+    .breadcrumb {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: var(--md-sys-color-on-surface-variant);
+      margin-bottom: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .site-avatar {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 9999px;
+      background: var(--md-sys-color-surface-container-high);
+      color: var(--md-sys-color-primary);
+      font-size: 0.6875rem;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .site-name {
+      font-weight: 500;
+      color: var(--md-sys-color-on-surface);
+    }
+    .title-line {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 6px 8px;
+    }
+    .check-wrap {
+      display: inline-flex;
+      align-items: center;
+      vertical-align: middle;
+      margin-right: 4px;
+    }
+    .title-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      margin: 0;
+      text-align: left;
+      font-size: 1.09375rem;
+      font-weight: 500;
+      line-height: 1.4;
+      color: var(--md-sys-color-primary);
+      cursor: pointer;
+      border-radius: 4px;
+    }
+    .title-btn:hover {
+      text-decoration: underline;
+    }
+    .title-btn:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 2px;
+    }
+    .signal-tag {
+      display: inline-flex;
+      align-items: center;
+      height: 20px;
+      padding: 0 7px;
+      border-radius: 6px;
+      font-size: 0.6875rem;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .signal-tag.deadline {
+      background: var(--md-sys-color-primary-container);
+      color: var(--md-sys-color-on-primary-container);
+    }
+    .signal-tag.form {
+      background: var(--md-sys-color-secondary-container);
+      color: var(--md-sys-color-on-secondary-container);
+    }
+    .newer-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      color: var(--md-sys-color-primary);
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .newer-btn:hover {
+      text-decoration: underline;
+    }
+    .deadline-row {
+      margin: 6px 0 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      color: var(--md-sys-color-on-surface);
+      font-variant-numeric: tabular-nums;
+    }
+    .deadline-row .clock {
+      display: inline-flex;
+      color: var(--md-sys-color-primary);
+      flex-shrink: 0;
+    }
+    .deadline-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .snippet {
+      margin: 6px 0 0;
+      font-size: 0.875rem;
+      line-height: 1.6;
+      color: var(--md-sys-color-on-surface-variant);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .attachments {
+      margin-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .att-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      background: var(--md-sys-color-surface-container);
+      border-radius: 10px;
+      padding: 4px 10px;
+      font-size: 0.75rem;
+    }
+    .att-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      color: var(--md-sys-color-primary);
+      max-width: 220px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: left;
+      font-size: inherit;
+    }
+    .att-btn:hover {
+      text-decoration: underline;
+    }
+    .att-ext {
+      color: var(--md-sys-color-on-surface-variant);
+      font-size: 0.6875rem;
+      flex-shrink: 0;
+    }
+    .att-dl {
+      display: inline-flex;
+      color: var(--md-sys-color-on-surface-variant);
+      text-decoration: none;
+    }
+    .att-dl:hover {
+      color: var(--md-sys-color-primary);
+    }
+    .dl-action {
+      flex-shrink: 0;
+      --md-text-button-container-height: 32px;
+    }
+    .dl-icon {
+      display: inline-flex;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+  `;
+
+  @property({ type: String }) query = "";
+  @property({ type: String }) topicLabel: string | null = null;
+  @property({ type: Array }) terms: string[] = [];
+  @property({ type: Number }) totalCandidates = 0;
+  @property({ type: Array }) hits: DocumentItem[] = [];
+  @property({ type: Boolean }) loading = false;
+  @property({ type: String }) error: string | null = null;
+  @property({ type: Boolean }) hasSynthesis = false;
+  @property({ type: Boolean }) hasActiveFilters = false;
+  @property({ type: Boolean }) selectMode = false;
+  @property({ type: String }) selectedDocId: string | null = null;
+  @property({ type: Array }) checkedIds: string[] = [];
+
+  private openHit(hit: DocumentItem): void {
+    const preferredTab =
+      hit.doc_type === "pdf" && hit.parse_status === "unreadable_scan" && hit.file_preview_url
+        ? "pdf"
+        : "text";
+    this.dispatchEvent(
+      new CustomEvent("select-doc", { detail: { doc: hit, preferredTab }, bubbles: true, composed: true }),
+    );
+  }
+
+  private openDocId(docId: string, preferredTab: "text" | "pdf" | "relations"): void {
+    this.dispatchEvent(
+      new CustomEvent("open-doc-id", { detail: { docId, preferredTab }, bubbles: true, composed: true }),
+    );
+  }
+
+  private handleRowClick(e: Event, hit: DocumentItem): void {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("a, button, md-checkbox, md-text-button")) return;
+    this.openHit(hit);
+  }
+
+  render() {
+    return html`
+      <div class="toolbar">
+        <div>
+          ${!this.loading && !this.error && this.totalCandidates > 0
+            ? this.hasActiveFilters
+              ? html`
+                  <strong>符合筛选的 ${this.hits.length} 份</strong>
+                  <span>
+                    ${this.topicLabel
+                      ? ` · ${this.topicLabel}共约 ${this.totalCandidates.toLocaleString()} 份`
+                      : ` · 共约 ${this.totalCandidates.toLocaleString()} 份候选`}
+                  </span>
+                `
+              : html`
+                  <span>
+                    ${this.topicLabel ? `${this.topicLabel} · 共约 ` : "找到约 "}
+                    ${this.totalCandidates.toLocaleString()} 份结果
+                    ${this.totalCandidates > this.hits.length
+                      ? ` · 显示前 ${this.hits.length} 份`
+                      : ""}
+                  </span>
+                `
+            : this.loading
+              ? html`<span>${this.topicLabel ? `正在加载${this.topicLabel}…` : "正在检索校内官网…"}</span>`
+              : nothing}
+        </div>
+
+        <div class="toolbar-actions">
+          ${this.selectMode
+            ? html`
+                <strong>已选 ${this.checkedIds.length} 篇</strong>
+                <md-filled-tonal-button
+                  ?disabled=${this.checkedIds.length === 0}
+                  @click=${() =>
+                    this.dispatchEvent(new CustomEvent("synthesize-checked", { bubbles: true, composed: true }))}
+                >
+                  汇总所选
+                </md-filled-tonal-button>
+                <md-text-button
+                  @click=${() =>
+                    this.dispatchEvent(new CustomEvent("toggle-select-mode", { bubbles: true, composed: true }))}
+                >
+                  取消
+                </md-text-button>
+              `
+            : !this.loading && !this.error && this.hits.length > 0
+              ? html`
+                  <md-text-button
+                    @click=${() =>
+                      this.dispatchEvent(new CustomEvent("toggle-select-mode", { bubbles: true, composed: true }))}
+                  >
+                    多选汇总
+                  </md-text-button>
+                  ${!this.hasSynthesis
+                    ? html`
+                        <md-filled-tonal-button
+                          @click=${() =>
+                            this.dispatchEvent(
+                              new CustomEvent("trigger-synthesis", { bubbles: true, composed: true }),
+                            )}
+                        >
+                          总结要点
+                        </md-filled-tonal-button>
+                      `
+                    : nothing}
+                `
+              : nothing}
+        </div>
+      </div>
+
+      ${this.loading
+        ? html`
+            <div class="shimmer-list" aria-busy="true">
+              ${[1, 2, 3, 4].map(
+                () => html`
+                  <div class="shimmer-row">
+                    <div class="shimmer meta"></div>
+                    <div class="shimmer title"></div>
+                    <div class="shimmer body"></div>
+                  </div>
+                `,
+              )}
+            </div>
+          `
+        : nothing}
+
+      ${!this.loading && this.error
+        ? html`
+            <div class="state-box error" role="alert">
+              <div>
+                <div><strong>搜索服务没有响应</strong></div>
+                <div>${this.error}</div>
+              </div>
+              <md-outlined-button
+                @click=${() =>
+                  this.dispatchEvent(new CustomEvent("retry-search", { bubbles: true, composed: true }))}
+              >
+                重试
+              </md-outlined-button>
+            </div>
+          `
+        : nothing}
+
+      ${!this.loading && !this.error && this.hits.length === 0
+        ? html`
+            <div class="state-box">
+              <h2>没有找到符合条件的文档</h2>
+              <p>可以减少筛选条件，或换一个更简短的关键词再试。</p>
+              ${this.hasActiveFilters
+                ? html`
+                    <md-outlined-button
+                      @click=${() =>
+                        this.dispatchEvent(new CustomEvent("reset-filters", { bubbles: true, composed: true }))}
+                    >
+                      清除筛选
+                    </md-outlined-button>
+                  `
+                : nothing}
+            </div>
+          `
+        : nothing}
+
+      ${!this.loading && !this.error && this.hits.length > 0
+        ? html`
+            <ul class="serp">
+              ${this.hits.map((hit) => {
+                const isSelected = this.selectedDocId === hit.doc_id;
+                const isChecked = this.checkedIds.includes(hit.doc_id);
+                const parseWarn = PARSE_STATUS_TEXT[hit.parse_status];
+                const kindLabel = DOC_KIND_LABELS[hit.doc_kind] || hit.doc_kind;
+                const sectionName =
+                  hit.section && hit.section !== hit.site_name
+                    ? hit.section
+                    : hit.parent_doc?.title && hit.parent_doc.title !== hit.site_name
+                      ? hit.parent_doc.title
+                      : "";
+                const children = hit.child_attachments || [];
+                const siteInitial = (hit.site_name || "中").slice(0, 1);
+
+                return html`
+                  <li
+                    class="serp-item ${isSelected ? "selected" : ""}"
+                    @click=${(e: Event) => this.handleRowClick(e, hit)}
+                  >
+                    <div class="item-top">
+                      <div class="item-main">
+                        <div class="breadcrumb">
+                          ${this.selectMode
+                            ? html`
+                                <span class="check-wrap">
+                                  <md-checkbox
+                                    aria-label=${`勾选《${hit.title}》`}
+                                    ?checked=${isChecked}
+                                    @change=${() =>
+                                      this.dispatchEvent(
+                                        new CustomEvent("toggle-checked", {
+                                          detail: { docId: hit.doc_id },
+                                          bubbles: true,
+                                          composed: true,
+                                        }),
+                                      )}
+                                  ></md-checkbox>
+                                </span>
+                              `
+                            : html`<span class="site-avatar" aria-hidden="true">${siteInitial}</span>`}
+                          <span class="site-name">${hit.site_name}</span>
+                          ${sectionName ? html`<span>› ${sectionName}</span>` : nothing}
+                          <span>· ${formatDocType(hit.doc_type)} · ${kindLabel}</span>
+                          <span>· ${hit.published_at ? `发布于 ${hit.published_at}` : "日期未注明"}</span>
+                          ${parseWarn ? html`<span>· ${parseWarn}</span>` : nothing}
+                        </div>
+
+                        <div class="title-line">
+                          <button
+                            type="button"
+                            class="title-btn"
+                            aria-label=${hit.title}
+                            @click=${() => this.openHit(hit)}
+                          >
+                            ${renderHighlighted(hit.title, this.terms)}
+                          </button>
+                          ${hit.has_deadline
+                            ? html`<span class="signal-tag deadline" title="正文中包含明确报名或截止时间">报</span>`
+                            : nothing}
+                          ${hit.has_form
+                            ? html`<span class="signal-tag form" title="包含或本身为可下载申请表">表</span>`
+                            : nothing}
+                          ${hit.newer_version
+                            ? html`
+                                <button
+                                  type="button"
+                                  class="newer-btn"
+                                  @click=${() => this.openDocId(hit.newer_version!.doc_id, "text")}
+                                >
+                                  有 ${hit.newer_version.doc_year || "更新"} 新版
+                                </button>
+                              `
+                            : nothing}
+                        </div>
+
+                        ${hit.deadlines && hit.deadlines.length > 0
+                          ? html`
+                              <p class="deadline-row">
+                                <span class="clock">${iconClock()}</span>
+                                <span class="deadline-text">${hit.deadlines[0]}</span>
+                              </p>
+                            `
+                          : nothing}
+
+                        ${hit.snippet
+                          ? html`<p class="snippet">${renderHighlighted(hit.snippet, this.terms)}</p>`
+                          : nothing}
+
+                        ${children.length > 0
+                          ? html`
+                              <div class="attachments" role="group" aria-label="页面附带文件">
+                                ${children.slice(0, 4).map(
+                                  (att) => html`
+                                    <div class="att-chip">
+                                      ${iconAttach()}
+                                      <button
+                                        type="button"
+                                        class="att-btn"
+                                        title=${att.title}
+                                        @click=${() =>
+                                          this.openDocId(att.doc_id, att.doc_type === "pdf" ? "pdf" : "text")}
+                                      >
+                                        ${att.title}
+                                      </button>
+                                      <span class="att-ext">${formatDocType(att.doc_type)}</span>
+                                      ${att.has_local_file
+                                        ? html`
+                                            <a
+                                              class="att-dl"
+                                              href=${`/api/files/${att.doc_id}?download=1`}
+                                              title=${`下载 ${att.title}`}
+                                              aria-label=${`下载 ${att.title}`}
+                                            >
+                                              ${iconDownload()}
+                                            </a>
+                                          `
+                                        : nothing}
+                                    </div>
+                                  `,
+                                )}
+                                ${children.length > 4
+                                  ? html`
+                                      <button
+                                        type="button"
+                                        class="att-chip link-btn"
+                                        @click=${() =>
+                                          this.dispatchEvent(
+                                            new CustomEvent("select-doc", {
+                                              detail: { doc: hit, preferredTab: "relations" },
+                                              bubbles: true,
+                                              composed: true,
+                                            }),
+                                          )}
+                                      >
+                                        +${children.length - 4} 份文件
+                                      </button>
+                                    `
+                                  : nothing}
+                              </div>
+                            `
+                          : nothing}
+                      </div>
+
+                      ${hit.file_download_url
+                        ? html`
+                            <md-text-button
+                              class="dl-action"
+                              href=${hit.file_download_url}
+                              title=${`下载 ${hit.title}`}
+                            >
+                              <span class="dl-icon">${iconDownload()}</span>
+                              <span>下载</span>
+                            </md-text-button>
+                          `
+                        : nothing}
+                    </div>
+                  </li>
+                `;
+              })}
+            </ul>
+          `
+        : nothing}
+    `;
+  }
+}
