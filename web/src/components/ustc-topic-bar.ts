@@ -53,6 +53,8 @@ export class UstcTopicBar extends LitElement {
       --md-primary-tab-active-label-text-color: var(--md-sys-color-primary);
       --md-primary-tab-inactive-label-text-color: var(--md-sys-color-on-surface-variant);
       --md-primary-tab-active-indicator-color: var(--md-sys-color-primary);
+      --md-divider-thickness: 0px;
+      --md-divider-color: transparent;
       display: inline-flex;
       min-width: max-content;
     }
@@ -90,23 +92,29 @@ export class UstcTopicBar extends LitElement {
     }
     select,
     input[type="number"] {
-      height: 32px;
+      min-height: 34px;
+      line-height: 1.35;
       border-radius: var(--md-sys-shape-corner-small);
       border: 1px solid var(--md-sys-color-outline-variant);
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-on-surface);
       font-size: 0.8125rem;
-      padding: 0 10px;
-      outline: none;
       transition: border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
-    select:focus,
-    input[type="number"]:focus {
-      border-color: var(--md-sys-color-primary);
+    select {
+      padding: 6px 10px;
+      cursor: pointer;
     }
     input[type="number"] {
       width: 96px;
+      padding: 6px 10px;
       font-variant-numeric: tabular-nums;
+    }
+    select:focus-visible,
+    input[type="number"]:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 1px;
+      border-color: var(--md-sys-color-primary);
     }
     md-chip-set {
       --md-filter-chip-container-height: 32px;

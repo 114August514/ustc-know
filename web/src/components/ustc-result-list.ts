@@ -69,7 +69,7 @@ export class UstcResultList extends LitElement {
     .partial-note {
       border-radius: var(--md-sys-shape-corner-medium);
       background: var(--md-sys-color-surface-container-low);
-      border-left: 3px solid var(--md-sys-color-outline);
+      border: 1px solid var(--md-sys-color-outline-variant);
       padding: 10px 14px;
       margin-bottom: 10px;
       font-size: 0.8125rem;
@@ -132,29 +132,35 @@ export class UstcResultList extends LitElement {
       margin: 0;
       padding: 0;
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 6px;
+      min-width: 0;
     }
     li.serp-item {
       border-radius: var(--md-sys-shape-corner-large);
-      border-left: 3px solid transparent;
       padding: 14px 16px;
       cursor: pointer;
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
       transition:
         background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard),
-        border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
+        box-shadow var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
     li.serp-item:hover {
       background: var(--md-sys-color-surface-container-low);
     }
     li.serp-item.selected {
       background: var(--md-sys-color-surface-container);
-      border-left-color: var(--md-sys-color-primary);
+      box-shadow: inset 0 0 0 1px var(--md-sys-color-primary-container);
     }
     .item-top {
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
       gap: 12px;
+      min-width: 0;
+      max-width: 100%;
     }
     .item-main {
       min-width: 0;
@@ -218,6 +224,9 @@ export class UstcResultList extends LitElement {
       line-height: 1.4;
       color: var(--md-sys-color-primary);
       cursor: pointer;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      word-break: break-word;
       border-radius: var(--md-sys-shape-corner-extra-small);
     }
     .title-btn:hover {
@@ -257,11 +266,21 @@ export class UstcResultList extends LitElement {
     .newer-btn:hover {
       text-decoration: underline;
     }
+    .newer-btn:focus-visible,
+    .att-btn:focus-visible,
+    .att-dl:focus-visible,
+    .att-chip.link-btn:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 2px;
+      border-radius: var(--md-sys-shape-corner-extra-small);
+    }
     .deadline-row {
       margin: 6px 0 0;
       display: flex;
       align-items: center;
       gap: 6px;
+      min-width: 0;
+      max-width: 100%;
       font-size: 0.8125rem;
       font-weight: 500;
       color: var(--md-sys-color-on-surface);
@@ -273,6 +292,8 @@ export class UstcResultList extends LitElement {
       flex-shrink: 0;
     }
     .deadline-text {
+      flex: 1;
+      min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -319,7 +340,8 @@ export class UstcResultList extends LitElement {
       padding: 0;
       cursor: pointer;
       color: var(--md-sys-color-primary);
-      max-width: 220px;
+      min-width: 0;
+      max-width: min(220px, 56vw);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -506,7 +528,11 @@ export class UstcResultList extends LitElement {
         ? html`
             <div class="state-box">
               <h2>没有找到符合条件的文档</h2>
-              <p>可以减少筛选条件，或换一个更简短的关键词再试。</p>
+              <p>
+                ${this.hasActiveFilters
+                  ? "可以减少筛选条件，或换一个更简短的关键词再试。"
+                  : "可以换一个更简短的关键词或同义词，或点击上方专题标签浏览。"}
+              </p>
               ${this.hasActiveFilters
                 ? html`
                     <md-outlined-button

@@ -1,11 +1,13 @@
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type { MdTabs } from "@material/web/tabs/tabs.js";
+import "@material/web/button/outlined-button.js";
 import "@material/web/button/text-button.js";
 import "@material/web/dialog/dialog.js";
 import "@material/web/tabs/primary-tab.js";
 import "@material/web/tabs/tabs.js";
 import { DEPT_TYPE_LABELS } from "../api";
+import { iconClose } from "../lib/icons";
 import type { BackendMode, CorpusStats, HealthStatus, SourceItem } from "../types";
 
 @customElement("ustc-sources-dialog")
@@ -29,29 +31,60 @@ export class UstcSourcesDialog extends LitElement {
     md-tabs {
       --md-primary-tab-container-color: transparent;
       --md-primary-tab-active-label-text-color: var(--md-sys-color-primary);
+      --md-primary-tab-inactive-label-text-color: var(--md-sys-color-on-surface-variant);
       --md-primary-tab-active-indicator-color: var(--md-sys-color-primary);
+      --md-divider-thickness: 0px;
+      --md-divider-color: transparent;
+      border-bottom: 1px solid var(--md-sys-color-outline-variant);
+    }
+    .filter-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
     }
     .filter-input {
       width: 100%;
-      height: 38px;
+      min-height: 38px;
+      line-height: 1.35;
       border-radius: var(--md-sys-shape-corner-full);
       border: 1px solid var(--md-sys-color-outline-variant);
       background: var(--md-sys-color-surface-container-low);
       color: var(--md-sys-color-on-surface);
-      padding: 0 14px;
+      padding: 6px 38px 6px 14px;
       font-size: 0.875rem;
-      outline: none;
       transition:
         background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard),
         border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
-    .filter-input:focus {
+    .filter-input::-webkit-search-cancel-button {
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    .filter-input:focus-visible {
       background: var(--md-sys-color-surface);
       border-color: var(--md-sys-color-primary);
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 1px;
+    }
+    .filter-clear {
+      position: absolute;
+      right: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border: none;
+      border-radius: var(--md-sys-shape-corner-full);
+      background: transparent;
+      color: var(--md-sys-color-on-surface-variant);
+      cursor: pointer;
+    }
+    .filter-clear:hover {
+      background: var(--md-sys-color-surface-container-high);
+      color: var(--md-sys-color-on-surface);
     }
     .source-list {
-      max-height: 340px;
-      overflow-y: auto;
       display: grid;
       gap: 6px;
     }
@@ -74,6 +107,23 @@ export class UstcSourcesDialog extends LitElement {
     .source-row:hover {
       background: var(--md-sys-color-primary-container);
       color: var(--md-sys-color-on-primary-container);
+    }
+    .source-row:focus-visible,
+    .filter-clear:focus-visible,
+    select:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 2px;
+    }
+    .empty-sources {
+      border-radius: var(--md-sys-shape-corner-medium);
+      background: var(--md-sys-color-surface-container-low);
+      padding: 20px 16px;
+      text-align: center;
+      display: grid;
+      gap: 10px;
+      justify-items: center;
+      font-size: 0.875rem;
+      color: var(--md-sys-color-on-surface-variant);
     }
     .meta {
       display: inline-flex;
@@ -98,13 +148,26 @@ export class UstcSourcesDialog extends LitElement {
       gap: 12px;
     }
     select {
-      height: 34px;
+      min-height: 36px;
+      line-height: 1.35;
       border-radius: var(--md-sys-shape-corner-small);
       border: 1px solid var(--md-sys-color-outline-variant);
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-on-surface);
-      padding: 0 10px;
+      padding: 6px 12px;
       font-size: 0.8125rem;
+      max-width: 100%;
+      cursor: pointer;
+    }
+    @media (max-width: 560px) {
+      .status-card.stack-mobile {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+      }
+      .status-card.stack-mobile select {
+        width: 100%;
+      }
     }
   `;
 
@@ -135,7 +198,11 @@ export class UstcSourcesDialog extends LitElement {
 
     return html`
       <md-dialog ?open=${this.open} @closed=${this.emitClose}>
-        <div slot="headline">收录范围与检索底座（${this.sources.length || 26} 个校内官网）</div>
+        <div slot="headline">
+          ${this.sources.length > 0
+            ? `收录范围与检索底座（${this.sources.length} 个校内官网）`
+            : "收录范围与检索底座"}
+        </div>
         <div slot="content" class="content-wrap">
           <md-tabs
             .activeTabIndex=${this.tab === "sources" ? 0 : 1}
@@ -150,45 +217,84 @@ export class UstcSourcesDialog extends LitElement {
 
           ${this.tab === "sources"
             ? html`
-                <input
-                  class="filter-input"
-                  type="search"
-                  placeholder="搜索学院、职能部门或站点代号…"
-                  aria-label="筛选收录站点"
-                  .value=${this.filterText}
-                  @input=${(e: Event) => {
-                    this.filterText = (e.target as HTMLInputElement).value;
-                  }}
-                />
-                <div class="source-list">
-                  ${visible.map(
-                    (s) => html`
-                      <button
-                        type="button"
-                        class="source-row"
-                        @click=${() => {
-                          this.dispatchEvent(
-                            new CustomEvent("select-site", {
-                              detail: { siteId: s.site_id },
-                              bubbles: true,
-                              composed: true,
-                            }),
-                          );
-                          this.emitClose();
-                        }}
-                      >
-                        <div>
-                          <div><strong>${s.site_name}</strong></div>
-                          <div class="meta">
-                            <span>${DEPT_TYPE_LABELS[s.dept_type] || s.dept_type}</span>
-                            <span>${s.site_id}</span>
-                          </div>
-                        </div>
-                        <span class="meta">${s.total_docs.toLocaleString()} 篇</span>
-                      </button>
-                    `,
-                  )}
+                <div class="filter-wrap">
+                  <input
+                    class="filter-input"
+                    type="search"
+                    placeholder="搜索学院或职能部门名称…"
+                    aria-label="筛选收录站点"
+                    .value=${this.filterText}
+                    @input=${(e: Event) => {
+                      this.filterText = (e.target as HTMLInputElement).value;
+                    }}
+                  />
+                  ${this.filterText
+                    ? html`
+                        <button
+                          type="button"
+                          class="filter-clear"
+                          aria-label="清空站点筛选"
+                          @click=${() => {
+                            this.filterText = "";
+                          }}
+                        >
+                          ${iconClose()}
+                        </button>
+                      `
+                    : nothing}
                 </div>
+
+                ${visible.length > 0
+                  ? html`
+                      <div class="source-list">
+                        ${visible.map(
+                          (s) => html`
+                            <button
+                              type="button"
+                              class="source-row"
+                              @click=${() => {
+                                this.dispatchEvent(
+                                  new CustomEvent("select-site", {
+                                    detail: { siteId: s.site_id },
+                                    bubbles: true,
+                                    composed: true,
+                                  }),
+                                );
+                                this.emitClose();
+                              }}
+                            >
+                              <div>
+                                <div><strong>${s.site_name}</strong></div>
+                                <div class="meta">
+                                  <span>${DEPT_TYPE_LABELS[s.dept_type] || s.dept_type}</span>
+                                </div>
+                              </div>
+                              <span class="meta">${s.total_docs.toLocaleString()} 篇</span>
+                            </button>
+                          `,
+                        )}
+                      </div>
+                    `
+                  : html`
+                      <div class="empty-sources">
+                        <span>
+                          ${this.sources.length === 0
+                            ? "暂未获取到校内站点目录，请检查后端服务状态。"
+                            : "没有匹配的校内站点。"}
+                        </span>
+                        ${this.filterText
+                          ? html`
+                              <md-outlined-button
+                                @click=${() => {
+                                  this.filterText = "";
+                                }}
+                              >
+                                清空筛选
+                              </md-outlined-button>
+                            `
+                          : nothing}
+                      </div>
+                    `}
               `
             : html`
                 <div class="status-grid">
@@ -206,7 +312,7 @@ export class UstcSourcesDialog extends LitElement {
                     <span>USTC 词元计划接口</span>
                     <span>${this.health?.llm_configured ? "已配置" : "未配置（使用本地抽取）"}</span>
                   </div>
-                  <div class="status-card">
+                  <div class="status-card stack-mobile">
                     <span>指定查询后端</span>
                     <select
                       aria-label="选择后端引擎"
@@ -220,7 +326,7 @@ export class UstcSourcesDialog extends LitElement {
                           }),
                         )}
                     >
-                      <option value="auto">自动（HBase 优先，离线降级 SQLite）</option>
+                      <option value="auto">自动（HBase 优先 / 离线 SQLite）</option>
                       <option value="sqlite">仅 SQLite FTS5 本地库</option>
                       <option value="hbase">强制 HBase 集群网关</option>
                     </select>

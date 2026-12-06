@@ -104,6 +104,11 @@ export class UstcOverviewCard extends LitElement {
     .notice.error {
       background: var(--md-sys-color-error-container);
       color: var(--md-sys-color-on-error-container);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
     }
     ol.citations {
       list-style: none;
@@ -281,6 +286,15 @@ export class UstcOverviewCard extends LitElement {
     }
     .dl-link:hover {
       color: var(--md-sys-color-primary);
+    }
+    .cit-num:focus-visible,
+    .cit-title:focus-visible,
+    .inline-cit:focus-visible,
+    .link-btn:focus-visible,
+    .dl-link:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 2px;
+      border-radius: var(--md-sys-shape-corner-extra-small);
     }
     .clue-row {
       display: flex;
@@ -472,7 +486,19 @@ export class UstcOverviewCard extends LitElement {
             `
           : nothing}
 
-        ${this.error ? html`<div class="notice error" role="alert">要点整理失败：${this.error}</div>` : nothing}
+        ${this.error
+          ? html`
+              <div class="notice error" role="alert">
+                <span>要点整理失败：${this.error}</span>
+                <md-outlined-button
+                  @click=${() =>
+                    this.dispatchEvent(new CustomEvent("retry-synthesis", { bubbles: true, composed: true }))}
+                >
+                  重试
+                </md-outlined-button>
+              </div>
+            `
+          : nothing}
 
         ${!this.loading && this.data
           ? html`

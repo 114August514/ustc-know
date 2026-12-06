@@ -91,11 +91,21 @@ function mergeVerticalCjkLines(rawLines: string[]): string[] {
   return merged;
 }
 
+function normalizeTitleForCompare(text: string): string {
+  return text
+    .replace(BOM_CHAR, "")
+    .replace(/\.(?:pdf|docx?|xlsx?|pptx?|zip)$/i, "")
+    .replace(/^中国科学技术大学\s*/, "")
+    .replace(/\s+/g, "")
+    .trim();
+}
+
 export function normalizeReading(raw: string, title: string, docType?: string): ReadingBlock[] {
   const isPdf = docType === "pdf";
   const isOffice = Boolean(docType && OFFICE_TYPES.has(docType));
   const cleanTitle = title.replace(BOM_CHAR, "").trim();
-  const baseLines = raw
+  const titleNorm = normalizeTitleForCompare(cleanTitle);
+  const rawBaseLines = raw
     .replace(BOM_CHAR, "")
     .replace(/\r\n/g, "\n")
     .split("\n")
@@ -107,7 +117,13 @@ export function normalizeReading(raw: string, title: string, docType?: string): 
         !WORD_ARTIFACT.test(l) &&
         !(isPdf && PDF_PAGE_NO.test(l)),
     );
-  const lines = isOffice || isPdf ? mergeVerticalCjkLines(baseLines) : baseLines;
+  const dedupedHead = rawBaseLines.filter((l, idx) => {
+    if (idx > 2) return true;
+    const normLine = normalizeTitleForCompare(l);
+    if (!normLine) return false;
+    return normLine !== titleNorm;
+  });
+  const lines = isOffice || isPdf ? mergeVerticalCjkLines(dedupedHead) : dedupedHead;
 
   const blocks: ReadingBlock[] = [];
   let bodyStarted = false;

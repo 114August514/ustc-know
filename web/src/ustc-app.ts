@@ -36,6 +36,7 @@ import type {
 } from "./types";
 
 const RECENT_STORAGE_KEY = "ustc-search:recent:v1";
+const HERO_TOPIC_KEYS = new Set<FeedTopic>(["deadlines", "forms", "policy", "all"]);
 
 const DEFAULT_FILTERS: SearchFilters = {
   site_id: "",
@@ -91,6 +92,8 @@ export class UstcApp extends LitElement {
     }
     .sr-only {
       position: absolute;
+      top: 0;
+      left: 0;
       width: 1px;
       height: 1px;
       overflow: hidden;
@@ -113,35 +116,31 @@ export class UstcApp extends LitElement {
       width: 100%;
       max-width: 680px;
       margin: 0 auto;
-      padding: 24px 20px 48px;
+      padding: 16px 20px 28px;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 24px;
+      gap: 22px;
     }
     .brand-hero {
-      display: flex;
-      flex-direction: column;
+      display: inline-flex;
       align-items: center;
-      gap: 10px;
-      text-align: center;
+      justify-content: center;
+      gap: 12px;
     }
     .brand-hero img {
-      height: 44px;
-      width: auto;
+      height: 38px;
+      width: 38px;
+      object-fit: contain;
     }
     .brand-hero h1 {
       margin: 0;
-      font-size: 1.625rem;
+      font-size: 1.75rem;
       font-weight: 600;
       letter-spacing: 0;
+      line-height: 1.25;
       color: var(--md-sys-color-on-surface);
-    }
-    .brand-hero p {
-      margin: 0;
-      font-size: 0.875rem;
-      color: var(--md-sys-color-on-surface-variant);
     }
     .chips-section {
       width: 100%;
@@ -165,6 +164,38 @@ export class UstcApp extends LitElement {
       gap: 6px;
       font-size: 0.75rem;
       color: var(--md-sys-color-on-surface-variant);
+    }
+    .recent-btn,
+    .recent-clear {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: var(--md-sys-shape-corner-full);
+      border: none;
+      font-size: 0.75rem;
+      cursor: pointer;
+      transition: background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
+    }
+    .recent-btn {
+      background: var(--md-sys-color-surface-container-low);
+      color: var(--md-sys-color-primary);
+      font-weight: 500;
+    }
+    .recent-btn:hover {
+      background: var(--md-sys-color-surface-container);
+    }
+    .recent-clear {
+      background: transparent;
+      color: var(--md-sys-color-on-surface-variant);
+    }
+    .recent-clear:hover {
+      background: var(--md-sys-color-surface-container-low);
+      color: var(--md-sys-color-on-surface);
+    }
+    .recent-btn:focus-visible,
+    .recent-clear:focus-visible,
+    .logo-home:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 2px;
     }
     .hero-footer {
       padding: 16px;
@@ -300,6 +331,7 @@ export class UstcApp extends LitElement {
 
   @state() private selectedDoc: DocumentItem | null = null;
   @state() private docLoading = false;
+  @state() private docError: string | null = null;
   @state() private inspectorTab: "text" | "pdf" | "relations" = "text";
   @state() private docHistory: DocHistoryEntry[] = [];
 
@@ -316,6 +348,12 @@ export class UstcApp extends LitElement {
   private searchAbort?: AbortController;
   private synthAbort?: AbortController;
   private docAbort?: AbortController;
+  private lastDocRequest: {
+    id: string;
+    tab: "text" | "pdf" | "relations";
+    citation: SynthesisCitation | null;
+    pushHistory: boolean;
+  } | null = null;
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -534,6 +572,8 @@ export class UstcApp extends LitElement {
     }
 
     this.docLoading = true;
+    this.docError = null;
+    this.lastDocRequest = { id: docIdOrKey, tab: preferredTab, citation: citationToFocus, pushHistory };
     this.activeCitation = citationToFocus;
     this.inspectorTab = preferredTab;
 
@@ -555,8 +595,12 @@ export class UstcApp extends LitElement {
       ) {
         this.inspectorTab = "pdf";
       }
-    } catch {
-      // leave previous doc intact
+    } catch (err) {
+      if (ctrl.signal.aborted) return;
+      const msg = err instanceof Error ? err.message : "文档详情加载失败";
+      this.docError = msg;
+      this.selectedDoc = null;
+      this.liveStatus = `文档详情加载失败：${msg}`;
     } finally {
       if (this.docAbort === ctrl) this.docLoading = false;
     }
@@ -609,6 +653,7 @@ export class UstcApp extends LitElement {
     this.searchError = null;
     this.synthError = null;
     this.selectedDoc = null;
+    this.docError = null;
     this.docHistory = [];
     this.focusMode = false;
     this.activeCitation = null;
@@ -680,7 +725,7 @@ export class UstcApp extends LitElement {
 
   render() {
     const inWorkspace = Boolean(this.activeQuery || this.activeTopic);
-    const hasInspector = Boolean(this.selectedDoc || this.docLoading);
+    const hasInspector = Boolean(this.selectedDoc || this.docLoading || this.docError);
     const activeFilterCount = this.getActiveFilterCount();
 
     const sourcesDialog = html`
@@ -721,15 +766,14 @@ export class UstcApp extends LitElement {
               }}
             >
               <span class="btn-icon">${iconDatabase()}</span>
-              <span>收录站点 ${this.sources.length || 26}</span>
+              <span>${this.sources.length > 0 ? `收录站点 ${this.sources.length}` : "收录站点"}</span>
             </md-text-button>
           </div>
 
           <main class="hero-main">
             <div class="brand-hero">
-              <img src="/ustc-logo-side.svg" alt="中国科学技术大学" />
+              <img src="/ustc-emblem.png" alt="中国科学技术大学校徽" width="38" height="38" />
               <h1>中科大校内文库</h1>
-              <p>免搜直看全校近期通知、截止日期、申请表与原文出处</p>
             </div>
 
             <ustc-search-box
@@ -747,8 +791,8 @@ export class UstcApp extends LitElement {
             ></ustc-search-box>
 
             <div class="chips-section">
-              <md-chip-set aria-label="免搜直达校内专题">
-                ${FEED_TOPIC_OPTIONS.map(
+              <md-chip-set aria-label="免搜直达高频专题">
+                ${FEED_TOPIC_OPTIONS.filter((opt) => HERO_TOPIC_KEYS.has(opt.key)).map(
                   (opt) => html`
                     <md-assist-chip
                       label=${opt.shortLabel}
@@ -768,7 +812,9 @@ export class UstcApp extends LitElement {
                       <span>最近搜索：</span>
                       ${this.recentQueries.map(
                         (q) => html`
-                          <md-text-button
+                          <button
+                            type="button"
+                            class="recent-btn"
                             @click=${() => {
                               const nextF = { ...this.filters, sort_by: "relevance" as const };
                               this.filters = nextF;
@@ -776,9 +822,19 @@ export class UstcApp extends LitElement {
                             }}
                           >
                             ${q}
-                          </md-text-button>
+                          </button>
                         `,
                       )}
+                      <button
+                        type="button"
+                        class="recent-clear"
+                        @click=${() => {
+                          this.recentQueries = [];
+                          saveRecentQueries([]);
+                        }}
+                      >
+                        清空
+                      </button>
                     </div>
                   `
                 : nothing}
@@ -786,7 +842,7 @@ export class UstcApp extends LitElement {
           </main>
 
           <footer class="hero-footer">
-            覆盖教务处、研究生院、学工在线及各院系共 ${this.sources.length || 26} 个公开官网，仅供校内信息查询与核对原文
+            覆盖教务处、研究生院、学工在线及各院系共 ${this.sources.length > 0 ? this.sources.length : "多个"} 个公开官网，仅供校内信息查询与核对原文
           </footer>
         </div>
         ${sourcesDialog}
@@ -839,8 +895,8 @@ export class UstcApp extends LitElement {
                 }}
               >
                 <span class="btn-icon">${iconDatabase()}</span>
-                <span class="sources-label">收录站点 </span>
-                <span>${this.sources.length || 26}</span>
+                <span class="sources-label">收录站点</span>
+                ${this.sources.length > 0 ? html`<span> ${this.sources.length}</span>` : nothing}
               </md-text-button>
             </div>
           </div>
@@ -912,6 +968,11 @@ export class UstcApp extends LitElement {
                           "llm",
                           this.checkedIds.length > 0 ? this.checkedIds : undefined,
                         )}
+                      @retry-synthesis=${() =>
+                        void this.triggerManualSynthesis(
+                          "extractive",
+                          this.checkedIds.length > 0 ? this.checkedIds : undefined,
+                        )}
                       @close-panel=${() => {
                         this.synthData = null;
                         this.synthError = null;
@@ -980,6 +1041,7 @@ export class UstcApp extends LitElement {
                   <ustc-doc-inspector
                     .doc=${this.selectedDoc}
                     ?loading=${this.docLoading}
+                    .error=${this.docError}
                     activeTab=${this.inspectorTab}
                     ?focusMode=${this.focusMode}
                     ?modalOverlayOpen=${this.sourcesOpen}
@@ -1009,9 +1071,16 @@ export class UstcApp extends LitElement {
                     @clear-citation=${() => {
                       this.activeCitation = null;
                     }}
+                    @retry-doc=${() => {
+                      if (this.lastDocRequest) {
+                        const req = this.lastDocRequest;
+                        void this.openDocumentById(req.id, req.tab, req.citation, req.pushHistory);
+                      }
+                    }}
                     @close-doc=${() => {
                       this.focusMode = false;
                       this.selectedDoc = null;
+                      this.docError = null;
                       this.docHistory = [];
                     }}
                   ></ustc-doc-inspector>

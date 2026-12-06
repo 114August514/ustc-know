@@ -134,7 +134,7 @@ export class UstcDocInspector extends LitElement {
     .nav-bar {
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
+      align-items: flex-end;
       justify-content: space-between;
       gap: 8px;
       margin-top: 8px;
@@ -146,6 +146,8 @@ export class UstcDocInspector extends LitElement {
       --md-primary-tab-active-label-text-color: var(--md-sys-color-primary);
       --md-primary-tab-inactive-label-text-color: var(--md-sys-color-on-surface-variant);
       --md-primary-tab-active-indicator-color: var(--md-sys-color-primary);
+      --md-divider-thickness: 0px;
+      --md-divider-color: transparent;
       display: inline-flex;
     }
     md-primary-tab {
@@ -157,7 +159,8 @@ export class UstcDocInspector extends LitElement {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding-bottom: 6px;
+      align-self: center;
+      padding: 4px 0;
     }
     .body-scroll {
       flex: 1;
@@ -353,10 +356,11 @@ export class UstcDocInspector extends LitElement {
       color: var(--md-sys-color-on-surface);
       padding: 0 14px;
       font-size: 0.8125rem;
-      outline: none;
       transition: border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
-    .ask-input:focus {
+    .ask-input:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 1px;
       border-color: var(--md-sys-color-primary);
     }
     .ask-answer {
@@ -587,8 +591,48 @@ export class UstcDocInspector extends LitElement {
       font-weight: 600;
       text-align: left;
     }
-    .link-btn:hover {
+    .link-btn:hover:not(:disabled) {
       text-decoration: underline;
+    }
+    .link-btn:disabled {
+      color: var(--md-sys-color-on-surface-variant);
+      opacity: 0.45;
+      cursor: not-allowed;
+      text-decoration: none;
+    }
+    .clause-btn:focus-visible,
+    .mini-pill:focus-visible,
+    .link-btn:focus-visible,
+    .hit-btn:focus-visible,
+    .speed-card details > summary:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 2px;
+      border-radius: var(--md-sys-shape-corner-extra-small);
+    }
+    .banner-note.error {
+      background: var(--md-sys-color-error-container);
+      color: var(--md-sys-color-on-error-container);
+    }
+    .doc-error-box {
+      padding: 24px 20px;
+      display: grid;
+      gap: 12px;
+      justify-items: start;
+      font-size: 0.875rem;
+    }
+    .doc-error-card {
+      width: 100%;
+      border-radius: var(--md-sys-shape-corner-large);
+      background: var(--md-sys-color-error-container);
+      color: var(--md-sys-color-on-error-container);
+      padding: 16px 18px;
+      display: grid;
+      gap: 10px;
+    }
+    .doc-error-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
     }
     .btn-icon {
       display: inline-flex;
@@ -630,6 +674,7 @@ export class UstcDocInspector extends LitElement {
 
   @property({ type: Object }) doc: DocumentItem | null = null;
   @property({ type: Boolean }) loading = false;
+  @property({ type: String }) error: string | null = null;
   @property({ type: String }) activeTab: "text" | "pdf" | "relations" = "text";
   @property({ type: Boolean }) focusMode = false;
   @property({ type: Boolean }) modalOverlayOpen = false;
@@ -652,6 +697,7 @@ export class UstcDocInspector extends LitElement {
   @state() private showRawText = false;
   @state() private hitCount = 0;
   @state() private activeHitIdx = 0;
+  @state() private assistOpen = false;
 
   private analyzeAbort?: AbortController;
   private askAbort?: AbortController;
@@ -737,6 +783,7 @@ export class UstcDocInspector extends LitElement {
         this.showRawText = false;
         this.hitCount = 0;
         this.activeHitIdx = 0;
+        this.assistOpen = false;
         this.lastScrolledKey = "";
         if (this.doc) {
           void this.loadAnalysis(this.doc.doc_id);
@@ -1004,7 +1051,20 @@ export class UstcDocInspector extends LitElement {
         </form>
 
         ${this.askLoading ? html`<md-linear-progress indeterminate aria-label="检索本篇出处"></md-linear-progress>` : nothing}
-        ${this.askError ? html`<div class="banner-note">${this.askError}</div>` : nothing}
+        ${this.askError
+          ? html`
+              <div class="banner-note error" role="alert">
+                <span>局部追问失败：${this.askError}</span>
+                <button
+                  type="button"
+                  class="link-btn"
+                  @click=${() => void this.submitQuestion(this.questionInput, "extractive")}
+                >
+                  重试
+                </button>
+              </div>
+            `
+          : nothing}
         ${this.askData && !this.askLoading
           ? html`
               <div class="ask-answer">
@@ -1044,12 +1104,16 @@ export class UstcDocInspector extends LitElement {
   private renderSpeedCard(
     canPreviewPdf: boolean,
     activeHighlight: BodyHighlightTarget | null,
-    defaultOpen: boolean,
     includeAskBox = false,
   ): TemplateResult {
     return html`
       <div class="speed-card">
-        <details ?open=${defaultOpen}>
+        <details
+          ?open=${this.assistOpen}
+          @toggle=${(e: Event) => {
+            this.assistOpen = (e.currentTarget as HTMLDetailsElement).open;
+          }}
+        >
           <summary>
             <span class="summary-left">
               <span class="sparkle">${iconSparkle()}</span>
@@ -1068,7 +1132,24 @@ export class UstcDocInspector extends LitElement {
             ${this.analysisLoading
               ? html`<md-linear-progress indeterminate aria-label="生成速读卡"></md-linear-progress>`
               : nothing}
-            ${this.analysisError ? html`<div class="banner-note">${this.analysisError}</div>` : nothing}
+            ${this.analysisError
+              ? html`
+                  <div class="banner-note error" role="alert">
+                    <span>速读卡加载失败：${this.analysisError}</span>
+                    ${this.doc
+                      ? html`
+                          <button
+                            type="button"
+                            class="link-btn"
+                            @click=${() => this.doc && void this.loadAnalysis(this.doc.doc_id)}
+                          >
+                            重试
+                          </button>
+                        `
+                      : nothing}
+                  </div>
+                `
+              : nothing}
             ${this.analysis
               ? html`
                   <p class="overview-text">${this.analysis.overview}</p>
@@ -1216,7 +1297,30 @@ export class UstcDocInspector extends LitElement {
                   <div class="shimmer tall"></div>
                 </div>
               `
-            : doc
+            : !doc && this.error
+              ? html`
+                  <div class="doc-error-box">
+                    <div class="doc-error-card" role="alert">
+                      <div><strong>文档详情加载失败</strong></div>
+                      <div>${this.error}</div>
+                      <div class="doc-error-actions">
+                        <md-filled-tonal-button
+                          @click=${() =>
+                            this.dispatchEvent(new CustomEvent("retry-doc", { bubbles: true, composed: true }))}
+                        >
+                          重试
+                        </md-filled-tonal-button>
+                        <md-outlined-button
+                          @click=${() =>
+                            this.dispatchEvent(new CustomEvent("close-doc", { bubbles: true, composed: true }))}
+                        >
+                          关闭
+                        </md-outlined-button>
+                      </div>
+                    </div>
+                  </div>
+                `
+              : doc
               ? html`
                   <div class="header">
                     ${this.canGoBack
@@ -1319,7 +1423,7 @@ export class UstcDocInspector extends LitElement {
 
                     ${effectiveTab === "pdf" && canPreviewPdf
                       ? html`
-                          <div class="pdf-assist">${this.renderSpeedCard(canPreviewPdf, activeHighlight, false, true)}</div>
+                          <div class="pdf-assist">${this.renderSpeedCard(canPreviewPdf, activeHighlight, true)}</div>
                           ${this.modalOverlayOpen
                             ? html`<div class="banner-note">已打开弹窗，关闭后恢复 PDF 预览。</div>`
                             : html`
@@ -1419,8 +1523,6 @@ export class UstcDocInspector extends LitElement {
                                   </div>
                                 `
                               : nothing}
-
-                            ${this.renderAskBox()}
 
                             ${activeHighlight
                               ? html`

@@ -20,6 +20,7 @@ data/logs/
 data/pids/
 data/files/
 data/previews/
+web/.impeccable/
 data/exports/*.sqlite
 data/exports/*.sqlite-*
 data/exports/*.json
