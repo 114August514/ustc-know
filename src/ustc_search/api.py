@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from ustc_search.doc_analyzer import analyze_document, ask_document
 from ustc_search.enrichment import DOC_KIND_LABELS, resolve_local_file
 from ustc_search.search_engine import FEED_TOPICS, PROJECT_ROOT, HybridSearchEngine
 from ustc_search.synthesizer import synthesize_answer, synthesize_feed
@@ -64,6 +65,13 @@ class SynthesizeRequest(BaseModel):
     attachments_only: bool = False
     top_k: int = Field(6, ge=1, le=12)
     backend: Literal["auto", "hbase", "sqlite"] = "auto"
+
+
+class DocAskRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=300)
+    mode: Literal["extractive", "llm"] = "extractive"
+    backend: Literal["auto", "hbase", "sqlite"] = "auto"
+    top_k: int = Field(4, ge=1, le=8)
 
 
 @lru_cache(maxsize=1)
@@ -227,6 +235,42 @@ def get_doc(
     return _attach_file_urls(doc, engine)
 
 
+@app.get("/api/doc/{key}/analyze")
+def analyze_doc(
+    key: str,
+    backend: Literal["auto", "hbase", "sqlite"] = Query("auto"),
+) -> dict:
+    engine = get_engine()
+    try:
+        used_backend = engine.resolve_backend(backend)
+        doc = engine.get_document(key, backend=used_backend)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    doc = _attach_file_urls(doc, engine)
+    return {**analyze_document(doc), "backend": used_backend}
+
+
+@app.post("/api/doc/{key}/ask")
+def ask_doc(key: str, req: DocAskRequest) -> dict:
+    if not req.question.strip():
+        raise HTTPException(status_code=422, detail="Question must not be blank")
+    engine = get_engine()
+    try:
+        used_backend = engine.resolve_backend(req.backend)
+        doc = engine.get_document(key, backend=used_backend)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    doc = _attach_file_urls(doc, engine)
+    return {
+        **ask_document(doc, req.question, mode=req.mode, max_citations=req.top_k),
+        "backend": used_backend,
+    }
+
+
 @app.get("/api/files/{doc_id}")
 def get_local_file(
     doc_id: str,
@@ -322,7 +366,7 @@ _FALLBACK_HTML = """<!doctype html>
 <body>
   <header><strong>中国科学技术大学 · 校内文库与信息发现引擎 API</strong></header>
   <main>
-    <p>后端 API 已就绪：<code>/api/health</code> · <code>/api/stats</code> · <code>/api/sources</code> · <code>/api/search</code> · <code>/api/feed</code> · <code>/api/doc/{key}</code> · <code>/api/files/{doc_id}</code> · <code>/api/synthesize</code></p>
+    <p>后端 API 已就绪：<code>/api/health</code> · <code>/api/stats</code> · <code>/api/sources</code> · <code>/api/search</code> · <code>/api/feed</code> · <code>/api/doc/{key}</code> · <code>/api/doc/{key}/analyze</code> · <code>/api/doc/{key}/ask</code> · <code>/api/files/{doc_id}</code> · <code>/api/synthesize</code></p>
     <p class="meta">新版 USTC VIS Web 前端将在 B4 阶段构建至 <code>web/dist/</code> 并由本服务直接托管。</p>
   </main>
 </body>
