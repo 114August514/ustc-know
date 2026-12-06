@@ -20,8 +20,18 @@ _ACTION_SIGNALS = (
     "邮箱", "电话", "联系", "下载", "附件", "打印", "学分", "资助", "名额", "要求",
 )
 
+_DATE_TOKEN = (
+    r"(?:(?:20\d{2}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日?)"
+    r"|(?:\d{1,2}\s*月\s*\d{1,2}\s*日)"
+    r"|(?:20\d{2}[./-]\d{1,2}[./-]\d{1,2}))"
+    r"(?:\s*\d{1,2}[:：]\d{2})?"
+)
+_DEADLINE_KEYWORDS = (
+    "截止", "报送", "提交", "报名", "公示", "申报", "有效期至", "评选", "发送", "填写", "寄出",
+)
 _DEADLINE_LINE_RE = re.compile(
-    r"([^。\n；;]{0,24}(?:截止|报送|提交|报名|公示|申报(?:时间|截止)|有效期至|评选(?:时间|截止))[^。\n；;]{0,36}?(?:20\d{2}\s*[年./-]\s*)?\d{1,2}\s*[月./-]\s*\d{1,2}\s*日?(?:\s*\d{1,2}[:：]\d{2})?(?:前)?[^。\n；;]{0,12})"
+    rf"(?:(?:截止|报送|提交|报名|公示|申报(?:时间|截止)|有效期至|评选(?:时间|截止))[^。\n；;]{{0,36}}?{_DATE_TOKEN}(?:\s*前)?[^。\n；;]{{0,12}}"
+    rf"|{_DATE_TOKEN}\s*(?:前|之前|以前)\s*(?:完成)?(?:提交|报送|报名|申报|发送|填写|寄出)[^。\n；;]{{0,18}})"
 )
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _PHONE_RE = re.compile(r"(?:0551[-\s]?\d{7,8}|(?<!\d)6360\d{4}(?!\d))")
@@ -111,6 +121,69 @@ def _score_chunk(quote: str, query_raw: str, query_terms: list[str], doc_prior: 
     return round(score, 4), matched
 
 
+def extract_deadline_snippets(body: str, *, limit: int = 6) -> list[str]:
+    """Extract unique normalized deadline/submission phrases from document body text."""
+    if not body or limit <= 0 or not any(kw in body for kw in _DEADLINE_KEYWORDS):
+        return []
+    normalized = body.replace("\r\n", "\n")
+    snippets: list[str] = []
+    seen: set[str] = set()
+    for m in _DEADLINE_LINE_RE.finditer(normalized):
+        # Grab up to 24 chars of leading context within the same clause without regex backtracking.
+        prefix = normalized[max(0, m.start() - 24) : m.start()]
+        sep = max(prefix.rfind("。"), prefix.rfind("\n"), prefix.rfind("；"), prefix.rfind(";"))
+        if sep >= 0:
+            prefix = prefix[sep + 1 :]
+        snippet = re.sub(r"\s+", " ", prefix + m.group(0)).strip(" ，,：:;")
+        if len(snippet) < 8 or snippet in seen:
+            continue
+        seen.add(snippet)
+        snippets.append(snippet)
+        if len(snippets) >= limit:
+            break
+    return snippets
+
+
+def has_form_signal(doc_kind: str | None, attachments: Iterable[dict] = ()) -> bool:
+    """Return True if a document itself or any of its attachments is a fillable form/template."""
+    if doc_kind == "form":
+        return True
+    for att in attachments:
+        att_kind = att.get("doc_kind") or classify_doc_kind(
+            att.get("title", ""), att.get("url", ""), att.get("doc_type", "html")
+        )
+        if att_kind == "form" or att.get("doc_type") in ("doc", "docx", "xls", "xlsx"):
+            return True
+    return False
+
+
+def extract_doc_signals(
+    doc: dict,
+    body_text: str | None = None,
+    *,
+    max_deadlines: int = 2,
+) -> dict:
+    """Extract compact card-level deadline and fillable-form signals for a search/feed item."""
+    text = body_text if body_text is not None else (doc.get("content_text") or doc.get("summary") or "")
+    deadlines = extract_deadline_snippets(text, limit=max_deadlines)
+
+    doc_kind = doc.get("doc_kind") or classify_doc_kind(
+        doc.get("title", ""),
+        doc.get("url", ""),
+        doc.get("doc_type", "html"),
+    )
+    has_form = has_form_signal(
+        doc_kind,
+        [*(doc.get("child_attachments") or []), *(doc.get("sibling_attachments") or [])],
+    )
+
+    return {
+        "deadlines": deadlines,
+        "has_deadline": bool(deadlines),
+        "has_form": has_form,
+    }
+
+
 def _extract_highlights(docs: Iterable[dict]) -> dict:
     deadlines: list[dict] = []
     seen_deadlines: set[str] = set()
@@ -121,13 +194,12 @@ def _extract_highlights(docs: Iterable[dict]) -> dict:
         body = (doc.get("content_text") or "").replace("\r\n", "\n")
         if not body:
             continue
-        for m in _DEADLINE_LINE_RE.finditer(body):
-            snippet = re.sub(r"\s+", " ", m.group(1)).strip(" ，,：:;")
-            if len(snippet) < 8 or snippet in seen_deadlines:
+        for snippet in extract_deadline_snippets(body, limit=6):
+            if snippet in seen_deadlines:
                 continue
             seen_deadlines.add(snippet)
             deadlines.append({"text": snippet, "doc_id": doc["doc_id"], "title": doc["title"]})
-            if len(deadlines) >= 6:
+            if len(deadlines) >= 5:
                 break
 
         for m in _EMAIL_RE.finditer(body):
@@ -494,6 +566,132 @@ def synthesize_answer(
         "answer_markdown": answer_md,
         "citations": citations,
         "low_relevance_warning": low_relevance_warning,
+        "newer_version_alerts": newer_alerts,
+        "related_forms": related_forms,
+        "highlights": highlights,
+        "latency_ms": latency_ms,
+    }
+
+
+def _build_citation_record(idx: int, item: dict) -> dict:
+    doc = item["doc"]
+    return {
+        "index": idx,
+        "doc_id": doc["doc_id"],
+        "row_key": doc.get("row_key", ""),
+        "title": doc.get("title", ""),
+        "site_id": doc.get("site_id", ""),
+        "site_name": doc.get("site_name", ""),
+        "doc_type": doc.get("doc_type", "html"),
+        "doc_kind": doc.get("doc_kind")
+        or classify_doc_kind(doc.get("title", ""), doc.get("url", ""), doc.get("doc_type", "html")),
+        "published_at": doc.get("published_at"),
+        "collected_at": doc.get("collected_at", ""),
+        "url": doc.get("url", ""),
+        "parse_status": doc.get("parse_status", "complete"),
+        "has_local_file": bool(doc.get("has_local_file", False)),
+        "quote": item["quote"],
+        "paragraph_index": item["paragraph_index"],
+        "char_start": item["char_start"],
+        "char_end": item["char_end"],
+        "matched_terms": item["matched_terms"],
+        "relevance_score": item["relevance_score"],
+    }
+
+
+def synthesize_feed(
+    topic_label: str,
+    topic_query: str,
+    docs: list[dict],
+    *,
+    mode: str = "extractive",
+    max_citations: int = 6,
+) -> dict:
+    """Build a verified topic-level conclusion banner without false search-miss warnings."""
+    t0 = time.perf_counter()
+    query_terms = list(dict.fromkeys(tokenize_text(topic_query, for_query=True)))
+
+    selected: list[dict] = []
+    seen_quotes: set[str] = set()
+    for doc in docs:
+        if len(selected) >= max_citations:
+            break
+        body = (doc.get("content_text") or "").replace("\r\n", "\n")
+        if not body:
+            body = (doc.get("summary") or "").replace("\r\n", "\n")
+        if not body:
+            continue
+
+        chunks = _extract_candidate_chunks(body)
+        if not chunks:
+            continue
+
+        best_item: dict | None = None
+        for p_idx, c_start, c_end, quote in chunks:
+            score, matched = _score_chunk(quote, "", query_terms, float(doc.get("score") or 0.0))
+            if _DEADLINE_LINE_RE.search(quote):
+                score += 0.6
+            if best_item is None or score > best_item["relevance_score"]:
+                best_item = {
+                    "doc": doc,
+                    "paragraph_index": p_idx,
+                    "char_start": c_start,
+                    "char_end": c_end,
+                    "quote": quote,
+                    "matched_terms": matched,
+                    "relevance_score": round(score, 4),
+                }
+        if best_item is None:
+            continue
+        norm_quote = re.sub(r"\s+", "", best_item["quote"][:80])
+        if norm_quote in seen_quotes:
+            continue
+        seen_quotes.add(norm_quote)
+        selected.append(best_item)
+
+    citations = [_build_citation_record(idx, item) for idx, item in enumerate(selected, start=1)]
+    newer_alerts = _collect_newer_alerts(docs)
+    related_forms = _collect_related_forms(docs)
+    highlights = _extract_highlights(docs)
+
+    mode_req = "llm" if mode == "llm" else "extractive"
+    mode_used = "extractive"
+    model_name = "local-extractive"
+    fallback_reason: str | None = None
+
+    if mode_req == "llm":
+        llm_md, llm_model, reason = _call_ustc_llm(
+            f"{topic_label}（{topic_query}）",
+            citations,
+            newer_alerts,
+            related_forms,
+        )
+        if llm_md:
+            answer_md = llm_md
+            mode_used = "ustc_llm"
+            model_name = llm_model
+        else:
+            mode_used = "extractive_fallback"
+            fallback_reason = reason
+            answer_md = _build_extractive_markdown(
+                topic_label, citations, newer_alerts, related_forms, highlights, None
+            )
+    else:
+        answer_md = _build_extractive_markdown(
+            topic_label, citations, newer_alerts, related_forms, highlights, None
+        )
+
+    latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+    return {
+        "query": topic_label,
+        "terms": query_terms,
+        "mode_requested": mode_req,
+        "mode_used": mode_used,
+        "model": model_name,
+        "fallback_reason": fallback_reason,
+        "answer_markdown": answer_md,
+        "citations": citations,
+        "low_relevance_warning": None,
         "newer_version_alerts": newer_alerts,
         "related_forms": related_forms,
         "highlights": highlights,

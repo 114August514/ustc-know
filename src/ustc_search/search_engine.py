@@ -15,10 +15,21 @@ from typing import Any
 import httpx
 import yaml
 
-from ustc_search.enrichment import classify_doc_kind, extract_doc_year, resolve_local_file, valid_newer_version
+from ustc_search.enrichment import (
+    classify_doc_kind,
+    extract_doc_year,
+    is_navigation_doc,
+    resolve_local_file,
+    valid_newer_version,
+)
 from ustc_search.export_sqlite import FTS_BM25_WEIGHTS_SQL
 from ustc_search.hbase_client import DEFAULT_HBASE_REST_URL, HBaseRestClient
 from ustc_search.schema import make_row_key
+from ustc_search.synthesizer import (
+    extract_deadline_snippets,
+    extract_doc_signals,
+    has_form_signal,
+)
 from ustc_search.tokenizer import tokenize_text
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -26,6 +37,26 @@ DEFAULT_SQLITE_PATH = PROJECT_ROOT / "data" / "exports" / "ustc_full_index.sqlit
 DEFAULT_SITES_YAML = PROJECT_ROOT / "config" / "sites.yaml"
 
 _DOC_ID_RE = re.compile(r"^[a-f0-9]{16}$")
+
+FEED_TOPICS: dict[str, dict[str, Any]] = {
+    "all": {"label": "全校最新动态", "query": "通知 截止 报名 申请 办法"},
+    "deadlines": {"label": "近期报名与截止", "query": "截止 报名 申报 提交 材料", "require_deadline": True},
+    "forms": {"label": "常用申请表与模板", "query": "申请表 表格 模板 下载 提交", "require_form": True},
+    "policy": {"label": "规章制度", "query": "办法 规定 评选 条件 要求", "default_doc_kind": "policy"},
+    "curriculum": {"label": "培养方案", "query": "培养方案 学分 课程 毕业", "default_doc_kind": "curriculum"},
+    "guide": {"label": "办事指南", "query": "指南 流程 账号 办理", "default_doc_kind": "guide"},
+    "opportunity": {
+        "label": "科研、奖助与国际交流",
+        "query": "大研 交流 暑校 竞赛 奖学金 申报",
+        "force_opportunity": True,
+    },
+}
+
+
+def _resolve_feed_topic(topic: str) -> dict[str, Any]:
+    if topic not in FEED_TOPICS:
+        raise ValueError(f"Unsupported feed topic: {topic}")
+    return FEED_TOPICS[topic]
 
 
 @lru_cache(maxsize=1)
@@ -159,6 +190,34 @@ def build_snippet(body: str, summary: str, matched_terms: list[str], window: int
     return f"{prefix}{compact[start:end]}{suffix}"
 
 
+def _passes_common_filters(
+    item: dict,
+    *,
+    site_id: str | None = None,
+    dept_type: str | None = None,
+    doc_type: str | None = None,
+    doc_kind: str | None = None,
+    year: int | None = None,
+    opportunity_only: bool = False,
+    attachments_only: bool = False,
+) -> bool:
+    if not _matches_filter(item.get("site_id"), site_id):
+        return False
+    if not _matches_filter(item.get("dept_type"), dept_type):
+        return False
+    if not _matches_filter(item.get("doc_type"), doc_type):
+        return False
+    if not _matches_filter(item.get("doc_kind"), doc_kind):
+        return False
+    if year is not None and item.get("doc_year") != int(year):
+        return False
+    if opportunity_only and not item.get("opportunity_relevant", True):
+        return False
+    if attachments_only and item.get("doc_type") == "html":
+        return False
+    return True
+
+
 def _filter_and_rank_hits(
     raw_query: str,
     candidate_pairs: list[tuple[dict, dict, str]],
@@ -174,7 +233,7 @@ def _filter_and_rank_hits(
     limit: int = 20,
 ) -> list[dict]:
     """Apply uniform metadata filters, exact/form bonuses, snippets, and ordering across backends."""
-    hits: list[dict] = []
+    matched_pairs: list[tuple[dict, str]] = []
     raw_lower = raw_query.lower()
     wants_file = any(
         k in raw_lower for k in ("下载", "附件", "表格", "申请表", "管理办法", "细则", "操作手册", "pdf", "doc")
@@ -182,19 +241,16 @@ def _filter_and_rank_hits(
     wants_form = any(k in raw_lower for k in ("申请表", "登记表", "汇总表", "模板", "申报", "下载"))
 
     for cand, item, body_text in candidate_pairs:
-        if not _matches_filter(item.get("site_id"), site_id):
-            continue
-        if not _matches_filter(item.get("dept_type"), dept_type):
-            continue
-        if not _matches_filter(item.get("doc_type"), doc_type):
-            continue
-        if not _matches_filter(item.get("doc_kind"), doc_kind):
-            continue
-        if year is not None and item.get("doc_year") != int(year):
-            continue
-        if opportunity_only and not item.get("opportunity_relevant", True):
-            continue
-        if attachments_only and item.get("doc_type") == "html":
+        if not _passes_common_filters(
+            item,
+            site_id=site_id,
+            dept_type=dept_type,
+            doc_type=doc_type,
+            doc_kind=doc_kind,
+            year=year,
+            opportunity_only=opportunity_only,
+            attachments_only=attachments_only,
+        ):
             continue
 
         bonus = 0.0
@@ -213,19 +269,23 @@ def _filter_and_rank_hits(
         item["score_detail"] = detail
         item["matched_terms"] = cand["matched_terms"]
         item["snippet"] = build_snippet(body_text, item.get("summary", ""), cand["matched_terms"])
-        hits.append(item)
+        matched_pairs.append((item, body_text))
 
     if sort_by == "newest":
-        hits.sort(
-            key=lambda h: (
-                h.get("published_at") or (f"{h['doc_year']:04d}-00-00" if h.get("doc_year") else ""),
-                h["score"],
+        matched_pairs.sort(
+            key=lambda pair: (
+                pair[0].get("published_at") or (f"{pair[0]['doc_year']:04d}-00-00" if pair[0].get("doc_year") else ""),
+                pair[0]["score"],
             ),
             reverse=True,
         )
     else:
-        hits.sort(key=lambda h: (h["score"], h.get("doc_year") or 0), reverse=True)
-    return hits[:limit]
+        matched_pairs.sort(key=lambda pair: (pair[0]["score"], pair[0].get("doc_year") or 0), reverse=True)
+
+    top_pairs = matched_pairs[:limit]
+    for item, body_text in top_pairs:
+        item.update(extract_doc_signals(item, body_text))
+    return [item for item, _ in top_pairs]
 
 
 class HBaseSearchEngine:
@@ -398,6 +458,53 @@ class HBaseSearchEngine:
             "terms": query_terms,
             "total_candidates": len(candidates),
             "hits": hits,
+        }
+
+    def feed(
+        self,
+        topic: str = "all",
+        *,
+        site_id: str | None = None,
+        dept_type: str | None = None,
+        doc_type: str | None = None,
+        doc_kind: str | None = None,
+        year: int | None = None,
+        opportunity_only: bool = False,
+        attachments_only: bool = False,
+        sort_by: str = "newest",
+        limit: int = 20,
+    ) -> dict:
+        topic_cfg = _resolve_feed_topic(topic)
+        effective_kind = doc_kind or topic_cfg.get("default_doc_kind")
+        effective_opp = opportunity_only or bool(topic_cfg.get("force_opportunity", False))
+
+        search_res = self.search(
+            topic_cfg["query"],
+            site_id=site_id,
+            dept_type=dept_type,
+            doc_type=doc_type,
+            doc_kind=effective_kind,
+            year=year,
+            opportunity_only=effective_opp,
+            attachments_only=attachments_only,
+            sort_by=sort_by,
+            limit=max(limit * 4, 80),
+        )
+        filtered: list[dict] = []
+        for hit in search_res.get("hits", []):
+            if is_navigation_doc(hit):
+                continue
+            if topic_cfg.get("require_deadline") and not hit.get("has_deadline"):
+                continue
+            if topic_cfg.get("require_form") and not hit.get("has_form"):
+                continue
+            filtered.append(hit)
+        return {
+            "backend": "hbase",
+            "topic": topic,
+            "topic_label": topic_cfg["label"],
+            "total_candidates": len(filtered),
+            "hits": filtered[:limit],
         }
 
     def _format_doc(self, row_key: str, cols: dict[str, str], *, include_body: bool) -> dict:
@@ -684,6 +791,127 @@ class SQLiteSearchEngine:
             "hits": hits,
         }
 
+    def feed(
+        self,
+        topic: str = "all",
+        *,
+        site_id: str | None = None,
+        dept_type: str | None = None,
+        doc_type: str | None = None,
+        doc_kind: str | None = None,
+        year: int | None = None,
+        opportunity_only: bool = False,
+        attachments_only: bool = False,
+        sort_by: str = "newest",
+        limit: int = 20,
+    ) -> dict:
+        topic_cfg = _resolve_feed_topic(topic)
+        if not self.health():
+            return {
+                "backend": "sqlite",
+                "topic": topic,
+                "topic_label": topic_cfg["label"],
+                "total_candidates": 0,
+                "hits": [],
+            }
+
+        effective_kind = doc_kind or topic_cfg.get("default_doc_kind")
+        effective_opp = opportunity_only or bool(topic_cfg.get("force_opportunity", False))
+        topic_terms = list(dict.fromkeys(tokenize_text(topic_cfg["query"], for_query=True)))
+
+        conn = self._connect()
+        try:
+            rows = conn.execute("SELECT * FROM docs").fetchall()
+        finally:
+            conn.close()
+
+        matched: list[tuple[tuple[Any, ...], Any]] = []
+        for row in rows:
+            raw_item_probe = {
+                "url": row["url"],
+                "title": row["title"],
+                "site_id": row["site_id"],
+                "site_name": row["site_name"],
+                "dept_type": row["dept_type"],
+                "doc_type": row["doc_type"],
+                "doc_kind": row["doc_kind"] or classify_doc_kind(row["title"], row["url"], row["doc_type"]),
+                "doc_year": row["doc_year"],
+                "opportunity_relevant": bool(row["opportunity_relevant"]),
+            }
+            if is_navigation_doc(raw_item_probe):
+                continue
+            if not _passes_common_filters(
+                raw_item_probe,
+                site_id=site_id,
+                dept_type=dept_type,
+                doc_type=doc_type,
+                doc_kind=effective_kind,
+                year=year,
+                opportunity_only=effective_opp,
+                attachments_only=attachments_only,
+            ):
+                continue
+
+            body_text = row["content_text"] or ""
+            if topic_cfg.get("require_deadline") and not extract_deadline_snippets(body_text, limit=1):
+                continue
+            if topic_cfg.get("require_form"):
+                raw_kind = raw_item_probe["doc_kind"]
+                if raw_kind != "form":
+                    child_raw = row["child_attachments_json"] or ""
+                    sibling_raw = row["sibling_attachments_json"] or ""
+                    atts = [
+                        *(_safe_json(child_raw, []) if child_raw not in ("", "[]") else []),
+                        *(_safe_json(sibling_raw, []) if sibling_raw not in ("", "[]") else []),
+                    ]
+                    if not has_form_signal(raw_kind, atts):
+                        continue
+
+            collected_str = row["collected_at"] or ""
+            collected_date = collected_str[:10]
+            collected_year = int(collected_date[:4]) if len(collected_date) >= 4 and collected_date[:4].isdigit() else 9999
+            pub_at = row["published_at"] or ""
+            # Ignore future contract/agreement expiry dates misparsed as publication dates.
+            valid_pub = pub_at if (len(pub_at) == 10 and (not collected_date or pub_at <= collected_date)) else ""
+            raw_year = row["doc_year"]
+            valid_year = raw_year if (raw_year is not None and int(raw_year) <= collected_year) else None
+            date_key = valid_pub or (f"{valid_year:04d}-00-00" if valid_year else "")
+            has_body = 1 if body_text.strip() else 0
+
+            if sort_by == "relevance":
+                lower_all = f"{row['title']}\n{body_text[:600]}".lower()
+                term_hits = sum(1 for t in topic_terms if t.lower() in lower_all)
+                sort_key = (
+                    has_body,
+                    term_hits,
+                    date_key,
+                    collected_str,
+                )
+            else:
+                sort_key = (
+                    has_body,
+                    date_key,
+                    collected_str,
+                )
+            matched.append((sort_key, row))
+
+        matched.sort(key=lambda entry: entry[0], reverse=True)
+        hits: list[dict] = []
+        for _, row in matched[:limit]:
+            item = self._row_to_doc(row, include_body=False)
+            body_text = row["content_text"] or ""
+            item.update(extract_doc_signals(item, body_text))
+            item["snippet"] = build_snippet(body_text, item.get("summary", ""), topic_terms)
+            hits.append(item)
+
+        return {
+            "backend": "sqlite",
+            "topic": topic,
+            "topic_label": topic_cfg["label"],
+            "total_candidates": len(matched),
+            "hits": hits,
+        }
+
     def _row_to_doc(self, row: sqlite3.Row, *, include_body: bool) -> dict:
         keys = set(row.keys())
         has_local = (
@@ -827,6 +1055,21 @@ class HybridSearchEngine:
 
     def search(self, query: str, *, backend: str = "auto", **kwargs: Any) -> dict:
         return self._run_with_fallback(backend, "search", query, **kwargs)
+
+    def feed(self, topic: str = "all", *, backend: str = "auto", **kwargs: Any) -> dict:
+        if backend == "sqlite":
+            if not self.sqlite_engine.health():
+                raise RuntimeError("SQLite fallback index is unavailable")
+            return self.sqlite_engine.feed(topic, **kwargs)
+        if backend == "hbase":
+            if not self.is_hbase_online(force=True):
+                raise RuntimeError("HBase REST gateway is offline")
+            return self.hbase_engine.feed(topic, **kwargs)
+        if self.sqlite_engine.health():
+            return self.sqlite_engine.feed(topic, **kwargs)
+        if self.is_hbase_online():
+            return self.hbase_engine.feed(topic, **kwargs)
+        raise RuntimeError("Neither SQLite FTS5 index nor HBase REST is available")
 
     def get_document(self, key: str, *, backend: str = "auto") -> dict | None:
         return self._run_with_fallback(backend, "get_document", key)

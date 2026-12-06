@@ -288,7 +288,7 @@ def _version_family_title(title: str) -> str:
     return re.sub(r"[\W_]+", "", text)
 
 
-def _is_navigation_doc(doc: dict) -> bool:
+def is_navigation_doc(doc: dict) -> bool:
     if doc.get("doc_type") != "html":
         return False
     try:
@@ -305,6 +305,9 @@ def _is_navigation_doc(doc: dict) -> bool:
     return title in _GENERIC_TITLES or re.sub(university_prefix, "", title) == re.sub(
         university_prefix, "", site_title
     )
+
+
+_is_navigation_doc = is_navigation_doc
 
 
 def _version_publication_date(doc: dict) -> date | None:
