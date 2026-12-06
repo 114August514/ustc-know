@@ -14,14 +14,16 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { DOC_KIND_LABELS } from "../api";
-import type { CorpusStats, SearchFilters, SourceItem } from "../types";
+import { DOC_KIND_LABELS, FEED_TOPIC_OPTIONS } from "../api";
+import type { CorpusStats, FeedTopic, SearchFilters, SourceItem } from "../types";
 
 export interface FilterBarProps {
   filters: SearchFilters;
   stats: CorpusStats | null;
   sources: SourceItem[];
   activeCount: number;
+  activeTopic?: FeedTopic | null;
+  onSelectTopic?: (topic: FeedTopic) => void;
   onUpdateFilter: <K extends keyof SearchFilters>(key: K, value: SearchFilters[K]) => void;
   onClearAll: () => void;
 }
@@ -31,6 +33,8 @@ export function FilterBar({
   stats,
   sources,
   activeCount,
+  activeTopic,
+  onSelectTopic,
   onUpdateFilter,
   onClearAll,
 }: FilterBarProps) {
@@ -73,7 +77,45 @@ export function FilterBar({
     Boolean(filters.year.trim()) || filters.sort_by === "newest" || filters.opportunity_only;
 
   return (
-    <div role="group" className="flex flex-wrap items-center gap-1.5" aria-label="筛选与排序">
+    <div className="space-y-2">
+      {onSelectTopic ? (
+        <div
+          role="group"
+          aria-label="专题场景切换"
+          className="-mx-4 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0 [&::-webkit-scrollbar]:hidden"
+        >
+          {FEED_TOPIC_OPTIONS.map((opt) => {
+            const active = activeTopic === opt.key;
+            return (
+              <Button
+                key={opt.key}
+                type="button"
+                variant="outline"
+                size="xs"
+                aria-pressed={active}
+                onClick={(e) => {
+                  e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+                  onSelectTopic(opt.key);
+                }}
+                className={cn(
+                  "h-auto min-h-7 shrink-0 rounded-full px-2.5 py-1 text-xs shadow-none",
+                  active
+                    ? "border-primary/40 bg-accent font-medium text-accent-foreground hover:bg-accent"
+                    : "font-normal text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {opt.shortLabel}
+              </Button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      <div
+        role="group"
+        className="-mx-4 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0 [&::-webkit-scrollbar]:hidden"
+        aria-label="筛选与排序"
+      >
       <Popover open={kindOpen} onOpenChange={setKindOpen}>
         <PopoverTrigger asChild>
           <Button
@@ -81,7 +123,7 @@ export function FilterBar({
             variant="outline"
             size="xs"
             className={cn(
-              "h-auto min-h-7 gap-1 rounded-full px-2.5 py-1 text-xs font-normal shadow-none",
+              "h-auto min-h-7 shrink-0 gap-1 rounded-full px-2.5 py-1 text-xs font-normal shadow-none",
               filters.doc_kind
                 ? "border-primary/40 bg-accent text-accent-foreground hover:bg-accent"
                 : "text-muted-foreground hover:text-foreground",
@@ -138,7 +180,7 @@ export function FilterBar({
             variant="outline"
             size="xs"
             className={cn(
-              "h-auto min-h-7 gap-1 rounded-full px-2.5 py-1 text-xs font-normal shadow-none",
+              "h-auto min-h-7 shrink-0 gap-1 rounded-full px-2.5 py-1 text-xs font-normal shadow-none",
               filters.doc_type
                 ? "border-primary/40 bg-accent text-accent-foreground hover:bg-accent"
                 : "text-muted-foreground hover:text-foreground",
@@ -193,7 +235,7 @@ export function FilterBar({
             variant="outline"
             size="xs"
             className={cn(
-              "h-auto min-h-7 max-w-44 gap-1 rounded-full px-2.5 py-1 text-xs font-normal shadow-none",
+              "h-auto min-h-7 max-w-44 shrink-0 gap-1 rounded-full px-2.5 py-1 text-xs font-normal shadow-none",
               filters.site_id
                 ? "border-primary/40 bg-accent text-accent-foreground hover:bg-accent"
                 : "text-muted-foreground hover:text-foreground",
@@ -261,7 +303,7 @@ export function FilterBar({
             variant="outline"
             size="xs"
             className={cn(
-              "h-auto min-h-7 gap-1 rounded-full px-2.5 py-1 text-xs font-normal shadow-none",
+              "h-auto min-h-7 shrink-0 gap-1 rounded-full px-2.5 py-1 text-xs font-normal shadow-none",
               hasMoreActive
                 ? "border-primary/40 bg-accent text-accent-foreground hover:bg-accent"
                 : "text-muted-foreground hover:text-foreground",
@@ -333,7 +375,7 @@ export function FilterBar({
         aria-pressed={filters.attachments_only}
         onClick={() => onUpdateFilter("attachments_only", !filters.attachments_only)}
         className={cn(
-          "h-auto min-h-7 gap-1 rounded-full px-2.5 py-1 text-xs font-normal shadow-none",
+          "h-auto min-h-7 shrink-0 gap-1 rounded-full px-2.5 py-1 text-xs font-normal shadow-none",
           filters.attachments_only
             ? "border-primary/40 bg-accent text-accent-foreground hover:bg-accent"
             : "text-muted-foreground hover:text-foreground",
@@ -349,7 +391,7 @@ export function FilterBar({
           variant="ghost"
           size="xs"
           onClick={onClearAll}
-          className="h-auto min-h-7 gap-1 rounded-full px-2 py-1 text-xs font-normal text-muted-foreground hover:text-foreground"
+          className="h-auto min-h-7 shrink-0 gap-1 rounded-full px-2 py-1 text-xs font-normal text-muted-foreground hover:text-foreground"
         >
           <RotateCcw className="size-3" aria-hidden="true" />
           <span>清除筛选</span>
@@ -358,6 +400,7 @@ export function FilterBar({
           </Badge>
         </Button>
       ) : null}
+      </div>
     </div>
   );
 }

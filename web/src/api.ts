@@ -2,12 +2,28 @@ import type {
   BackendMode,
   CorpusStats,
   DocumentItem,
+  FeedResponse,
+  FeedTopic,
   HealthStatus,
   SearchFilters,
   SearchResponse,
   SourcesResponse,
   SynthesisResponse,
 } from "./types";
+
+export const FEED_TOPIC_OPTIONS: Array<{
+  key: FeedTopic;
+  label: string;
+  shortLabel: string;
+}> = [
+  { key: "deadlines", label: "近期报名与截止", shortLabel: "近期截止" },
+  { key: "forms", label: "常用申请表与模板", shortLabel: "申请表" },
+  { key: "policy", label: "奖助推免与制度", shortLabel: "制度办法" },
+  { key: "curriculum", label: "培养方案与学籍", shortLabel: "培养方案" },
+  { key: "guide", label: "办事指南与服务", shortLabel: "办事指南" },
+  { key: "opportunity", label: "科研交流与机会", shortLabel: "科研交流" },
+  { key: "all", label: "全校最新动态", shortLabel: "全部动态" },
+];
 
 async function fetchJson<T>(
   url: string,
@@ -73,6 +89,38 @@ export function searchDocs(
   if (filters.opportunity_only) params.set("opportunity_only", "true");
   if (filters.attachments_only) params.set("attachments_only", "true");
   return fetchJson<SearchResponse>(`/api/search?${params.toString()}`, { signal });
+}
+
+export function getFeed(
+  topic: FeedTopic,
+  filters: SearchFilters,
+  options?: {
+    limit?: number;
+    synthesisMode?: "extractive" | "llm";
+    includeSynthesis?: boolean;
+    signal?: AbortSignal;
+  },
+): Promise<FeedResponse> {
+  const params = new URLSearchParams();
+  params.set("topic", topic);
+  params.set("backend", filters.backend);
+  params.set("sort_by", filters.sort_by === "newest" ? "newest" : "relevance");
+  params.set("limit", String(options?.limit ?? 25));
+  params.set("include_synthesis", String(options?.includeSynthesis ?? true));
+  const synthesisMode = options?.synthesisMode ?? "extractive";
+  params.set("synthesis_mode", synthesisMode);
+  if (filters.site_id) params.set("site_id", filters.site_id);
+  if (filters.dept_type) params.set("dept_type", filters.dept_type);
+  if (filters.doc_type) params.set("doc_type", filters.doc_type);
+  if (filters.doc_kind) params.set("doc_kind", filters.doc_kind);
+  if (filters.year.trim()) params.set("year", filters.year.trim());
+  if (filters.opportunity_only) params.set("opportunity_only", "true");
+  if (filters.attachments_only) params.set("attachments_only", "true");
+  return fetchJson<FeedResponse>(
+    `/api/feed?${params.toString()}`,
+    { signal: options?.signal },
+    synthesisMode === "llm" ? 30_000 : 15_000,
+  );
 }
 
 export function getDocument(

@@ -3,6 +3,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   getDocument,
+  getFeed,
   getHealth,
   getSources,
   getStats,
@@ -22,6 +23,8 @@ import type {
   BackendMode,
   CorpusStats,
   DocumentItem,
+  FeedResponse,
+  FeedTopic,
   HealthStatus,
   SearchFilters,
   SearchResponse,
@@ -101,6 +104,8 @@ export default function App() {
   const [recentQueries, setRecentQueries] = useState<string[]>(loadRecentQueries);
 
   const [searchData, setSearchData] = useState<SearchResponse | null>(null);
+  const [activeTopic, setActiveTopic] = useState<FeedTopic | null>(null);
+  const [feedData, setFeedData] = useState<FeedResponse | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
 
@@ -142,10 +147,12 @@ export default function App() {
       document.title = `${selectedDoc.title} · 中科大校内文库`;
     } else if (activeQuery) {
       document.title = `${activeQuery} · 搜索结果 · 中科大校内文库`;
+    } else if (activeTopic) {
+      document.title = `${feedData?.topic_label || "专题浏览"} · 中科大校内文库`;
     } else {
       document.title = "中科大校内文库";
     }
-  }, [activeQuery, selectedDoc]);
+  }, [activeQuery, activeTopic, feedData?.topic_label, selectedDoc]);
 
   useEffect(() => {
     const mql = window.matchMedia("(min-width: 1024px)");
@@ -187,47 +194,139 @@ export default function App() {
     saveRecentQueries([]);
   }, []);
 
-  const executeSearch = useCallback(
-    async (q: string, nextFilters: SearchFilters) => {
-      const trimmed = q.trim();
-      if (!trimmed) return;
+  const executeFeed = useCallback(
+    async (
+      topic: FeedTopic,
+      nextFilters: SearchFilters,
+      synthesisMode: "extractive" | "llm" = "extractive",
+    ) => {
       searchAbortRef.current?.abort();
+      synthAbortRef.current?.abort();
       const controller = new AbortController();
       searchAbortRef.current = controller;
 
-      recordRecentQuery(trimmed);
-      setActiveQuery(trimmed);
+      setActiveTopic(topic);
+      setActiveQuery("");
+      setQueryInput("");
+      setSearchData(null);
       setSearching(true);
+      setSynthLoading(true);
       setSearchError(null);
-      setFocusMode(false);
-      setSynthData(null);
       setSynthError(null);
+      setFocusMode(false);
       setActiveCitation(null);
       setSelectMode(false);
       setCheckedIds([]);
       setDocHistory([]);
-      setLiveStatus(`正在搜索“${trimmed}”`);
+      setLiveStatus("正在加载专题结论与相关通知");
 
       try {
-        const res = await searchDocs(trimmed, nextFilters, 25, controller.signal);
+        const res = await getFeed(topic, nextFilters, {
+          limit: 25,
+          synthesisMode,
+          includeSynthesis: true,
+          signal: controller.signal,
+        });
         if (controller.signal.aborted) return;
-        setSearchData(res);
-        setLiveStatus(`找到约 ${res.total_candidates} 份关于“${trimmed}”的文档`);
+        setFeedData(res);
+        setSynthData(res.synthesis);
         setSelectedDoc((prev) => {
           if (res.hits.length === 0) return null;
           if (prev && res.hits.some((h) => h.doc_id === prev.doc_id)) return prev;
           return null;
         });
+        setLiveStatus(`${res.topic_label}共找到约 ${res.total_candidates} 份文档`);
       } catch (err) {
         if (controller.signal.aborted) return;
-        const message = err instanceof Error ? err.message : "搜索失败";
+        const message = err instanceof Error ? err.message : "专题加载失败";
         setSearchError(message);
-        setLiveStatus(`搜索失败：${message}`);
+        setSynthError(message);
+        setLiveStatus(`专题加载失败：${message}`);
       } finally {
         if (searchAbortRef.current === controller) {
           setSearching(false);
+          setSynthLoading(false);
         }
       }
+    },
+    [],
+  );
+
+  const executeSearch = useCallback(
+    async (q: string, nextFilters: SearchFilters) => {
+      const trimmed = q.trim();
+      if (!trimmed) return;
+      searchAbortRef.current?.abort();
+      synthAbortRef.current?.abort();
+      const searchCtrl = new AbortController();
+      const synthCtrl = new AbortController();
+      searchAbortRef.current = searchCtrl;
+      synthAbortRef.current = synthCtrl;
+
+      recordRecentQuery(trimmed);
+      setActiveTopic(null);
+      setFeedData(null);
+      setActiveQuery(trimmed);
+      setSearching(true);
+      setSynthLoading(true);
+      setSearchError(null);
+      setSynthError(null);
+      setFocusMode(false);
+      setSynthData(null);
+      setActiveCitation(null);
+      setSelectMode(false);
+      setCheckedIds([]);
+      setDocHistory([]);
+      setLiveStatus(`正在搜索“${trimmed}”并生成结论`);
+
+      const searchTask = (async () => {
+        try {
+          const res = await searchDocs(trimmed, nextFilters, 25, searchCtrl.signal);
+          if (searchCtrl.signal.aborted) return;
+          setSearchData(res);
+          setLiveStatus(`找到约 ${res.total_candidates} 份关于“${trimmed}”的文档`);
+          setSelectedDoc((prev) => {
+            if (res.hits.length === 0) return null;
+            if (prev && res.hits.some((h) => h.doc_id === prev.doc_id)) return prev;
+            return null;
+          });
+        } catch (err) {
+          if (searchCtrl.signal.aborted) return;
+          const message = err instanceof Error ? err.message : "搜索失败";
+          setSearchError(message);
+          setLiveStatus(`搜索失败：${message}`);
+        } finally {
+          if (searchAbortRef.current === searchCtrl) {
+            setSearching(false);
+          }
+        }
+      })();
+
+      const synthTask = (async () => {
+        try {
+          const res = await synthesizeDocs(
+            {
+              query: trimmed,
+              mode: "extractive",
+              filters: nextFilters,
+              top_k: 6,
+            },
+            synthCtrl.signal,
+          );
+          if (synthCtrl.signal.aborted) return;
+          setSynthData(res);
+        } catch (err) {
+          if (synthCtrl.signal.aborted) return;
+          const message = err instanceof Error ? err.message : "要点整理失败";
+          setSynthError(message);
+        } finally {
+          if (synthAbortRef.current === synthCtrl) {
+            setSynthLoading(false);
+          }
+        }
+      })();
+
+      await Promise.allSettled([searchTask, synthTask]);
     },
     [recordRecentQuery],
   );
@@ -393,7 +492,7 @@ export default function App() {
         e.preventDefault();
         e.stopPropagation();
         slashGuardUntilRef.current = performance.now() + 160;
-        if (activeQuery) {
+        if (activeQuery || activeTopic) {
           dockInputRef.current?.focus();
           dockInputRef.current?.select();
         } else {
@@ -403,17 +502,17 @@ export default function App() {
         return;
       }
 
-      if ((e.key === "j" || e.key === "k") && activeQuery && searchData && searchData.hits.length > 0) {
+      const activeHits = activeTopic ? feedData?.hits || [] : searchData?.hits || [];
+      if ((e.key === "j" || e.key === "k") && (activeQuery || activeTopic) && activeHits.length > 0) {
         e.preventDefault();
-        const hits = searchData.hits;
-        const curIdx = selectedDoc ? hits.findIndex((h) => h.doc_id === selectedDoc.doc_id) : -1;
+        const curIdx = selectedDoc ? activeHits.findIndex((h) => h.doc_id === selectedDoc.doc_id) : -1;
         const nextIdx =
           e.key === "j"
-            ? Math.min(hits.length - 1, curIdx + 1)
+            ? Math.min(activeHits.length - 1, curIdx + 1)
             : curIdx <= 0
               ? 0
               : curIdx - 1;
-        const nextHit = hits[nextIdx];
+        const nextHit = activeHits[nextIdx];
         if (nextHit) {
           void openDocumentById(nextHit.doc_id || nextHit.row_key, "text", null, false);
         }
@@ -432,14 +531,14 @@ export default function App() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("beforeinput", onBeforeInput, true);
     };
-  }, [activeQuery, focusMode, openDocumentById, paletteOpen, searchData, selectedDoc, sourcesOpen]);
+  }, [activeQuery, activeTopic, feedData?.hits, focusMode, openDocumentById, paletteOpen, searchData, selectedDoc, sourcesOpen]);
 
   const handleQueryInputChange = useCallback(
     (nextVal: string) => {
       if (performance.now() < slashGuardUntilRef.current && nextVal === "/") {
         slashGuardUntilRef.current = 0;
         window.requestAnimationFrame(() => {
-          if (activeQuery) {
+          if (activeQuery || activeTopic) {
             dockInputRef.current?.select();
           } else {
             heroTextareaRef.current?.select();
@@ -449,7 +548,7 @@ export default function App() {
       }
       setQueryInput(nextVal);
     },
-    [activeQuery],
+    [activeQuery, activeTopic],
   );
 
   const updateFilter = <K extends keyof SearchFilters>(key: K, value: SearchFilters[K]) => {
@@ -457,14 +556,22 @@ export default function App() {
     setFilters(next);
     if (activeQuery) {
       void executeSearch(activeQuery, next);
+    } else if (activeTopic) {
+      void executeFeed(activeTopic, next);
     }
   };
 
   const clearAllFilters = () => {
-    const clean = { ...DEFAULT_FILTERS, backend: filters.backend };
+    const clean = {
+      ...DEFAULT_FILTERS,
+      backend: filters.backend,
+      sort_by: activeTopic ? ("newest" as const) : DEFAULT_FILTERS.sort_by,
+    };
     setFilters(clean);
     if (activeQuery) {
       void executeSearch(activeQuery, clean);
+    } else if (activeTopic) {
+      void executeFeed(activeTopic, clean);
     }
   };
 
@@ -474,6 +581,8 @@ export default function App() {
     synthAbortRef.current?.abort();
     setQueryInput("");
     setActiveQuery("");
+    setActiveTopic(null);
+    setFeedData(null);
     setFilters(DEFAULT_FILTERS);
     setFocusMode(false);
     setSearching(false);
@@ -509,9 +618,9 @@ export default function App() {
     (filters.year.trim() ? 1 : 0) +
     (filters.opportunity_only ? 1 : 0) +
     (filters.attachments_only ? 1 : 0) +
-    (filters.sort_by === "newest" ? 1 : 0);
+    (filters.sort_by === "newest" && !activeTopic ? 1 : 0);
 
-  const inSearchMode = Boolean(activeQuery);
+  const inWorkspaceMode = Boolean(activeQuery || activeTopic);
 
   const commandPalette = (
     <CommandPalette
@@ -529,11 +638,17 @@ export default function App() {
         }
       }}
       onSelectSite={(sid) => {
-        const nextF = { ...filters, site_id: sid };
+        const nextF = {
+          ...filters,
+          site_id: sid,
+          sort_by: activeQuery ? filters.sort_by : ("newest" as const),
+        };
         setFilters(nextF);
-        const q = activeQuery || "通知";
-        setQueryInput(q);
-        void executeSearch(q, nextF);
+        if (activeQuery) {
+          void executeSearch(activeQuery, nextF);
+        } else {
+          void executeFeed(activeTopic || "all", nextF);
+        }
       }}
       onOpenSources={() => setSourcesOpen(true)}
     />
@@ -548,17 +663,23 @@ export default function App() {
       backendMode={filters.backend}
       onChangeBackend={(m) => updateFilter("backend", m)}
       onSelectSite={(sid) => {
-        const next = { ...filters, site_id: sid };
+        const next = {
+          ...filters,
+          site_id: sid,
+          sort_by: activeQuery ? filters.sort_by : ("newest" as const),
+        };
         setFilters(next);
-        const q = activeQuery || "通知";
-        setQueryInput(q);
-        void executeSearch(q, next);
+        if (activeQuery) {
+          void executeSearch(activeQuery, next);
+        } else {
+          void executeFeed(activeTopic || "all", next);
+        }
       }}
       onClose={() => setSourcesOpen(false)}
     />
   );
 
-  if (!inSearchMode) {
+  if (!inWorkspaceMode) {
     return (
       <TooltipProvider delayDuration={250}>
         <div className="flex min-h-dvh flex-col bg-background">
@@ -605,6 +726,11 @@ export default function App() {
 
               <ActionChips
                 recentQueries={recentQueries}
+                onSelectTopic={(topic) => {
+                  const nextF = { ...filters, sort_by: "newest" as const };
+                  setFilters(nextF);
+                  void executeFeed(topic, nextF);
+                }}
                 onSelectPrompt={(q, kind) => {
                   const nextF = kind ? { ...filters, doc_kind: kind } : filters;
                   setFilters(nextF);
@@ -640,6 +766,11 @@ export default function App() {
     );
   }
 
+  const activeHits = activeTopic ? feedData?.hits || [] : searchData?.hits || [];
+  const activeTotal = activeTopic ? feedData?.total_candidates || 0 : searchData?.total_candidates || 0;
+  const activeTerms = activeTopic ? [] : searchData?.terms || [];
+  const topicLabel = activeTopic ? feedData?.topic_label || "专题浏览" : null;
+
   const hasInspector = Boolean(selectedDoc || docLoading);
   const hasSynthesis = Boolean(synthData || synthLoading || synthError);
 
@@ -647,7 +778,9 @@ export default function App() {
     <div className="flex h-full min-h-0 flex-col bg-background">
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-8 md:px-6">
         <div className="mx-auto max-w-[760px] space-y-4">
-          <h1 className="sr-only">{activeQuery} 的搜索结果</h1>
+          <h1 className="sr-only">
+            {activeQuery ? `${activeQuery} 的搜索结果` : `${topicLabel || "全校动态"}专题汇总`}
+          </h1>
 
           <div className="border-b border-border/70 pb-3">
             <FilterBar
@@ -655,6 +788,15 @@ export default function App() {
               stats={stats}
               sources={sources}
               activeCount={activeFilterCount}
+              activeTopic={activeTopic}
+              onSelectTopic={(topic) => {
+                const nextF =
+                  activeTopic === null && filters.sort_by === "relevance"
+                    ? { ...filters, sort_by: "newest" as const }
+                    : filters;
+                if (nextF !== filters) setFilters(nextF);
+                void executeFeed(topic, nextF);
+              }}
               onUpdateFilter={updateFilter}
               onClearAll={clearAllFilters}
             />
@@ -664,13 +806,24 @@ export default function App() {
             data={synthData}
             loading={synthLoading}
             error={synthError}
+            heading={
+              activeTopic
+                ? feedData?.topic_label
+                  ? `专题结论 · ${feedData.topic_label}`
+                  : "专题结论"
+                : "检索结论"
+            }
             llmConfigured={Boolean(health?.llm_configured)}
             activeCitationIndex={activeCitation?.index ?? null}
             onSelectCitation={handleSelectCitation}
             onOpenDocId={(id, tab) => void openDocumentById(id, tab ?? "text", null, false)}
-            onRetryWithLlm={() =>
-              void triggerSynthesis("llm", checkedIds.length > 0 ? checkedIds : undefined)
-            }
+            onRetryWithLlm={() => {
+              if (activeTopic) {
+                void executeFeed(activeTopic, filters, "llm");
+              } else {
+                void triggerSynthesis("llm", checkedIds.length > 0 ? checkedIds : undefined);
+              }
+            }}
             onClose={() => {
               setSynthData(null);
               setSynthError(null);
@@ -680,9 +833,10 @@ export default function App() {
 
           <ResultList
             query={activeQuery}
-            terms={searchData?.terms || []}
-            totalCandidates={searchData?.total_candidates || 0}
-            hits={searchData?.hits || []}
+            topicLabel={topicLabel}
+            terms={activeTerms}
+            totalCandidates={activeTotal}
+            hits={activeHits}
             loading={searching}
             error={searchError}
             hasSynthesis={hasSynthesis}
@@ -710,7 +864,13 @@ export default function App() {
             }
             onSynthesizeChecked={() => void triggerSynthesis("extractive", checkedIds)}
             onResetFilters={clearAllFilters}
-            onRetrySearch={() => void executeSearch(activeQuery, filters)}
+            onRetrySearch={() => {
+              if (activeTopic) {
+                void executeFeed(activeTopic, filters);
+              } else {
+                void executeSearch(activeQuery, filters);
+              }
+            }}
           />
         </div>
       </div>
@@ -762,7 +922,14 @@ export default function App() {
               searching={searching}
               inputRef={dockInputRef}
               onChange={handleQueryInputChange}
-              onSubmit={() => void executeSearch(queryInput, filters)}
+              onSubmit={() => {
+                const nextF =
+                  activeTopic && filters.sort_by === "newest"
+                    ? { ...filters, sort_by: "relevance" as const }
+                    : filters;
+                if (nextF !== filters) setFilters(nextF);
+                void executeSearch(queryInput, nextF);
+              }}
             />
           }
           onResetHome={handleResetHome}

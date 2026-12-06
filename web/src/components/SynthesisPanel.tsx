@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AlertCircle, Clock, Download, FileText, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
@@ -10,6 +10,7 @@ export interface SynthesisPanelProps {
   data: SynthesisResponse | null;
   loading: boolean;
   error: string | null;
+  heading?: string;
   llmConfigured: boolean;
   activeCitationIndex: number | null;
   onSelectCitation: (citation: SynthesisCitation) => void;
@@ -143,6 +144,7 @@ export function SynthesisPanel({
   data,
   loading,
   error,
+  heading = "要点整理",
   llmConfigured,
   activeCitationIndex,
   onSelectCitation,
@@ -150,6 +152,12 @@ export function SynthesisPanel({
   onRetryWithLlm,
   onClose,
 }: SynthesisPanelProps) {
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    setExpanded(false);
+  }, [data]);
+
   if (!loading && !error && !data) {
     return null;
   }
@@ -160,6 +168,7 @@ export function SynthesisPanel({
       citationByIndex.set(cit.index, cit);
     }
   }
+  const visibleCitations = data ? (expanded ? data.citations : data.citations.slice(0, 3)) : [];
 
   const structured =
     data &&
@@ -170,13 +179,13 @@ export function SynthesisPanel({
 
   return (
     <section
-      aria-label="要点整理"
+      aria-label={heading}
       className="rounded-2xl border border-primary/15 bg-accent/25 px-4 py-3.5 sm:px-5 sm:py-4"
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Sparkles className="size-4 shrink-0 text-primary" aria-hidden="true" />
-          <h3 className="text-sm font-semibold text-foreground">要点整理</h3>
+          <h3 className="text-sm font-semibold text-foreground">{heading}</h3>
           {data ? (
             <span className="text-xs text-muted-foreground tabular-nums">
               {data.mode_used === "ustc_llm"
@@ -262,45 +271,61 @@ export function SynthesisPanel({
                 )}
               </div>
             ) : data.citations.length > 0 ? (
-              <ol className="space-y-2.5">
-                {data.citations.map((cit) => {
-                  const isActive = activeCitationIndex === cit.index;
-                  return (
-                    <li key={`${cit.index}-${cit.doc_id}`} className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant={isActive ? "default" : "secondary"}
-                          onClick={() => onSelectCitation(cit)}
-                          className={cn(
-                            "h-auto min-h-6 min-w-6 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-normal tabular-nums",
-                            isActive
-                              ? "bg-primary text-primary-foreground"
-                              : "bg-background text-muted-foreground hover:bg-primary hover:text-primary-foreground",
-                          )}
-                          aria-label={`查看引用 [${cit.index}]：${cit.title}`}
-                        >
-                          {cit.index}
-                        </Button>
-                        <button
-                          type="button"
-                          onClick={() => onSelectCitation(cit)}
-                          className="min-w-0 text-left text-sm font-medium text-balance text-foreground hover:text-primary hover:underline"
-                        >
-                          {cit.title}
-                        </button>
-                        <span className="text-xs text-muted-foreground tabular-nums">
-                          {cit.site_name} · {cit.published_at || "日期未注明"}
-                        </span>
-                      </div>
-                      <p className="pl-8 text-pretty text-[13.5px] leading-relaxed text-muted-foreground">
-                        {cit.quote}
-                      </p>
-                    </li>
-                  );
-                })}
-              </ol>
+              <div className="space-y-2.5">
+                <ol className="space-y-2.5">
+                  {visibleCitations.map((cit) => {
+                    const isActive = activeCitationIndex === cit.index;
+                    return (
+                      <li key={`${cit.index}-${cit.doc_id}`} className="space-y-1">
+                        <div className="flex items-start gap-2">
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant={isActive ? "default" : "secondary"}
+                            onClick={() => onSelectCitation(cit)}
+                            className={cn(
+                              "mt-0.5 h-auto min-h-6 min-w-6 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-normal tabular-nums",
+                              isActive
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-background text-muted-foreground hover:bg-primary hover:text-primary-foreground",
+                            )}
+                            aria-label={`查看引用 [${cit.index}]：${cit.title}`}
+                          >
+                            {cit.index}
+                          </Button>
+                          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                            <button
+                              type="button"
+                              onClick={() => onSelectCitation(cit)}
+                              className="min-w-0 text-left text-sm font-medium text-balance text-foreground hover:text-primary hover:underline"
+                            >
+                              {cit.title}
+                            </button>
+                            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                              {cit.site_name} · {cit.published_at || "日期未注明"}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="ml-8 border-l-2 border-primary/25 pl-3 font-serif text-[14px] leading-[1.75] text-pretty text-foreground/90">
+                          {cit.quote}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ol>
+                {data.citations.length > 3 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    aria-expanded={expanded}
+                    onClick={() => setExpanded((v) => !v)}
+                    className="h-auto min-h-7 rounded-full px-2.5 py-1 text-xs font-normal text-primary hover:bg-accent"
+                  >
+                    {expanded ? "收起部分引用" : `展开其余 ${data.citations.length - 3} 条`}
+                  </Button>
+                ) : null}
+              </div>
             ) : (
               <p className="text-xs text-muted-foreground">
                 当前结果中暂未找到可直接摘录的正文片段，请直接浏览下方文档列表。

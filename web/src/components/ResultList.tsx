@@ -1,5 +1,5 @@
 import type { MouseEvent, ReactNode } from "react";
-import { Download, Paperclip, RotateCcw, Sparkles } from "lucide-react";
+import { Clock, Download, Paperclip, RotateCcw, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -10,6 +10,7 @@ import type { DocumentItem, SearchFilters, SourceItem } from "../types";
 
 export interface ResultListProps {
   query: string;
+  topicLabel?: string | null;
   terms: string[];
   totalCandidates: number;
   hits: DocumentItem[];
@@ -71,6 +72,7 @@ const PARSE_STATUS_TEXT: Record<string, string> = {
 };
 
 export function ResultList({
+  topicLabel,
   terms,
   totalCandidates,
   hits,
@@ -111,12 +113,24 @@ export function ResultList({
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <div className="tabular-nums">
           {!loading && !error && totalCandidates > 0 ? (
-            <span>
-              找到约 {totalCandidates.toLocaleString()} 份相关文档
-              {totalCandidates > hits.length ? ` · 显示前 ${hits.length} 份` : ""}
-            </span>
+            hasActiveFilters ? (
+              <span>
+                <span className="font-medium text-foreground">符合筛选的 {hits.length} 份</span>
+                <span className="ml-2">
+                  {topicLabel
+                    ? `${topicLabel}共约 ${totalCandidates.toLocaleString()} 份`
+                    : `共约 ${totalCandidates.toLocaleString()} 份候选`}
+                </span>
+              </span>
+            ) : (
+              <span>
+                {topicLabel ? `${topicLabel}：共约 ` : "找到约 "}
+                {totalCandidates.toLocaleString()} 份
+                {totalCandidates > hits.length ? ` · 显示前 ${hits.length} 份` : ""}
+              </span>
+            )
           ) : loading ? (
-            <span>正在查找校内文档…</span>
+            <span>{topicLabel ? `正在整理${topicLabel}…` : "正在查找校内文档…"}</span>
           ) : null}
         </div>
 
@@ -178,9 +192,9 @@ export function ResultList({
         <div className="divide-y divide-border/70" aria-busy="true">
           {[1, 2, 3, 4].map((n) => (
             <div key={n} className="space-y-2 py-4">
-              <Skeleton className="h-4 w-2/3" />
-              <Skeleton className="h-3 w-5/12" />
-              <Skeleton className="h-3.5 w-11/12" />
+              <Skeleton className="h-4 w-2/3 bg-secondary" />
+              <Skeleton className="h-3 w-5/12 bg-secondary" />
+              <Skeleton className="h-3.5 w-11/12 bg-secondary" />
             </div>
           ))}
         </div>
@@ -263,9 +277,27 @@ export function ResultList({
                     >
                       {formatTypeTag(hit.doc_type)}
                     </Badge>
+                    {hit.has_deadline ? (
+                      <Badge
+                        variant="outline"
+                        className="mt-0.5 shrink-0 rounded-md border-primary/35 bg-accent px-1.5 py-0.5 text-[10px] font-medium text-accent-foreground"
+                        title="正文中包含明确报名或截止时间"
+                      >
+                        报
+                      </Badge>
+                    ) : null}
+                    {hit.has_form ? (
+                      <Badge
+                        variant="secondary"
+                        className="mt-0.5 shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-foreground"
+                        title="包含或本身为可下载申请表或模板"
+                      >
+                        表
+                      </Badge>
+                    ) : null}
                     <button
                       type="button"
-                      className="text-left text-[15px] leading-snug font-medium text-balance text-foreground outline-none hover:text-primary focus-visible:underline"
+                      className="rounded-sm text-left text-[15px] leading-snug font-medium text-balance text-foreground outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                       aria-label={hit.title}
                       onClick={() => openHit(hit)}
                     >
@@ -305,10 +337,17 @@ export function ResultList({
                       onClick={() => onOpenDocId(hit.newer_version!.doc_id, "text")}
                       className="font-medium text-primary hover:underline"
                     >
-                      有 {hit.newer_version.doc_year || "更新"} 新版 →
+                      有 {hit.newer_version.doc_year || "更新"} 新版
                     </button>
                   ) : null}
                 </div>
+
+                {hit.deadlines && hit.deadlines.length > 0 ? (
+                  <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-foreground/90 tabular-nums">
+                    <Clock className="size-3 shrink-0 text-primary" aria-hidden="true" />
+                    <span className="truncate">{hit.deadlines[0]}</span>
+                  </p>
+                ) : null}
 
                 {hit.snippet ? (
                   <p className="mt-1.5 line-clamp-2 text-pretty text-[13.5px] leading-relaxed text-muted-foreground">

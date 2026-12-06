@@ -1,7 +1,19 @@
 import { useState } from "react";
-import { BookOpen, Compass, FileSpreadsheet, Flame, Globe, History, Scale } from "lucide-react";
+import {
+  BookOpen,
+  CalendarClock,
+  Compass,
+  FileSpreadsheet,
+  Flame,
+  Globe,
+  History,
+  Scale,
+  Sparkles,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { FEED_TOPIC_OPTIONS } from "../api";
+import type { FeedTopic } from "../types";
 
 interface PromptItem {
   q: string;
@@ -92,19 +104,56 @@ export interface ActionChipsProps {
   onSelectPrompt: (query: string, kind: string) => void;
   onSelectRecent: (query: string) => void;
   onClearRecent: () => void;
+  onSelectTopic?: (topic: FeedTopic) => void;
 }
+
+const FEED_TOPIC_ICONS: Record<FeedTopic, typeof Flame> = {
+  deadlines: CalendarClock,
+  forms: FileSpreadsheet,
+  policy: Scale,
+  curriculum: BookOpen,
+  guide: Compass,
+  opportunity: Globe,
+  all: Sparkles,
+};
 
 export function ActionChips({
   recentQueries,
   onSelectPrompt,
   onSelectRecent,
   onClearRecent,
+  onSelectTopic,
 }: ActionChipsProps) {
   const [activeKey, setActiveKey] = useState<string>("popular");
   const activeTab = SCENARIO_TABS.find((t) => t.key === activeKey) ?? SCENARIO_TABS[0];
 
   return (
     <div className="w-full space-y-4">
+      {onSelectTopic ? (
+        <div
+          role="group"
+          aria-label="免搜索直出专题结论"
+          className="flex flex-wrap items-center justify-center gap-1.5"
+        >
+          <span className="pr-1 text-xs text-muted-foreground">免搜直达</span>
+          {FEED_TOPIC_OPTIONS.map((opt) => {
+            const Icon = FEED_TOPIC_ICONS[opt.key];
+            return (
+              <Button
+                key={opt.key}
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => onSelectTopic(opt.key)}
+                className="h-auto min-h-7 gap-1 rounded-full px-3 py-1 text-xs font-normal text-foreground shadow-none hover:border-primary/40 hover:bg-accent/50 hover:text-accent-foreground"
+              >
+                <Icon className="size-3 text-primary" aria-hidden="true" />
+                <span>{opt.shortLabel}</span>
+              </Button>
+            );
+          })}
+        </div>
+      ) : null}
       {recentQueries.length > 0 ? (
         <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs">
           <span className="inline-flex items-center gap-1 pr-1 text-muted-foreground">

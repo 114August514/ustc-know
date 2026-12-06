@@ -1,5 +1,14 @@
 export type BackendMode = "auto" | "hbase" | "sqlite";
 
+export type FeedTopic =
+  | "all"
+  | "deadlines"
+  | "forms"
+  | "policy"
+  | "curriculum"
+  | "guide"
+  | "opportunity";
+
 export interface DocRefBrief {
   doc_id: string;
   row_key: string;
@@ -72,6 +81,9 @@ export interface DocumentItem {
   };
   matched_terms?: string[];
   snippet?: string;
+  deadlines?: string[];
+  has_deadline?: boolean;
+  has_form?: boolean;
 }
 
 export interface HealthStatus {
@@ -121,6 +133,15 @@ export interface SearchResponse {
   terms: string[];
   total_candidates: number;
   hits: DocumentItem[];
+}
+
+export interface FeedResponse {
+  backend: string;
+  topic: FeedTopic;
+  topic_label: string;
+  total_candidates: number;
+  hits: DocumentItem[];
+  synthesis: SynthesisResponse | null;
 }
 
 export interface SynthesisCitation {
