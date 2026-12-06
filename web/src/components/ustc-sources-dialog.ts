@@ -34,13 +34,16 @@ export class UstcSourcesDialog extends LitElement {
     .filter-input {
       width: 100%;
       height: 38px;
-      border-radius: 9999px;
+      border-radius: var(--md-sys-shape-corner-full);
       border: 1px solid var(--md-sys-color-outline-variant);
       background: var(--md-sys-color-surface-container-low);
       color: var(--md-sys-color-on-surface);
       padding: 0 14px;
       font-size: 0.875rem;
       outline: none;
+      transition:
+        background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard),
+        border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
     .filter-input:focus {
       background: var(--md-sys-color-surface);
@@ -58,18 +61,24 @@ export class UstcSourcesDialog extends LitElement {
       justify-content: space-between;
       gap: 10px;
       border: none;
-      border-radius: 12px;
+      border-radius: var(--md-sys-shape-corner-medium);
       background: var(--md-sys-color-surface-container-low);
       padding: 10px 14px;
       text-align: left;
       cursor: pointer;
       color: var(--md-sys-color-on-surface);
+      transition:
+        background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard),
+        color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
     .source-row:hover {
       background: var(--md-sys-color-primary-container);
       color: var(--md-sys-color-on-primary-container);
     }
     .meta {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 4px 10px;
       font-size: 0.75rem;
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
@@ -80,7 +89,7 @@ export class UstcSourcesDialog extends LitElement {
       font-size: 0.875rem;
     }
     .status-card {
-      border-radius: 12px;
+      border-radius: var(--md-sys-shape-corner-medium);
       background: var(--md-sys-color-surface-container-low);
       padding: 12px 14px;
       display: flex;
@@ -90,7 +99,7 @@ export class UstcSourcesDialog extends LitElement {
     }
     select {
       height: 34px;
-      border-radius: 8px;
+      border-radius: var(--md-sys-shape-corner-small);
       border: 1px solid var(--md-sys-color-outline-variant);
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-on-surface);
@@ -171,7 +180,8 @@ export class UstcSourcesDialog extends LitElement {
                         <div>
                           <div><strong>${s.site_name}</strong></div>
                           <div class="meta">
-                            ${DEPT_TYPE_LABELS[s.dept_type] || s.dept_type} · ${s.site_id}
+                            <span>${DEPT_TYPE_LABELS[s.dept_type] || s.dept_type}</span>
+                            <span>${s.site_id}</span>
                           </div>
                         </div>
                         <span class="meta">${s.total_docs.toLocaleString()} 篇</span>

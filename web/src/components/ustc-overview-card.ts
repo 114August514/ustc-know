@@ -26,7 +26,7 @@ export class UstcOverviewCard extends LitElement {
     }
     section {
       background: var(--md-sys-color-surface-container);
-      border-radius: 24px;
+      border-radius: var(--md-sys-shape-corner-extra-large);
       padding: 18px 20px;
       color: var(--md-sys-color-on-surface);
     }
@@ -60,6 +60,15 @@ export class UstcOverviewCard extends LitElement {
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
     }
+    .cit-meta {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 10px;
+      font-size: 0.75rem;
+      color: var(--md-sys-color-on-surface-variant);
+      font-variant-numeric: tabular-nums;
+    }
     .actions {
       display: flex;
       align-items: center;
@@ -78,14 +87,14 @@ export class UstcOverviewCard extends LitElement {
     }
     .shimmer {
       height: 12px;
-      border-radius: 6px;
+      border-radius: var(--md-sys-shape-corner-extra-small);
       background: var(--md-sys-color-surface-container-highest);
     }
     .shimmer.w85 { width: 85%; }
     .shimmer.w70 { width: 70%; }
     .shimmer.w55 { width: 55%; }
     .notice {
-      border-radius: 12px;
+      border-radius: var(--md-sys-shape-corner-medium);
       background: var(--md-sys-color-surface);
       padding: 10px 12px;
       font-size: 0.8125rem;
@@ -113,7 +122,7 @@ export class UstcOverviewCard extends LitElement {
       min-width: 24px;
       height: 24px;
       padding: 0 7px;
-      border-radius: 9999px;
+      border-radius: var(--md-sys-shape-corner-full);
       border: none;
       cursor: pointer;
       background: var(--md-sys-color-surface);
@@ -121,7 +130,9 @@ export class UstcOverviewCard extends LitElement {
       font-size: 0.75rem;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
-      transition: background-color 150ms ease, color 150ms ease;
+      transition:
+        background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard),
+        color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
     .cit-num:hover,
     .cit-num.active {
@@ -190,7 +201,7 @@ export class UstcOverviewCard extends LitElement {
       margin: 0 2px;
       padding: 0 6px;
       border: none;
-      border-radius: 9999px;
+      border-radius: var(--md-sys-shape-corner-full);
       cursor: pointer;
       vertical-align: baseline;
       font-size: 0.75rem;
@@ -198,6 +209,9 @@ export class UstcOverviewCard extends LitElement {
       font-variant-numeric: tabular-nums;
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-primary);
+      transition:
+        background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard),
+        color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
     .inline-cit.active,
     .inline-cit:hover {
@@ -250,7 +264,7 @@ export class UstcOverviewCard extends LitElement {
       gap: 6px;
       max-width: 100%;
       background: var(--md-sys-color-surface);
-      border-radius: 10px;
+      border-radius: var(--md-sys-shape-corner-small);
       padding: 5px 10px;
     }
     .form-title {
@@ -370,14 +384,18 @@ export class UstcOverviewCard extends LitElement {
     if (!this.loading && !this.error && !this.data) return nothing;
 
     const byIdx = new Map<number, SynthesisCitation>();
+    const seenDocIds = new Set<string>();
+    const dedupedCitations: SynthesisCitation[] = [];
     if (this.data) {
-      for (const c of this.data.citations) byIdx.set(c.index, c);
+      for (const c of this.data.citations) {
+        byIdx.set(c.index, c);
+        if (!seenDocIds.has(c.doc_id)) {
+          seenDocIds.add(c.doc_id);
+          dedupedCitations.push(c);
+        }
+      }
     }
-    const visibleCitations = this.data
-      ? this.expanded
-        ? this.data.citations
-        : this.data.citations.slice(0, 3)
-      : [];
+    const visibleCitations = this.expanded ? dedupedCitations : dedupedCitations.slice(0, 3);
 
     const hasClues = Boolean(
       this.data &&
@@ -397,8 +415,8 @@ export class UstcOverviewCard extends LitElement {
               ? html`
                   <span class="meta">
                     ${this.data.mode_used === "ustc_llm"
-                      ? `AI 整理 · 基于 ${this.data.citations.length} 份原文`
-                      : `摘自 ${this.data.citations.length} 份校内原文`}
+                      ? `AI 整理（基于 ${this.data.citations.length} 份原文）`
+                      : `摘自 ${dedupedCitations.length} 份校内原文`}
                   </span>
                 `
               : nothing}
@@ -475,8 +493,9 @@ export class UstcOverviewCard extends LitElement {
                                   >
                                     ${cit.title}
                                   </button>
-                                  <span class="meta">
-                                    ${cit.site_name} · ${cit.published_at || "日期未注明"}
+                                  <span class="cit-meta">
+                                    <span>${cit.site_name}</span>
+                                    <span>${cit.published_at || "日期未注明"}</span>
                                   </span>
                                 </div>
                               </div>
@@ -485,7 +504,7 @@ export class UstcOverviewCard extends LitElement {
                           `,
                         )}
                       </ol>
-                      ${this.data.citations.length > 3
+                      ${dedupedCitations.length > 3
                         ? html`
                             <div class="expand-row">
                               <md-outlined-button
@@ -496,7 +515,7 @@ export class UstcOverviewCard extends LitElement {
                               >
                                 ${this.expanded
                                   ? "收起部分引用"
-                                  : `展开其余 ${this.data.citations.length - 3} 条`}
+                                  : `展开其余 ${dedupedCitations.length - 3} 条`}
                               </md-outlined-button>
                             </div>
                           `

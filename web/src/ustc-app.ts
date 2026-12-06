@@ -198,12 +198,13 @@ export class UstcApp extends LitElement {
       background: none;
       border: none;
       padding: 4px 6px;
-      border-radius: 10px;
+      border-radius: var(--md-sys-shape-corner-small);
       cursor: pointer;
       color: var(--md-sys-color-on-surface);
       font-size: 0.9375rem;
       font-weight: 600;
       flex-shrink: 0;
+      transition: background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
     .logo-home:hover {
       background: var(--md-sys-color-surface-container-low);
@@ -247,12 +248,15 @@ export class UstcApp extends LitElement {
     .results-scroll {
       height: 100%;
       overflow-y: auto;
+      overflow-x: clip;
       padding: 18px 20px 36px;
     }
     .results-column {
       max-width: 760px;
+      width: 100%;
       margin: 0 auto;
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 16px;
     }
     .inspector-slot {
@@ -778,7 +782,7 @@ export class UstcApp extends LitElement {
           </main>
 
           <footer class="hero-footer">
-            覆盖教务处、研究生院、学工在线及各院系共 ${this.sources.length || 26} 个公开官网 · 仅供校内信息查询与核对原文
+            覆盖教务处、研究生院、学工在线及各院系共 ${this.sources.length || 26} 个公开官网，仅供校内信息查询与核对原文
           </footer>
         </div>
         ${sourcesDialog}
@@ -882,7 +886,7 @@ export class UstcApp extends LitElement {
                       ?loading=${this.synthLoading}
                       .error=${this.synthError}
                       heading=${this.activeTopic
-                        ? `专题结论 · ${topicLabel}`
+                        ? `专题结论：${topicLabel}`
                         : "检索结论"}
                       ?llmConfigured=${Boolean(this.health?.llm_configured)}
                       .activeCitationIndex=${this.activeCitation?.index ?? null}
@@ -997,6 +1001,9 @@ export class UstcApp extends LitElement {
                         null,
                         true,
                       );
+                    }}
+                    @clear-citation=${() => {
+                      this.activeCitation = null;
                     }}
                     @close-doc=${() => {
                       this.focusMode = false;

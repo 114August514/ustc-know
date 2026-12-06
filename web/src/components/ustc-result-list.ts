@@ -42,6 +42,12 @@ export class UstcResultList extends LitElement {
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
     }
+    .toolbar-summary {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 4px 10px;
+    }
     .toolbar strong {
       color: var(--md-sys-color-on-surface);
       font-weight: 600;
@@ -51,6 +57,26 @@ export class UstcResultList extends LitElement {
       flex-wrap: wrap;
       align-items: center;
       gap: 6px;
+    }
+    mark {
+      background-color: var(--ustc-mark-bg);
+      color: var(--ustc-mark-fg);
+      border-radius: var(--md-sys-shape-corner-extra-small);
+      padding: 0 2px;
+    }
+    .partial-note {
+      border-radius: var(--md-sys-shape-corner-medium);
+      background: var(--md-sys-color-surface-container-low);
+      border-left: 3px solid var(--md-sys-color-outline);
+      padding: 10px 14px;
+      margin-bottom: 10px;
+      font-size: 0.8125rem;
+      line-height: 1.5;
+      color: var(--md-sys-color-on-surface-variant);
+    }
+    .partial-note strong {
+      color: var(--md-sys-color-on-surface);
+      font-weight: 600;
     }
     .shimmer-list {
       display: grid;
@@ -63,7 +89,7 @@ export class UstcResultList extends LitElement {
     }
     .shimmer {
       height: 12px;
-      border-radius: 6px;
+      border-radius: var(--md-sys-shape-corner-extra-small);
       background: var(--md-sys-color-surface-container-high);
     }
     .shimmer.title {
@@ -77,7 +103,7 @@ export class UstcResultList extends LitElement {
       width: 92%;
     }
     .state-box {
-      border-radius: 16px;
+      border-radius: var(--md-sys-shape-corner-large);
       background: var(--md-sys-color-surface-container-low);
       padding: 20px;
       text-align: center;
@@ -107,16 +133,20 @@ export class UstcResultList extends LitElement {
       gap: 6px;
     }
     li.serp-item {
-      border-radius: 16px;
+      border-radius: var(--md-sys-shape-corner-large);
+      border-left: 3px solid transparent;
       padding: 14px 16px;
       cursor: pointer;
-      transition: background-color 140ms ease;
+      transition:
+        background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard),
+        border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
     li.serp-item:hover {
       background: var(--md-sys-color-surface-container-low);
     }
     li.serp-item.selected {
       background: var(--md-sys-color-surface-container);
+      border-left-color: var(--md-sys-color-primary);
     }
     .item-top {
       display: flex;
@@ -132,11 +162,16 @@ export class UstcResultList extends LitElement {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 6px;
+      gap: 4px 10px;
       font-size: 0.75rem;
       color: var(--md-sys-color-on-surface-variant);
       margin-bottom: 4px;
       font-variant-numeric: tabular-nums;
+    }
+    .source-crumb {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
     .site-avatar {
       display: inline-flex;
@@ -144,7 +179,7 @@ export class UstcResultList extends LitElement {
       justify-content: center;
       width: 20px;
       height: 20px;
-      border-radius: 9999px;
+      border-radius: var(--md-sys-shape-corner-full);
       background: var(--md-sys-color-surface-container-high);
       color: var(--md-sys-color-primary);
       font-size: 0.6875rem;
@@ -154,6 +189,9 @@ export class UstcResultList extends LitElement {
     .site-name {
       font-weight: 500;
       color: var(--md-sys-color-on-surface);
+    }
+    .missing-tag {
+      color: var(--md-sys-color-error);
     }
     .title-line {
       display: flex;
@@ -178,7 +216,7 @@ export class UstcResultList extends LitElement {
       line-height: 1.4;
       color: var(--md-sys-color-primary);
       cursor: pointer;
-      border-radius: 4px;
+      border-radius: var(--md-sys-shape-corner-extra-small);
     }
     .title-btn:hover {
       text-decoration: underline;
@@ -192,7 +230,7 @@ export class UstcResultList extends LitElement {
       align-items: center;
       height: 20px;
       padding: 0 7px;
-      border-radius: 6px;
+      border-radius: var(--md-sys-shape-corner-small);
       font-size: 0.6875rem;
       font-weight: 600;
       flex-shrink: 0;
@@ -259,9 +297,19 @@ export class UstcResultList extends LitElement {
       gap: 6px;
       max-width: 100%;
       background: var(--md-sys-color-surface-container);
-      border-radius: 10px;
+      border-radius: var(--md-sys-shape-corner-small);
       padding: 4px 10px;
       font-size: 0.75rem;
+    }
+    .att-chip.link-btn {
+      border: none;
+      cursor: pointer;
+      color: var(--md-sys-color-primary);
+      font-weight: 500;
+      transition: background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
+    }
+    .att-chip.link-btn:hover {
+      background: var(--md-sys-color-surface-container-high);
     }
     .att-btn {
       background: none;
@@ -339,27 +387,39 @@ export class UstcResultList extends LitElement {
   }
 
   render() {
+    const cleanTerms = this.terms.map((t) => t.trim()).filter(Boolean);
+    const hasMatchTelemetry = this.hits.some((h) => Array.isArray(h.matched_terms));
+    const coveredTerms = new Set<string>();
+    for (const hit of this.hits) {
+      for (const term of hit.matched_terms || []) {
+        coveredTerms.add(term.toLowerCase());
+      }
+    }
+    const missingFromAll =
+      !this.topicLabel && cleanTerms.length > 0 && this.hits.length > 0 && hasMatchTelemetry
+        ? cleanTerms.filter((t) => !coveredTerms.has(t.toLowerCase()))
+        : [];
+    const missingFromAllSet = new Set(missingFromAll.map((t) => t.toLowerCase()));
+
     return html`
       <div class="toolbar">
-        <div>
+        <div class="toolbar-summary">
           ${!this.loading && !this.error && this.totalCandidates > 0
             ? this.hasActiveFilters
               ? html`
                   <strong>符合筛选的 ${this.hits.length} 份</strong>
                   <span>
                     ${this.topicLabel
-                      ? ` · ${this.topicLabel}共约 ${this.totalCandidates.toLocaleString()} 份`
-                      : ` · 共约 ${this.totalCandidates.toLocaleString()} 份候选`}
+                      ? `${this.topicLabel}共约 ${this.totalCandidates.toLocaleString()} 份`
+                      : `共约 ${this.totalCandidates.toLocaleString()} 份候选`}
                   </span>
                 `
               : html`
-                  <span>
-                    ${this.topicLabel ? `${this.topicLabel} · 共约 ` : "找到约 "}
-                    ${this.totalCandidates.toLocaleString()} 份结果
-                    ${this.totalCandidates > this.hits.length
-                      ? ` · 显示前 ${this.hits.length} 份`
-                      : ""}
-                  </span>
+                  ${this.topicLabel ? html`<span>${this.topicLabel}</span>` : nothing}
+                  <span>找到约 ${this.totalCandidates.toLocaleString()} 份结果</span>
+                  ${this.totalCandidates > this.hits.length
+                    ? html`<span>显示前 ${this.hits.length} 份</span>`
+                    : nothing}
                 `
             : this.loading
               ? html`<span>${this.topicLabel ? `正在加载${this.topicLabel}…` : "正在检索校内官网…"}</span>`
@@ -463,6 +523,13 @@ export class UstcResultList extends LitElement {
 
       ${!this.loading && !this.error && this.hits.length > 0
         ? html`
+            ${missingFromAll.length > 0
+              ? html`
+                  <div class="partial-note" role="note">
+                    以下结果均未包含：<strong>${missingFromAll.join("、")}</strong>（可以检查拼写，或换个说法再搜）
+                  </div>
+                `
+              : nothing}
             <ul class="serp">
               ${this.hits.map((hit) => {
                 const isSelected = this.selectedDocId === hit.doc_id;
@@ -477,6 +544,13 @@ export class UstcResultList extends LitElement {
                       : "";
                 const children = hit.child_attachments || [];
                 const siteInitial = (hit.site_name || "中").slice(0, 1);
+                const hitMatchedSet = new Set((hit.matched_terms || []).map((t) => t.toLowerCase()));
+                const hitMissing =
+                  !this.topicLabel && cleanTerms.length > 1 && Array.isArray(hit.matched_terms)
+                    ? cleanTerms.filter(
+                        (t) => !hitMatchedSet.has(t.toLowerCase()) && !missingFromAllSet.has(t.toLowerCase()),
+                      )
+                    : [];
 
                 return html`
                   <li
@@ -486,29 +560,35 @@ export class UstcResultList extends LitElement {
                     <div class="item-top">
                       <div class="item-main">
                         <div class="breadcrumb">
-                          ${this.selectMode
-                            ? html`
-                                <span class="check-wrap">
-                                  <md-checkbox
-                                    aria-label=${`勾选《${hit.title}》`}
-                                    ?checked=${isChecked}
-                                    @change=${() =>
-                                      this.dispatchEvent(
-                                        new CustomEvent("toggle-checked", {
-                                          detail: { docId: hit.doc_id },
-                                          bubbles: true,
-                                          composed: true,
-                                        }),
-                                      )}
-                                  ></md-checkbox>
-                                </span>
-                              `
-                            : html`<span class="site-avatar" aria-hidden="true">${siteInitial}</span>`}
-                          <span class="site-name">${hit.site_name}</span>
-                          ${sectionName ? html`<span>› ${sectionName}</span>` : nothing}
-                          <span>· ${formatDocType(hit.doc_type)} · ${kindLabel}</span>
-                          <span>· ${hit.published_at ? `发布于 ${hit.published_at}` : "日期未注明"}</span>
-                          ${parseWarn ? html`<span>· ${parseWarn}</span>` : nothing}
+                          <span class="source-crumb">
+                            ${this.selectMode
+                              ? html`
+                                  <span class="check-wrap">
+                                    <md-checkbox
+                                      aria-label=${`勾选《${hit.title}》`}
+                                      ?checked=${isChecked}
+                                      @change=${() =>
+                                        this.dispatchEvent(
+                                          new CustomEvent("toggle-checked", {
+                                            detail: { docId: hit.doc_id },
+                                            bubbles: true,
+                                            composed: true,
+                                          }),
+                                        )}
+                                    ></md-checkbox>
+                                  </span>
+                                `
+                              : html`<span class="site-avatar" aria-hidden="true">${siteInitial}</span>`}
+                            <span class="site-name">${hit.site_name}</span>
+                            ${sectionName ? html`<span>› ${sectionName}</span>` : nothing}
+                          </span>
+                          <span>${formatDocType(hit.doc_type)}</span>
+                          <span>${kindLabel}</span>
+                          <span>${hit.published_at ? `发布于 ${hit.published_at}` : "日期未注明"}</span>
+                          ${parseWarn ? html`<span>${parseWarn}</span>` : nothing}
+                          ${hitMissing.length > 0
+                            ? html`<span class="missing-tag">缺少：${hitMissing.join("、")}</span>`
+                            : nothing}
                         </div>
 
                         <div class="title-line">

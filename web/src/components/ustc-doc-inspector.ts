@@ -73,13 +73,13 @@ export class UstcDocInspector extends LitElement {
       display: flex;
       flex-direction: column;
       background: var(--md-sys-color-surface);
-      border-radius: 20px;
+      border-radius: var(--md-sys-shape-corner-extra-large);
       box-shadow: var(--ustc-shadow-sheet);
       overflow: hidden;
     }
     @media (max-width: 1023px) {
       .sheet {
-        border-radius: 0;
+        border-radius: var(--md-sys-shape-corner-none);
         box-shadow: none;
       }
     }
@@ -113,9 +113,23 @@ export class UstcDocInspector extends LitElement {
     }
     .meta-line {
       margin: 6px 0 0;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 10px;
       font-size: 0.75rem;
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
+    }
+    mark {
+      background-color: var(--ustc-mark-bg);
+      color: var(--ustc-mark-fg);
+      border-radius: var(--md-sys-shape-corner-extra-small);
+      padding: 0 2px;
+    }
+    mark.hit-current {
+      background-color: var(--ustc-mark-active-bg);
+      color: var(--ustc-mark-active-fg);
     }
     .nav-bar {
       display: flex;
@@ -161,7 +175,7 @@ export class UstcDocInspector extends LitElement {
     }
     .speed-card {
       background: var(--md-sys-color-surface-container-low);
-      border-radius: 16px;
+      border-radius: var(--md-sys-shape-corner-large);
       padding: 14px 16px;
       font-size: 0.8125rem;
     }
@@ -198,7 +212,7 @@ export class UstcDocInspector extends LitElement {
       line-height: 1.6;
     }
     .banner-note {
-      border-radius: 12px;
+      border-radius: var(--md-sys-shape-corner-medium);
       background: var(--md-sys-color-surface-container);
       padding: 10px 12px;
       font-size: 0.8125rem;
@@ -223,7 +237,7 @@ export class UstcDocInspector extends LitElement {
     .clause-btn {
       width: 100%;
       border: none;
-      border-radius: 12px;
+      border-radius: var(--md-sys-shape-corner-medium);
       background: var(--md-sys-color-surface);
       padding: 9px 12px;
       text-align: left;
@@ -232,7 +246,9 @@ export class UstcDocInspector extends LitElement {
       align-items: flex-start;
       gap: 8px;
       color: var(--md-sys-color-on-surface);
-      transition: background-color 140ms ease;
+      transition:
+        background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard),
+        color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
     .clause-btn:hover {
       background: var(--md-sys-color-surface-container-high);
@@ -243,7 +259,7 @@ export class UstcDocInspector extends LitElement {
     }
     .clause-tag {
       flex-shrink: 0;
-      border-radius: 6px;
+      border-radius: var(--md-sys-shape-corner-small);
       background: var(--md-sys-color-surface-container);
       color: var(--md-sys-color-primary);
       padding: 2px 7px;
@@ -266,7 +282,7 @@ export class UstcDocInspector extends LitElement {
     }
     .mini-pill {
       border: none;
-      border-radius: 9999px;
+      border-radius: var(--md-sys-shape-corner-full);
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-primary);
       padding: 4px 10px;
@@ -277,13 +293,14 @@ export class UstcDocInspector extends LitElement {
       gap: 5px;
       font-variant-numeric: tabular-nums;
       text-decoration: none;
+      transition: background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
     .mini-pill:hover {
       background: var(--md-sys-color-surface-container-high);
       text-decoration: underline;
     }
     .ask-box {
-      border-radius: 16px;
+      border-radius: var(--md-sys-shape-corner-large);
       background: var(--md-sys-color-surface-container-low);
       padding: 12px 14px;
       display: grid;
@@ -310,19 +327,20 @@ export class UstcDocInspector extends LitElement {
       flex: 1;
       min-width: 0;
       height: 36px;
-      border-radius: 9999px;
+      border-radius: var(--md-sys-shape-corner-full);
       border: 1px solid var(--md-sys-color-outline-variant);
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-on-surface);
       padding: 0 14px;
       font-size: 0.8125rem;
       outline: none;
+      transition: border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
     .ask-input:focus {
       border-color: var(--md-sys-color-primary);
     }
     .ask-answer {
-      border-radius: 12px;
+      border-radius: var(--md-sys-shape-corner-medium);
       background: var(--md-sys-color-surface);
       padding: 12px 14px;
       font-size: 0.84375rem;
@@ -392,7 +410,7 @@ export class UstcDocInspector extends LitElement {
     }
     .active-highlight {
       display: inline-block;
-      border-radius: 10px;
+      border-radius: var(--md-sys-shape-corner-small);
       background: var(--md-sys-color-primary-container);
       color: var(--md-sys-color-on-primary-container);
       padding: 4px 10px;
@@ -404,7 +422,7 @@ export class UstcDocInspector extends LitElement {
       align-items: center;
       margin-right: 8px;
       padding: 1px 8px;
-      border-radius: 9999px;
+      border-radius: var(--md-sys-shape-corner-full);
       background: var(--md-sys-color-primary);
       color: var(--md-sys-color-on-primary);
       font-family: var(--ustc-font-sans);
@@ -424,7 +442,7 @@ export class UstcDocInspector extends LitElement {
     }
     .rel-card {
       background: var(--md-sys-color-surface-container-low);
-      border-radius: 14px;
+      border-radius: var(--md-sys-shape-corner-medium);
       padding: 12px 14px;
       display: flex;
       align-items: center;
@@ -439,10 +457,32 @@ export class UstcDocInspector extends LitElement {
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 8px 14px;
       font-size: 0.75rem;
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
+    }
+    .footer-meta,
+    .footer-tools,
+    .hit-nav {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 10px;
+    }
+    .hit-btn {
+      border: none;
+      border-radius: var(--md-sys-shape-corner-small);
+      background: var(--md-sys-color-surface-container-low);
+      color: var(--md-sys-color-primary);
+      padding: 3px 9px;
+      font-size: 0.75rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+    }
+    .hit-btn:hover {
+      background: var(--md-sys-color-surface-container-high);
     }
     .link-btn {
       background: none;
@@ -517,15 +557,76 @@ export class UstcDocInspector extends LitElement {
 
   @state() private customHighlight: BodyHighlightTarget | null = null;
   @state() private showRawText = false;
+  @state() private hitCount = 0;
+  @state() private activeHitIdx = 0;
 
   private analyzeAbort?: AbortController;
   private askAbort?: AbortController;
   private lastScrolledKey = "";
 
+  connectedCallback(): void {
+    super.connectedCallback();
+    window.addEventListener("keydown", this.onReaderKeydown);
+  }
+
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    window.removeEventListener("keydown", this.onReaderKeydown);
     this.analyzeAbort?.abort();
     this.askAbort?.abort();
+  }
+
+  private onReaderKeydown = (e: KeyboardEvent): void => {
+    if (!this.doc || this.modalOverlayOpen || this.hitCount === 0) return;
+    if (this.activeTab !== "text" || this.getEffectiveHighlight() !== null) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const path = e.composedPath();
+    const inInput = path.some(
+      (node) =>
+        node instanceof HTMLElement &&
+        (node.tagName === "INPUT" ||
+          node.tagName === "TEXTAREA" ||
+          node.tagName === "SELECT" ||
+          node.isContentEditable),
+    );
+    if (inInput) return;
+    if (e.key === "n") {
+      e.preventDefault();
+      this.stepHit(1);
+    } else if (e.key === "N") {
+      e.preventDefault();
+      this.stepHit(-1);
+    }
+  };
+
+  private syncMarkCountAndStyle(scrollActive: boolean): void {
+    const marks = Array.from(this.renderRoot.querySelectorAll<HTMLElement>(".body-scroll mark"));
+    if (marks.length !== this.hitCount) {
+      this.hitCount = marks.length;
+    }
+    const clampedIdx = marks.length > 0 ? Math.min(this.activeHitIdx, marks.length - 1) : 0;
+    if (clampedIdx !== this.activeHitIdx) {
+      this.activeHitIdx = clampedIdx;
+    }
+    marks.forEach((el, i) => {
+      el.classList.toggle("hit-current", i === clampedIdx);
+    });
+    if (scrollActive && marks[clampedIdx]) {
+      marks[clampedIdx].scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }
+
+  private stepHit(delta: number): void {
+    if (this.hitCount <= 0) return;
+    this.activeHitIdx = (this.activeHitIdx + delta + this.hitCount) % this.hitCount;
+    void this.updateComplete.then(() => {
+      this.syncMarkCountAndStyle(true);
+    });
+  }
+
+  private clearActiveAnchor(): void {
+    this.customHighlight = null;
+    this.dispatchEvent(new CustomEvent("clear-citation", { bubbles: true, composed: true }));
   }
 
   updated(changed: Map<string, unknown>): void {
@@ -537,6 +638,8 @@ export class UstcDocInspector extends LitElement {
         this.askError = null;
         this.questionInput = "";
         this.showRawText = false;
+        this.hitCount = 0;
+        this.activeHitIdx = 0;
         this.lastScrolledKey = "";
         if (this.doc) {
           void this.loadAnalysis(this.doc.doc_id);
@@ -563,6 +666,17 @@ export class UstcDocInspector extends LitElement {
           markEl?.scrollIntoView({ block: "center", behavior: "smooth" });
         });
       }
+    }
+
+    if (
+      changed.has("doc") ||
+      changed.has("searchTerms") ||
+      changed.has("showRawText") ||
+      changed.has("activeTab") ||
+      changed.has("customHighlight") ||
+      changed.has("activeCitation")
+    ) {
+      this.syncMarkCountAndStyle(false);
     }
   }
 
@@ -795,10 +909,13 @@ export class UstcDocInspector extends LitElement {
                     </div>
 
                     <p class="meta-line">
-                      ${doc.site_name}${doc.section && doc.section !== doc.site_name ? ` › ${doc.section}` : ""} ·
-                      ${formatDocType(doc.doc_type)} · ${DOC_KIND_LABELS[doc.doc_kind] || doc.doc_kind} ·
-                      ${doc.published_at ? `发布于 ${doc.published_at}` : "日期未注明"}
-                      ${doc.file_size > 0 ? ` · ${formatBytes(doc.file_size)}` : ""}
+                      <span>
+                        ${doc.site_name}${doc.section && doc.section !== doc.site_name ? ` › ${doc.section}` : ""}
+                      </span>
+                      <span>${formatDocType(doc.doc_type)}</span>
+                      <span>${DOC_KIND_LABELS[doc.doc_kind] || doc.doc_kind}</span>
+                      <span>${doc.published_at ? `发布于 ${doc.published_at}` : "日期未注明"}</span>
+                      ${doc.file_size > 0 ? html`<span>${formatBytes(doc.file_size)}</span>` : nothing}
                     </p>
 
                     <div class="nav-bar">
@@ -893,7 +1010,8 @@ export class UstcDocInspector extends LitElement {
                                         ${att.title}
                                       </button>
                                       <div class="meta-line">
-                                        ${formatDocType(att.doc_type)} · ${att.published_at || "日期未注明"}
+                                        <span>${formatDocType(att.doc_type)}</span>
+                                        <span>${att.published_at || "日期未注明"}</span>
                                       </div>
                                     </div>
                                     ${att.has_local_file
@@ -938,7 +1056,7 @@ export class UstcDocInspector extends LitElement {
                                     ${this.analysisLoading
                                       ? "正在解析条款…"
                                       : this.analysis
-                                        ? `${this.analysis.key_clauses.length} 条要点 · 点击跳段`
+                                        ? `${this.analysis.key_clauses.length} 条要点（点击跳段）`
                                         : ""}
                                   </span>
                                 </summary>
@@ -1149,6 +1267,17 @@ export class UstcDocInspector extends LitElement {
                                 `
                               : nothing}
 
+                            ${activeHighlight
+                              ? html`
+                                  <div class="banner-note primary" role="status">
+                                    <span>已定位原文段落：<strong>${activeHighlight.label}</strong></span>
+                                    <button type="button" class="link-btn" @click=${this.clearActiveAnchor}>
+                                      清除定位
+                                    </button>
+                                  </div>
+                                `
+                              : nothing}
+
                             ${!rawBody.trim()
                               ? html`
                                   <div class="banner-note">
@@ -1162,23 +1291,49 @@ export class UstcDocInspector extends LitElement {
                   </div>
 
                   <div class="footer-bar">
-                    <span>
-                      来源：${doc.site_name} · 收录于 ${doc.collected_at ? doc.collected_at.slice(0, 10) : "近期"}
-                    </span>
-                    ${rawBody.trim() && effectiveTab === "text"
-                      ? html`
-                          <button
-                            type="button"
-                            class="link-btn"
-                            @click=${() => {
-                              this.customHighlight = null;
-                              this.showRawText = !this.showRawText;
-                            }}
-                          >
-                            ${this.showRawText ? "切换排版视图" : "查看原始文本"}
-                          </button>
-                        `
-                      : nothing}
+                    <div class="footer-meta">
+                      <span>来源：${doc.site_name}</span>
+                      <span>收录于 ${doc.collected_at ? doc.collected_at.slice(0, 10) : "近期"}</span>
+                    </div>
+                    <div class="footer-tools">
+                      ${rawBody.trim() && effectiveTab === "text" && !activeHighlight && this.hitCount > 0
+                        ? html`
+                            <div class="hit-nav" role="group" aria-label="命中位置">
+                              <span>第 ${this.activeHitIdx + 1} / ${this.hitCount} 处命中</span>
+                              <button
+                                type="button"
+                                class="hit-btn"
+                                title="上一处命中（快捷键 Shift+N）"
+                                @click=${() => this.stepHit(-1)}
+                              >
+                                上一处
+                              </button>
+                              <button
+                                type="button"
+                                class="hit-btn"
+                                title="下一处命中（快捷键 n）"
+                                @click=${() => this.stepHit(1)}
+                              >
+                                下一处
+                              </button>
+                            </div>
+                          `
+                        : nothing}
+                      ${rawBody.trim() && effectiveTab === "text"
+                        ? html`
+                            <button
+                              type="button"
+                              class="link-btn"
+                              @click=${() => {
+                                this.clearActiveAnchor();
+                                this.showRawText = !this.showRawText;
+                              }}
+                            >
+                              ${this.showRawText ? "切换排版视图" : "查看原始文本"}
+                            </button>
+                          `
+                        : nothing}
+                    </div>
                   </div>
                 `
               : nothing}

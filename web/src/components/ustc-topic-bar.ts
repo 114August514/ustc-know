@@ -91,13 +91,14 @@ export class UstcTopicBar extends LitElement {
     select,
     input[type="number"] {
       height: 32px;
-      border-radius: 8px;
+      border-radius: var(--md-sys-shape-corner-small);
       border: 1px solid var(--md-sys-color-outline-variant);
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-on-surface);
       font-size: 0.8125rem;
       padding: 0 10px;
       outline: none;
+      transition: border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
     select:focus,
     input[type="number"]:focus {
@@ -125,7 +126,7 @@ export class UstcTopicBar extends LitElement {
       height: 18px;
       padding: 0 5px;
       margin-left: 5px;
-      border-radius: 9999px;
+      border-radius: var(--md-sys-shape-corner-full);
       background: var(--md-sys-color-primary-container);
       color: var(--md-sys-color-on-primary-container);
       font-size: 0.6875rem;

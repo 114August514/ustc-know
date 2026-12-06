@@ -28,10 +28,13 @@ export class UstcSearchBox extends LitElement {
       max-width: 100%;
       background: var(--md-sys-color-surface);
       border: 1px solid var(--md-sys-color-outline-variant);
-      border-radius: 9999px;
+      border-radius: var(--md-sys-shape-corner-full);
       padding: 4px 6px 4px 16px;
       min-height: 48px;
-      transition: box-shadow 180ms ease, border-color 180ms ease;
+      transition:
+        box-shadow var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard),
+        border-color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard),
+        background-color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
     }
     :host([variant="topbar"]) form {
       min-height: 44px;

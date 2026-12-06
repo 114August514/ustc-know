@@ -1,33 +1,128 @@
-# DESIGN.md：中科大校内文库（Google Material Design 3 原生架构）
+# DESIGN.md：中科大校内文库（Google Material Design 3 原生设计系统）
 
 Last updated: 2026-12-06
 
-## 1. 设计与架构定位
+## 1. Visual Theme & Atmosphere
 
-本前端基于纯 Google 原生 Web 技术栈（**Vite + TypeScript + Lit 3 + `@material/web`**）构建，结合 Google Search / AI Overview 与 Chrome Side Panel 交互习惯，并以中国科学技术大学主题蓝（**USTC Blue `#014da1`**）作为 Material Design 3（M3）统一种子色。
+面向中国科学技术大学学生与科研人员的 **26 站公开官网聚合发现与精读工具**。整体气质克制、明快、像日常随时打开的校内工具，而不是营销落地页或花哨仪表盘。
 
-### 核心视觉原则
-1. **色调表面层级替代重边框**：画布使用 `#ffffff`（`surface`），AI 专题结论卡与右侧阅读器外底板使用 `#f0f4f9`（`surface-container`），筛选展开条使用 `#f8f9fa`（`surface-container-low`），依靠柔和色阶而不是硬边框划分信息结构。
-2. **单一强调用色与明确对比度**：全站所有主按钮、选中 Tab 指示条、链接与原文高亮统一使用 `#014da1`（`--md-sys-color-primary`）及配对容器色 `#d8e2ff`（`--md-sys-color-primary-container`）。
-3. **Google Search 极简结果流**：每条检索结果呈现「来源图标 + 站点 › 栏目 + 日期 → `1.125rem` 蓝色主标题 + 克制的 `报`/`表`/`有新版` 标记 → 抽取的截止时间提示 → 两行摘要 → 浅灰附件胶囊」。
-4. **公文原件阅读区 + 速读辅助**：右侧文档阅读器保持宋体（`--ustc-font-serif`）排版与 `normalizeReading()` 段落梳理，顶部内置可折叠「本文速读卡」（核心条款一键锚点定位）与单文档「针对本文提问」局部追问。
+- **技术基座**：纯 Google 原生 Web 栈（**Vite + TypeScript + Lit 3 + `@material/web`**），全组件基于 Shadow DOM（影子文档对象模型）与全局 Material Design 3（简称 M3）CSS 变量。
+- **空间与层次**：以 Google Search 极简搜索首页、Google AI Overview 柔和色调结论区、Google Search SERP（搜索引擎结果页）结果流，以及 Chrome Side Panel / Google Docs 阅读纸面为结构骨架，使用**表面色调阶梯（Tonal Surface Hierarchy）**而非重阴影或满屏描边区分层级。
+- **信息伦理**：先看来源再看内容；数字如实标注（区分候选估算数与筛选实际条数）；未抽取正文/扫描版文件诚实降级；非必要不加装饰。
 
-## 2. Token 与文件规范
+## 2. Color
 
-| 路径 | 职责 |
-| --- | --- |
-| `src/theme.css` | 唯一的全局 CSS 文件，存放 M3 `--md-sys-color-*` 与 `--ustc-*` Token |
-| `src/components/ustc-*.ts` | 基于 Lit Shadow DOM 与 `@material/web` 的业务 Web Components |
-| `src/lib/*` | 离线 SVG 图标、正文整理（`reading.ts`）、匹配高亮（`highlight.ts`） |
-| `scripts/check-ui-guardrails.mjs` | UI 护栏校验（单一 CSS、禁止组件内色值字面量、禁止遗留 React/Tailwind 导入与内联 `style=`） |
+唯一真源在 [web/src/theme.css](src/theme.css) 的 `:root`。**严禁在任何 `src/**/*.ts` 中书写 `#hex`、`rgb()`、`rgba()`、`hsl()`、`hsla()` 字面量**（由 `web/scripts/check-ui-guardrails.mjs` 强制校验）。
 
-## 3. 验收标准
+| M3 Role | Token | 值 | 适用场景 |
+| --- | --- | --- | --- |
+| Primary | `--md-sys-color-primary` | `#014da1` | USTC 主题蓝：主按钮、搜索结果标题、Tab 底部指示条、高亮描边、引用序号悬停/激活态 |
+| On Primary | `--md-sys-color-on-primary` | `#ffffff` | 主按钮文字、当前激活引文标签 |
+| Primary Container | `--md-sys-color-primary-container` | `#d8e2ff` | `报` 语义徽章、选中态芯片、`mark` 命中高光底色、新版提示横幅 |
+| On Primary Container | `--md-sys-color-on-primary-container` | `#001a41` | `Primary Container` 上的高对比深蓝文字 |
+| Secondary Container | `--md-sys-color-secondary-container` | `#dae2f9` | `表`（可下载申请表）语义徽章底色 |
+| On Secondary Container | `--md-sys-color-on-secondary-container` | `#131c2b` | `Secondary Container` 上文字 |
+| Surface | `--md-sys-color-surface` | `#ffffff` | 页面画布、Hero 胶囊搜索框、右侧阅读纸面 |
+| Surface Container Low | `--md-sys-color-surface-container-low` | `#f8f9fa` | Topbar 搜索框静息底色、结果行 hover 底色、速读卡/追问区底色 |
+| Surface Container | `--md-sys-color-surface-container` | `#f0f4f9` | AI Overview 专题/检索结论卡、阅读器外框底板、附件胶囊 |
+| Surface Container High | `--md-sys-color-surface-container-high` | `#e9eef6` | 站点头像底色、条款按钮 hover 底色 |
+| On Surface / Variant | `--md-sys-color-on-surface` / `-variant` | `#1f1f1f` / `#444746` | 主文本 / 来源路径、两行摘要、元信息 |
+| Outline Variant | `--md-sys-color-outline-variant` | `#dadce0` | 顶栏底部分隔线、Hero 搜索框细框、输入控件边框 |
+| Error / Container | `--md-sys-color-error` / `-container` | `#b3261e` / `#f9dedc` | 请求失败或低相关警告 |
 
-```bash
-cd web
-bun install --frozen-lockfile
-bun run check
-npx -y modern-web-guidance@latest legacy-scan src --json
-```
-- 桌面端（`1440×900`）：首页呈现极简 Google 搜索居中入口与 7 个免搜直达 Chip；结果页顶部使用 `<md-tabs>` 切换 7 类专题及「工具」筛选栏，搜索默认并行输出「检索结论」与「官方信源列表」；点击引用角标或文档标题在右侧分栏打开阅读器与速读卡。
-- 移动端（`390×844`）：`document.documentElement.scrollWidth === window.innerWidth`，顶部 Tab 与工具栏局内横向滚动，点开文档切换全屏阅读器并支持「返回列表」。
+阴影仅限搜索框浮层（`--ustc-shadow-search` / `--ustc-shadow-search-hover`）与桌面端阅读纸面（`--ustc-shadow-sheet`）。
+
+## 3. Typography
+
+全部字体栈收敛在 `src/theme.css`：
+
+- **界面字体（Sans）**：`--ustc-font-sans`（`Arial, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Sarasa Gothic SC", sans-serif`），绑定到 `--md-ref-typeface-plain` / `--md-ref-typeface-brand`。
+- **公文阅读字体（Serif）**：`--ustc-font-serif`（`"Times New Roman", "Songti SC", SimSun, "Noto Serif CJK SC", serif`），仅用于右侧阅读器标题、整理正文、原始文本及结论卡引用正文，凸显公文原件感。
+- **等宽字体（Mono）**：`--ustc-font-mono`，仅用于邮箱/电话/批次 ID 等工程与联系信息。
+- **字号阶梯与数字对齐**：
+  - Hero 主标题：`1.625rem` (`font-weight: 600`)
+  - 阅读器文档标题：`font-serif`，`1.125rem` (`font-weight: 700`, `line-height: 1.4`)
+  - 搜索结果主标题：`1.09375rem` (`17.5px`, `font-weight: 500`, `line-height: 1.4`)
+  - 阅读器公文正文：`font-serif`，`1rem` (`16px`, `line-height: 1.9`, `max-width: 38em`)
+  - 摘要与追问答案：`0.875rem`–`0.9375rem` (`line-height: 1.6`–`1.75`)
+  - 来源路径、元信息、按钮标签：`0.75rem`–`0.8125rem`；所有数量、年份、日期、百分比均启用 `font-variant-numeric: tabular-nums`。
+
+## 4. Spacing & Grid
+
+- **容器宽度**：
+  - Hero 居中文库列：`max-width: 680px`，充足上下留白。
+  - 工作区顶栏与专题 Tab 内框：`max-width: 1280px`。
+  - 结果单列主内容：`max-width: 760px`（`margin: 0 auto`）。
+- **分栏网格（`>= 1024px` 桌面端）**：打开文档时，`main.workspace-body.split` 使用纯 CSS Grid `grid-template-columns: minmax(0, 52%) minmax(0, 48%)`；`focusMode` 全宽下隐藏左列，阅读器独占 `100%`。
+- **圆角与标尺（源自 `material-components/material-web` `v0_192/_md-sys-shape.scss`）**：
+  - `--md-sys-shape-corner-none` (`0px`)：移动端全屏阅读器纸面
+  - `--md-sys-shape-corner-extra-small` (`4px`)：`<mark>` 命中高光、加载骨架条、标题聚焦环
+  - `--md-sys-shape-corner-small` (`8px`)：筛选选择器、`报`/`表` 语义徽章、附件胶囊、条款类别标签、`logo-home`
+  - `--md-sys-shape-corner-medium` (`12px`)：未命中提示条、部分命中提示条、条款跳转按钮、追问答案卡、关联文档卡、站点列表行
+  - `--md-sys-shape-corner-large` (`16px`)：搜索/专题结果行（带 3px 透明→主题蓝左选中指示）、速读卡、局部追问区、状态空框
+  - `--md-sys-shape-corner-extra-large` (`28px`)：AI 概览结论卡、桌面端阅读器白纸面（外裹 `12px` 色调底板）
+  - `--md-sys-shape-corner-full` (`9999px`)：Hero 与顶栏搜索胶囊、引文编号徽章、时间节点胶囊、站点头像
+- **结构融合原则（正交分层，不混搭视觉皮肤）**：
+  - 视觉皮肤 **100% 遵循 Material Design 3**（上述形状/色调表面与 `--md-sys-motion-*`）；
+  - 从 `searxng/searxng` `simple` 主题只借用 SERP（搜索引擎结果页）的信息密度与左边界选中节奏；
+  - 从 `Cinnamon/kotaemon` 只借用「右栏可收起阅读纸面 + 可折叠 `<details>` 证据卡 + 原文精确偏移锚点与定位重置」的交互模型。
+- **响应式断点**：`1024px` 切换桌面左右双栏 vs 移动端单屏阅读器；`720px` 隐藏顶栏站点全名仅留校徽与搜索条。移动端（`390×844`）强制 `box-sizing: border-box`、横向 Tab 与筛选抽屉仅在各自滚动容器内水平滚动，保证整页零横向溢出。
+
+## 5. Layout & Composition
+
+- **首页（Hero）**：右上角仅留「收录站点 26」入口；中部垂直居中展示 `/ustc-logo-side.svg`、`中科大校内文库`、48px 高度 `<ustc-search-box variant="hero">`、1 行 `免搜直达` 7 场景 `<md-assist-chip>`（`近期截止` / `申请表` / `制度办法` / `培养方案` / `办事指南` / `科研交流` / `全部动态`）及可选最近搜索；底部静默说明收录范围。
+- **工作区顶栏 + 场景 Tab（`<ustc-topic-bar>`）**：
+  - 第一层：固定 `topbar`（校徽返回首页 + 44px 胶囊搜索框 + `收录站点 26`）。
+  - 第二层：紧贴顶栏的 `<md-tabs>`（搜索态第 0 项为 `搜索结果`，紧随 7 个场景 Tab，USTC 蓝滑块指示；免搜直达直接高亮对应专题 Tab）；右侧「筛选工具」按需展开二级抽屉（院系、文档类别、文件格式、年份、快捷 `<md-filter-chip>`）。
+- **结论 + 信源流（秘塔式并行双区）**：
+  - 结果区上方先放置无边框柔和蓝底 `<ustc-overview-card>`（Google AI Overview 形态），默认展示最多 3 条**按 `doc_id` 去重**的原文引证，底部提供 `展开其余 N 条` 按钮；下部附时间节点、联系方式、可下载申请表与新版提醒。
+  - 下方 `<ustc-result-list>` 依次呈现：工具栏计数（区分「符合筛选的 N 份」与「找到约 M 份结果」）→ 部分检索词未命中提示条（`以下结果均未包含：…`）→ 极简结果流（`站点头像 + 站点 › 栏目 + 类型 + 日期`，通过水平间距自然分隔而非冗余 `·` 符号；左侧 3px 主题蓝选中条 → 蓝色大标题 + `报`/`表`/`有新版` → 首条截止日期提示 → 2 行摘要 → 浅灰附件胶囊）。
+- **右侧阅读器（`<ustc-doc-inspector>`）**：
+  - 顶部标题、元信息、`<md-tabs>`（`PDF 原件` / `纯文本` / `正文` / `附件与相关`）、`下载原件` 与 `查看官网`。
+  - 正文上方置顶可折叠「本文速读卡」（一句话定位、截止节点跳段、附件下载、3–5 条 `key_clauses` 锚点按钮）与「针对本文提问（仅限当前文件）」交互区；点选任意条款或追问出处时，正文顶栏显示 `已定位原文段落` 状态条并提供一键 `清除定位`；浏览普通搜索结果全文时，页脚显示 `第 i / n 处命中` 与 `上一处` / `下一处` 按钮。
+
+## 6. Components
+
+只基于 **Lit 3**、**`@material/web`** 官方组件和原生 HTML 语义标签组合，禁止引入 React / Tailwind / Radix：
+
+| 业务组件 | 职责 | 内部关键原语与状态 |
+| --- | --- | --- |
+| `<ustc-search-box>` | 首页与顶栏胶囊搜索框 | 隐藏浏览器原生 `-webkit-search-cancel-button`，提供单一自定义清空按钮、`/` 快捷键 `focusInput()` |
+| `<ustc-topic-bar>` | Google 风格专题 Tab 与工具筛选条 | `<md-tabs>` + `<md-primary-tab>`、`<md-filter-chip>`、原生 `<select>` 与年份输入 |
+| `<ustc-overview-card>` | AI 概览与专题结论卡 | `<md-linear-progress>`、默认 3 条去重引证 + `<md-outlined-button>` 展开、`AI 深度梳理` 按钮 |
+| `<ustc-result-list>` | 极简搜索/专题结果流 | `<md-checkbox>` 多选汇总、来源路径、高亮合并 `<mark>`、`报`/`表`/`有新版` 标记 |
+| `<ustc-doc-inspector>` | 文档阅读器 + 速读卡 + 局部追问 | `normalizeReading()` 宋体排版、精确偏移高亮锚点 `scrollIntoView({ block: "center" })`、`PDF <iframe>`（弹窗时让位） |
+| `<ustc-sources-dialog>` | 收录站点目录与引擎状态弹框 | `<md-dialog>`、站名搜索、SQLite/HBase 状态展示与切换 |
+
+## 7. Motion & Interaction
+
+- **M3 动效标尺（源自 `material-components/material-web` `v0_192/_md-sys-motion.scss`）**：
+  - 全部组件交互过渡收敛至 `theme.css`：短时长 `--md-sys-motion-duration-short2` (`100ms`) / `short3` (`150ms`) / `short4` (`200ms`)，缓动 `--md-sys-motion-easing-standard` (`cubic-bezier(0.2, 0, 0, 1)`)，并在 `@media (prefers-reduced-motion: reduce)` 下自动归零为 `0ms`。
+- **反馈优先**：所有按钮、Tab、Chip 均直接使用 `@material/web` 原生水波纹（Ripple）与焦点环；搜索/专题/速读分析加载时展示确定语义的 `<md-linear-progress indeterminate>`，不堆砌花哨入场动画。
+- **高效键盘流**：
+  - `/`：随时聚焦当前搜索框；
+  - `j` / `k`：在结果列表中切换上一条 / 下一条文档；
+  - `n` / `Shift+N`：在右侧阅读器非锚点正文的全部 `<mark>` 检索命中点之间循环跳转（焦点位于输入控件或弹框打开时不触发）；
+  - `Esc`：逐级退出全宽模式或关闭阅读器（弹框未打开时）。
+- **静默切换**：状态反馈写入 `role="status" aria-live="polite"` 区域；无任何后台弹窗、引导蒙层或抢焦点行为。
+
+## 8. Voice & Brand
+
+- **站名统一**：首页、顶栏、页面 `<title>` 统一称呼 **中科大校内文库**（英文环境/代号保留 USTC）。
+- **诚实透明的数字与文案**：
+  - 未加筛选：`找到约 {total} 份结果 · 显示前 {n} 份`（专题流：`{topic_label} · 共约 {total} 份结果`）；
+  - 启用筛选：`符合筛选的 {hits.length} 份` + 补充 `共约 {total} 份候选`；
+  - 无日期：统一写 **日期未注明**（发布日期写 **发布于 YYYY-MM-DD**）；
+  - 类型名称全中文：**网页、PDF、Word、Excel、PPT、压缩包**；
+  - 报错文案三要素：发生了什么（如 `搜索服务没有响应`）+ 原样错误详情 + 下一步操作（`重试` / 切换官网），不说“抱歉”或含糊道歉语；按钮与链接末尾不加冗余 `→`。
+
+## 9. Anti-patterns
+
+以下做法明确禁止，其中 1–4 由 `web/scripts/check-ui-guardrails.mjs` 自动拦截：
+
+1. **禁止第二个 CSS 文件**：`web/src/` 下只允许存在 `src/theme.css`。
+2. **禁止在 `.ts` 里写死色值**：不得出现 `#hex`、`rgb()`、`rgba()`、`hsl()`、`hsla()`。
+3. **禁止回流旧框架**：禁止导入 `react`、`react-dom`、`lucide-react`、`cmdk`、`radix-ui`、`tailwindcss` 等遗留包或新增 `.tsx` 文件。
+4. **禁止内联 HTML `style="..."`**：全部样式必须在 Lit `static styles` 中通过 `--md-sys-color-*` 与 `--ustc-*` 变量表达。
+5. **禁止外部字体/图标 CDN**：不依赖 `fonts.googleapis.com` 拉取 Material Symbols 字体，所有图标内联于 [src/lib/icons.ts](src/lib/icons.ts) 以保证校内网与离线测试可用。
+6. **禁止模板化装饰与虚假信号**：不使用渐变背景卡片、彩色多色标签边框、emoji 图标、标题上方 ALL-CAPS eyebrow 标签、对扫描件编造正文结论、或在阅读器打开时隐藏左侧来源上下文的强阻断视觉（桌面端保持双栏共存）。

@@ -40,6 +40,23 @@
   --md-ref-typeface-plain: var(--ustc-font-sans);
   --md-ref-typeface-brand: var(--ustc-font-sans);
 
+  /* M3 Shape Scale (material-components/material-web v0_192) */
+  --md-sys-shape-corner-none: 0px;
+  --md-sys-shape-corner-extra-small: 4px;
+  --md-sys-shape-corner-small: 8px;
+  --md-sys-shape-corner-medium: 12px;
+  --md-sys-shape-corner-large: 16px;
+  --md-sys-shape-corner-extra-large: 28px;
+  --md-sys-shape-corner-full: 9999px;
+
+  /* M3 Motion Scale (material-components/material-web v0_192) */
+  --md-sys-motion-duration-short2: 100ms;
+  --md-sys-motion-duration-short3: 150ms;
+  --md-sys-motion-duration-short4: 200ms;
+  --md-sys-motion-duration-medium1: 250ms;
+  --md-sys-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --md-sys-motion-easing-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+
   /* Google Search / Sheet Elevation & Semantic Tokens */
   --ustc-shadow-search: 0 1px 6px rgba(32, 33, 36, 0.14);
   --ustc-shadow-search-hover: 0 2px 10px rgba(32, 33, 36, 0.2);
@@ -49,8 +66,19 @@
   --ustc-hover-neutral: rgba(31, 31, 31, 0.05);
   --ustc-mark-bg: var(--md-sys-color-primary-container);
   --ustc-mark-fg: var(--md-sys-color-on-primary-container);
+  --ustc-mark-active-bg: var(--md-sys-color-primary);
+  --ustc-mark-active-fg: var(--md-sys-color-on-primary);
   --ustc-scrollbar-thumb: #9aa0a6;
   --ustc-scrollbar-track: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --md-sys-motion-duration-short2: 0ms;
+    --md-sys-motion-duration-short3: 0ms;
+    --md-sys-motion-duration-short4: 0ms;
+    --md-sys-motion-duration-medium1: 0ms;
+  }
 }
 
 *,
