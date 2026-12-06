@@ -13,8 +13,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from ustc_search.enrichment import DOC_KIND_LABELS, resolve_local_file
-from ustc_search.search_engine import PROJECT_ROOT, HybridSearchEngine
-from ustc_search.synthesizer import synthesize_answer
+from ustc_search.search_engine import FEED_TOPICS, PROJECT_ROOT, HybridSearchEngine
+from ustc_search.synthesizer import synthesize_answer, synthesize_feed
 
 app = FastAPI(title="USTC 校内文库与信息发现引擎", version="0.2.0")
 
@@ -150,6 +150,68 @@ def search(
     return res
 
 
+@app.get("/api/feed")
+def feed(
+    topic: Literal["all", "deadlines", "forms", "policy", "curriculum", "guide", "opportunity"] = Query("all"),
+    site_id: str | None = Query(None),
+    dept_type: str | None = Query(None),
+    doc_type: str | None = Query(None),
+    doc_kind: str | None = Query(None),
+    year: int | None = Query(None),
+    opportunity_only: bool = Query(False),
+    attachments_only: bool = Query(False),
+    sort_by: Literal["newest", "relevance"] = Query("newest"),
+    limit: int = Query(20, ge=1, le=50),
+    include_synthesis: bool = Query(True),
+    synthesis_mode: Literal["extractive", "llm"] = Query("extractive"),
+    backend: Literal["auto", "hbase", "sqlite"] = Query("auto"),
+) -> dict:
+    engine = get_engine()
+    try:
+        res = engine.feed(
+            topic,
+            site_id=site_id or None,
+            dept_type=dept_type or None,
+            doc_type=doc_type or None,
+            doc_kind=doc_kind or None,
+            year=year,
+            opportunity_only=opportunity_only,
+            attachments_only=attachments_only,
+            sort_by=sort_by,
+            backend=backend,
+            limit=limit,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    used_backend = res.get("backend", "auto")
+    hits = [_attach_file_urls(hit, engine) for hit in res.get("hits", [])]
+
+    synthesis: dict | None = None
+    if include_synthesis:
+        top_keys = [h["row_key"] for h in hits[:12] if h.get("row_key")]
+        top_docs = engine.get_documents(top_keys, include_body=True, backend=used_backend) if top_keys else []
+        top_docs = [_attach_file_urls(d, engine) for d in top_docs]
+        topic_cfg = FEED_TOPICS[topic]
+        synthesis = synthesize_feed(
+            res["topic_label"],
+            topic_cfg["query"],
+            top_docs,
+            mode=synthesis_mode,
+            max_citations=6,
+        )
+        synthesis["backend"] = used_backend
+
+    return {
+        "backend": used_backend,
+        "topic": topic,
+        "topic_label": res["topic_label"],
+        "total_candidates": res["total_candidates"],
+        "hits": hits,
+        "synthesis": synthesis,
+    }
+
+
 @app.get("/api/doc/{key}")
 def get_doc(
     key: str,
@@ -260,7 +322,7 @@ _FALLBACK_HTML = """<!doctype html>
 <body>
   <header><strong>中国科学技术大学 · 校内文库与信息发现引擎 API</strong></header>
   <main>
-    <p>后端 API 已就绪：<code>/api/health</code> · <code>/api/stats</code> · <code>/api/sources</code> · <code>/api/search</code> · <code>/api/doc/{key}</code> · <code>/api/files/{doc_id}</code> · <code>/api/synthesize</code></p>
+    <p>后端 API 已就绪：<code>/api/health</code> · <code>/api/stats</code> · <code>/api/sources</code> · <code>/api/search</code> · <code>/api/feed</code> · <code>/api/doc/{key}</code> · <code>/api/files/{doc_id}</code> · <code>/api/synthesize</code></p>
     <p class="meta">新版 USTC VIS Web 前端将在 B4 阶段构建至 <code>web/dist/</code> 并由本服务直接托管。</p>
   </main>
 </body>
