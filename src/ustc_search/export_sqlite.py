@@ -18,6 +18,9 @@ from ustc_search.enrichment import (
 )
 from ustc_search.tokenizer import tokenize_text
 
+# Column weights aligned with docs_fts(doc_id UNINDEXED, title_tok, body_tok).
+FTS_BM25_WEIGHTS_SQL = "0.0, 5.0, 1.0"
+
 
 def _load_dedup_docs(input_jsonl: Path, *, include_all: bool) -> list[dict]:
     records_by_url: dict[str, dict] = {}
@@ -274,11 +277,11 @@ def search_sqlite_fts(db_path: Path, query: str, limit: int = 10) -> list[dict]:
     conn.row_factory = sqlite3.Row
     try:
         rows = conn.execute(
-            """
+            f"""
             SELECT d.doc_id, d.title, d.url, d.parent_page_url, d.site_name,
                    d.doc_type, d.doc_kind, d.doc_year, d.published_at, d.collected_at,
                    d.parse_status, d.summary,
-                   bm25(docs_fts, 0.0, 5.0, 1.0) AS rank_score
+                   bm25(docs_fts, {FTS_BM25_WEIGHTS_SQL}) AS rank_score
             FROM docs_fts
             JOIN docs d ON d.doc_id = docs_fts.doc_id
             WHERE docs_fts MATCH ?

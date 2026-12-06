@@ -16,6 +16,7 @@ import httpx
 import yaml
 
 from ustc_search.enrichment import classify_doc_kind, extract_doc_year, resolve_local_file, valid_newer_version
+from ustc_search.export_sqlite import FTS_BM25_WEIGHTS_SQL
 from ustc_search.hbase_client import DEFAULT_HBASE_REST_URL, HBaseRestClient
 from ustc_search.schema import make_row_key
 from ustc_search.tokenizer import tokenize_text
@@ -621,8 +622,8 @@ class SQLiteSearchEngine:
                 return {"backend": "sqlite", "query": raw_query, "terms": query_terms, "total_candidates": 0, "hits": []}
 
             rows = conn.execute(
-                """
-                SELECT d.*, bm25(docs_fts, 0.0, 5.0, 1.0) AS rank_score
+                f"""
+                SELECT d.*, bm25(docs_fts, {FTS_BM25_WEIGHTS_SQL}) AS rank_score
                 FROM docs_fts
                 JOIN docs d ON d.doc_id = docs_fts.doc_id
                 WHERE docs_fts MATCH ?

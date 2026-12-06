@@ -24,30 +24,19 @@ flowchart LR
 
 ## 队友快速启动（免 HBase 离线联调）
 
-前后端日常联调无需安装 JVM 或启动 Hadoop/HBase 集群，直接基于离线 SQLite FTS5 索引即可启动完整 Web 与 CLI 功能：
-
-1. **放置离线数据包**（从项目共享云盘下载后放入对应路径）：
-   - 必需：`data/exports/ustc_full_index.sqlite`（全文与元信息索引）
-   - 可选：`data/corpus/expanded_20261124.jsonl`（全量语料原始记录，用于重新导出或分析）
-   - 可选：`data/files/`（本地缓存的 PDF / Word / Excel 原件，用于阅读器直接预览与下载）
-
-2. **初始化 Python 环境与后端测试**（要求 Python 3.11 / 3.12 兼容 PySpark 3.5）：
+日常联调无需安装 JVM 或启动集群；离线数据包放置、索引重导出、回归测试与 Windows/WSL 边界详见 **[docs/VALIDATION.md](docs/VALIDATION.md)**。
 
 ```bash
+# 1. 初始化 Python 3.12 环境与前端依赖（先把共享 SQLite 放入 data/exports/ustc_full_index.sqlite）
 uv venv --python 3.12
 uv pip install --default-index https://mirrors.ustc.edu.cn/pypi/simple -e ".[dev]"
-uv run --no-sync pytest -v
-```
+cd web && bun install --frozen-lockfile && bun run check && cd ..
 
-3. **构建前端并发起本地服务（端口 `18000`）**：
-
-```bash
-cd web && bun install && bun run check && cd ..
+# 2. 运行离线回归测试并启动本地 Web 服务（http://127.0.0.1:18000/）
+uv run --no-sync python -m pytest -q
 # 如需启用词元计划 AI 梳理，启动前设置：export USTC_LLM_API_KEY="..."
 uv run --no-sync uvicorn ustc_search.api:app --host 127.0.0.1 --port 18000
 ```
-
-打开浏览器访问 `http://127.0.0.1:18000/` 即可；开发前端时可在 `web/` 下运行 `bun run dev` 并代理至 `18000`。
 
 ## 完整大数据集群流水线
 
