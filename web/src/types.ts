@@ -1,5 +1,14 @@
 export type BackendMode = "auto" | "hbase" | "sqlite";
 
+export type FeedTopic =
+  | "all"
+  | "deadlines"
+  | "forms"
+  | "policy"
+  | "curriculum"
+  | "guide"
+  | "opportunity";
+
 export interface DocRefBrief {
   doc_id: string;
   row_key: string;
@@ -54,6 +63,7 @@ export interface DocumentItem {
   has_local_file: boolean;
   file_preview_url: string | null;
   file_download_url: string | null;
+  preview_mode?: "pdf" | null;
   keywords: string[];
   parent_doc: DocRefBrief | null;
   child_attachments: DocRefBrief[];
@@ -63,15 +73,11 @@ export interface DocumentItem {
   summary: string;
   content_text?: string;
   score?: number;
-  score_detail?: {
-    bm25: number;
-    coverage: number;
-    title_hits: number;
-    title_bonus: number;
-    bonus: number;
-  };
   matched_terms?: string[];
   snippet?: string;
+  deadlines?: string[];
+  has_deadline?: boolean;
+  has_form?: boolean;
 }
 
 export interface HealthStatus {
@@ -152,6 +158,17 @@ export interface SynthesisHighlightItem {
   title: string;
 }
 
+export interface SynthesisRelatedForm {
+  doc_id: string;
+  row_key: string;
+  title: string;
+  url: string;
+  doc_type: string;
+  doc_kind: string;
+  published_at: string | null;
+  has_local_file: boolean;
+}
+
 export interface SynthesisResponse {
   backend: string;
   query: string;
@@ -169,20 +186,90 @@ export interface SynthesisResponse {
     older_published_at: string | null;
     newer_doc: RelatedDocRef;
   }>;
-  related_forms: Array<{
-    doc_id: string;
-    row_key: string;
-    title: string;
-    url: string;
-    doc_type: string;
-    doc_kind: string;
-    published_at: string | null;
-    has_local_file: boolean;
-  }>;
+  related_forms: SynthesisRelatedForm[];
   highlights: {
     deadlines: SynthesisHighlightItem[];
     contacts: SynthesisHighlightItem[];
   };
+  latency_ms: number;
+}
+
+export interface FeedResponse {
+  backend: string;
+  topic: FeedTopic;
+  topic_label: string;
+  total_candidates: number;
+  hits: DocumentItem[];
+  synthesis: SynthesisResponse | null;
+}
+
+export interface DocClauseItem {
+  index: number;
+  category: string;
+  label: string;
+  quote: string;
+  paragraph_index: number;
+  char_start: number;
+  char_end: number;
+}
+
+export interface DocLocatedDeadline {
+  text: string;
+  quote: string;
+  paragraph_index: number;
+  char_start: number;
+  char_end: number;
+}
+
+export interface DocLocatedContact {
+  text: string;
+  kind: "email" | "phone";
+  paragraph_index: number;
+  char_start: number;
+  char_end: number;
+}
+
+export interface DocAnalyzeResponse {
+  backend: string;
+  doc_id: string;
+  row_key: string;
+  title: string;
+  site_id: string;
+  site_name: string;
+  section: string | null;
+  doc_type: string;
+  doc_kind: string;
+  doc_kind_label: string;
+  published_at: string | null;
+  collected_at: string;
+  parse_status: string;
+  parse_note: string | null;
+  status_note: string | null;
+  newer_version: RelatedDocRef | null;
+  overview: string;
+  deadlines: DocLocatedDeadline[];
+  contacts: DocLocatedContact[];
+  forms: SynthesisRelatedForm[];
+  key_clauses: DocClauseItem[];
+  suggested_questions: string[];
+  latency_ms: number;
+}
+
+export interface DocAskResponse {
+  backend: string;
+  doc_id: string;
+  row_key: string;
+  title: string;
+  question: string;
+  terms: string[];
+  mode_requested: "extractive" | "llm";
+  mode_used: string;
+  model: string;
+  fallback_reason: string | null;
+  answer_markdown: string;
+  citations: SynthesisCitation[];
+  low_relevance_warning: string | null;
+  status_note: string | null;
   latency_ms: number;
 }
 
@@ -196,4 +283,11 @@ export interface SearchFilters {
   attachments_only: boolean;
   sort_by: "relevance" | "newest";
   backend: BackendMode;
+}
+
+export interface BodyHighlightTarget {
+  label: string;
+  quote: string;
+  charStart: number;
+  charEnd: number;
 }
