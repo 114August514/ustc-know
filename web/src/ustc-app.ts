@@ -4,6 +4,7 @@ import "@material/web/button/text-button.js";
 import "@material/web/chips/assist-chip.js";
 import "@material/web/chips/chip-set.js";
 import {
+  APP_NAME,
   FEED_TOPIC_OPTIONS,
   getDocument,
   getFeed,
@@ -371,13 +372,13 @@ export class UstcApp extends LitElement {
 
   updated(): void {
     if (this.selectedDoc) {
-      document.title = `${this.selectedDoc.title} · 中科大校内文库`;
+      document.title = `${this.selectedDoc.title} · ${APP_NAME}`;
     } else if (this.activeQuery && !this.activeTopic) {
-      document.title = `${this.activeQuery} · 搜索结果 · 中科大校内文库`;
+      document.title = `${this.activeQuery} · 搜索结果 · ${APP_NAME}`;
     } else if (this.activeTopic) {
-      document.title = `${this.feedData?.topic_label || "专题浏览"} · 中科大校内文库`;
+      document.title = `${this.feedData?.topic_label || "专题浏览"} · ${APP_NAME}`;
     } else {
-      document.title = "中科大校内文库";
+      document.title = APP_NAME;
     }
   }
 
@@ -773,7 +774,7 @@ export class UstcApp extends LitElement {
           <main class="hero-main">
             <div class="brand-hero">
               <img src="/ustc-emblem.png" alt="中国科学技术大学校徽" width="38" height="38" />
-              <h1>中科大校内文库</h1>
+              <h1>${APP_NAME}</h1>
             </div>
 
             <ustc-search-box
@@ -869,7 +870,7 @@ export class UstcApp extends LitElement {
               @click=${this.handleResetHome}
             >
               <img src="/ustc-emblem.png" alt="USTC" />
-              <span class="logo-text">中科大校内文库</span>
+              <span class="logo-text">${APP_NAME}</span>
             </button>
 
             <div class="topbar-search">

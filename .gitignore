@@ -28,9 +28,3 @@ data/exports/*.json
 data/corpus/*.jsonl
 data/corpus/*_report.json
 !data/corpus/smoke.jsonl
-
-# Generated design preview artifacts & screenshots
-web/design/before/
-web/design/after/
-web/design/demo.html
-web/design/demo.css

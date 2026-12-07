@@ -1,10 +1,10 @@
 # DESIGN.md：中科大校内文库（Google Material Design 3 原生设计系统）
 
-Last updated: 2026-12-06
+Last updated: 2026-12-07
 
 ## 1. Visual Theme & Atmosphere
 
-面向中国科学技术大学学生与科研人员的 **26 站公开官网聚合发现与精读工具**。整体气质克制、明快、像日常随时打开的校内工具，而不是营销落地页或花哨仪表盘。
+面向中国科学技术大学学生与科研人员的 **74 个校内信息源聚合发现与精读工具**。整体气质克制、明快、像日常随时打开的校内工具，而不是营销落地页或花哨仪表盘。
 
 - **技术基座**：纯 Google 原生 Web 栈（**Vite + TypeScript + Lit 3 + `@material/web`**），全组件基于 Shadow DOM（影子文档对象模型）与全局 Material Design 3（简称 M3）CSS 变量。
 - **空间与层次**：以 Google Search 极简搜索首页、Google AI Overview 柔和色调结论区、Google Search SERP（搜索引擎结果页）结果流，以及 Chrome Side Panel / Google Docs 阅读纸面为结构骨架，使用**表面色调阶梯（Tonal Surface Hierarchy）**而非重阴影或满屏描边区分层级。
@@ -108,7 +108,7 @@ Last updated: 2026-12-06
 
 ## 8. Voice & Brand
 
-- **站名统一**：首页、顶栏、页面 `<title>` 统一称呼 **中科大校内文库**（英文环境/代号保留 USTC）。
+- **站名统一**：首页、顶栏、页面 `<title>` 统一由 [src/api.ts](src/api.ts) 中的 `APP_NAME` 常量导出（当前为 **中科大校内文库**，英文环境/代号保留 USTC）。
 - **诚实透明的数字与文案**：
   - 未加筛选：`找到约 {total} 份结果 · 显示前 {n} 份`（专题流：`{topic_label} · 共约 {total} 份结果`）；
   - 启用筛选：`符合筛选的 {hits.length} 份` + 补充 `共约 {total} 份候选`；

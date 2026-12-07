@@ -13,6 +13,8 @@ import type {
   SynthesisResponse,
 } from "./types";
 
+export const APP_NAME = "中科大校内文库";
+
 export const FEED_TOPIC_OPTIONS: Array<{
   key: FeedTopic;
   label: string;

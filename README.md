@@ -1,6 +1,6 @@
 # USTC Know · 中科大校内信息检索与文档解读
 
-大数据期末综合大作业：面向中科大 26 个校内官网的分布式多格式抓取、离线索引、秘塔式信息结论与单文件辅助解读系统。
+大数据期末综合大作业：面向中科大 74 个校内信息源（70 个公开官网 + 2 个公开业务接口 + 2 个脱敏校内精选公告源）的分布式多格式抓取、离线索引、秘塔式信息结论与单文件辅助解读系统。
 
 - 产品与交互升级规划：[PRODUCT_PLAN.md](PRODUCT_PLAN.md)
 - 里程碑与推进计划：[PLAN.md](PLAN.md)
@@ -27,7 +27,8 @@ flowchart LR
 日常联调无需安装 JVM 或启动集群；离线数据包放置、索引重导出、回归测试与 Windows/WSL 边界详见 **[docs/VALIDATION.md](docs/VALIDATION.md)**。
 
 ```bash
-# 1. 初始化 Python 3.12 环境与前端依赖（先把共享 SQLite 放入 data/exports/ustc_full_index.sqlite）
+# 1. 初始化 Python 3.12 环境与前端依赖（将共享 SQLite 放入 data/exports/ustc_full_index.sqlite；
+#    如需附件原件下载与免 LibreOffice 的 Office 在线预览，再解压数据盘的 files/previews 包到 data/）
 uv venv --python 3.12
 uv pip install --default-index https://mirrors.ustc.edu.cn/pypi/simple -e ".[dev]"
 cd web && bun install --frozen-lockfile && bun run check && cd ..
