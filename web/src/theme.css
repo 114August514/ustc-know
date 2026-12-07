@@ -57,9 +57,32 @@
   --md-sys-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
   --md-sys-motion-easing-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
 
+  /* M3 Type Scale (Google Material Design 3 reduced web scale; 12px CJK floor) */
+  --md-sys-typescale-headline-small-size: 1.5rem;    /* 24px - Hero brand */
+  --md-sys-typescale-title-large-size: 1.125rem;     /* 18px - Inspector & dialog title */
+  --md-sys-typescale-title-medium-size: 1rem;        /* 16px - SERP result title, section heading */
+  --md-sys-typescale-title-small-size: 0.875rem;     /* 14px - Sub-heading, group label */
+  --md-sys-typescale-body-large-size: 1rem;          /* 16px - Official doc body, search input */
+  --md-sys-typescale-body-medium-size: 0.875rem;     /* 14px - Snippets, overview copy, answers */
+  --md-sys-typescale-body-small-size: 0.75rem;       /* 12px - Metadata, source paths, dates (min floor) */
+  --md-sys-typescale-label-large-size: 0.875rem;     /* 14px - Primary buttons, tabs */
+  --md-sys-typescale-label-medium-size: 0.75rem;     /* 12px - Chips, badges, compact controls (min floor) */
+
+  /* M3 State Layer Opacities */
+  --md-sys-state-hover-opacity: 0.08;
+  --md-sys-state-focus-opacity: 0.12;
+  --md-sys-state-pressed-opacity: 0.12;
+
+  /* Google Search-style clean tabs (ink hover only, no full-height rectangle tint box) */
+  --md-primary-tab-hover-state-layer-opacity: 0;
+  --md-primary-tab-pressed-state-layer-opacity: 0;
+  --md-primary-tab-active-hover-state-layer-opacity: 0;
+  --md-primary-tab-active-pressed-state-layer-opacity: 0;
+
   /* Google Search / Sheet Elevation & Semantic Tokens */
-  --ustc-shadow-search: 0 1px 6px rgba(32, 33, 36, 0.14);
-  --ustc-shadow-search-hover: 0 2px 10px rgba(32, 33, 36, 0.2);
+  --ustc-shadow-search: 0 1px 6px rgba(32, 33, 36, 0.16);
+  --ustc-shadow-search-hover: 0 2px 8px rgba(32, 33, 36, 0.22);
+  --ustc-shadow-menu: 0 2px 10px rgba(32, 33, 36, 0.18);
   --ustc-shadow-sheet: 0 1px 3px rgba(32, 33, 36, 0.08);
   --ustc-scrim: rgba(32, 33, 36, 0.28);
   --ustc-hover-tint: rgba(1, 77, 161, 0.06);

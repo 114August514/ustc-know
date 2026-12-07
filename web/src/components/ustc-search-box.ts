@@ -38,16 +38,15 @@ export class UstcSearchBox extends LitElement {
     }
     :host([variant="topbar"]) form {
       min-height: 44px;
-      padding: 2px 6px 2px 14px;
-      background: var(--md-sys-color-surface-container-low);
-      border-color: transparent;
-    }
-    form:hover {
+      padding: 2px 6px 2px 16px;
+      background: var(--md-sys-color-surface);
+      border-color: var(--md-sys-color-outline-variant);
       box-shadow: var(--ustc-shadow-search);
     }
+    form:hover,
     form:focus-within {
       background: var(--md-sys-color-surface);
-      border-color: var(--md-sys-color-primary);
+      border-color: transparent;
       box-shadow: var(--ustc-shadow-search-hover);
     }
     .leading {
@@ -63,7 +62,7 @@ export class UstcSearchBox extends LitElement {
       outline: none;
       background: transparent;
       color: var(--md-sys-color-on-surface);
-      font-size: 0.96875rem;
+      font-size: var(--md-sys-typescale-body-large-size);
       line-height: 1.5;
       padding: 6px 4px;
     }
@@ -86,7 +85,7 @@ export class UstcSearchBox extends LitElement {
     }
     .hero-submit {
       --md-filled-button-container-height: 36px;
-      --md-filled-button-label-text-size: 0.875rem;
+      --md-filled-button-label-text-size: var(--md-sys-typescale-label-large-size);
       flex-shrink: 0;
     }
   `;
@@ -94,7 +93,7 @@ export class UstcSearchBox extends LitElement {
   @property({ type: String, reflect: true }) variant: "hero" | "topbar" = "hero";
   @property({ type: String }) value = "";
   @property({ type: Boolean }) loading = false;
-  @property({ type: String }) placeholder = "输入通知、制度、培养方案或表格名称，按 Enter 搜索（/ 聚焦）";
+  @property({ type: String }) placeholder = "搜索通知、制度或申请表";
 
   @query("input") private inputEl?: HTMLInputElement;
 
@@ -126,7 +125,7 @@ export class UstcSearchBox extends LitElement {
   render() {
     return html`
       <form role="search" aria-label="校内文档搜索" @submit=${this.handleSubmit}>
-        <span class="leading">${iconSearch()}</span>
+        ${this.variant === "hero" ? html`<span class="leading">${iconSearch()}</span>` : nothing}
         <input
           type="search"
           .value=${this.value}

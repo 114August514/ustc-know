@@ -28,6 +28,8 @@ import {
   iconSparkle,
 } from "../lib/icons";
 import { normalizeReading } from "../lib/reading";
+import { dedupeRelations, formatUserError } from "../lib/view-model";
+import "./ustc-pdf-viewer";
 import type {
   BackendMode,
   BodyHighlightTarget,
@@ -100,7 +102,7 @@ export class UstcDocInspector extends LitElement {
     h2 {
       margin: 0;
       font-family: var(--ustc-font-serif);
-      font-size: 1.125rem;
+      font-size: var(--md-sys-typescale-title-large-size);
       font-weight: 700;
       line-height: 1.4;
       color: var(--md-sys-color-on-surface);
@@ -117,7 +119,7 @@ export class UstcDocInspector extends LitElement {
       flex-wrap: wrap;
       align-items: center;
       gap: 4px 10px;
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
     }
@@ -142,7 +144,7 @@ export class UstcDocInspector extends LitElement {
     md-tabs {
       --md-primary-tab-container-color: transparent;
       --md-primary-tab-container-height: 40px;
-      --md-primary-tab-label-text-size: 0.8125rem;
+      --md-primary-tab-label-text-size: var(--md-sys-typescale-label-large-size);
       --md-primary-tab-active-label-text-color: var(--md-sys-color-primary);
       --md-primary-tab-inactive-label-text-color: var(--md-sys-color-on-surface-variant);
       --md-primary-tab-active-indicator-color: var(--md-sys-color-primary);
@@ -180,7 +182,7 @@ export class UstcDocInspector extends LitElement {
       background: var(--md-sys-color-surface-container-low);
       border-radius: var(--md-sys-shape-corner-large);
       padding: 14px 16px;
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
     }
     .speed-card details > summary {
       cursor: pointer;
@@ -220,13 +222,19 @@ export class UstcDocInspector extends LitElement {
       border-radius: var(--md-sys-shape-corner-medium);
       background: var(--md-sys-color-surface-container);
       padding: 10px 12px;
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       color: var(--md-sys-color-on-surface-variant);
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+    }
+    .banner-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
     }
     .banner-note.primary {
       background: var(--md-sys-color-primary-container);
@@ -270,12 +278,12 @@ export class UstcDocInspector extends LitElement {
       background: var(--md-sys-color-surface-container);
       color: var(--md-sys-color-primary);
       padding: 2px 7px;
-      font-size: 0.6875rem;
+      font-size: var(--md-sys-typescale-label-medium-size);
       font-weight: 600;
     }
     .clause-quote {
       flex: 1;
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       line-height: 1.55;
       display: -webkit-box;
       -webkit-line-clamp: 2;
@@ -295,7 +303,7 @@ export class UstcDocInspector extends LitElement {
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-primary);
       padding: 4px 10px;
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-label-medium-size);
       max-width: 100%;
       min-width: 0;
       overflow: hidden;
@@ -334,12 +342,12 @@ export class UstcDocInspector extends LitElement {
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-title-small-size);
       font-weight: 600;
     }
     md-chip-set {
       --md-assist-chip-container-height: 30px;
-      --md-assist-chip-label-text-size: 0.75rem;
+      --md-assist-chip-label-text-size: var(--md-sys-typescale-label-medium-size);
     }
     .ask-form {
       display: flex;
@@ -355,19 +363,19 @@ export class UstcDocInspector extends LitElement {
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-on-surface);
       padding: 0 14px;
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       transition: border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
     .ask-input:focus-visible {
-      outline: 2px solid var(--md-sys-color-primary);
-      outline-offset: 1px;
+      outline: none;
       border-color: var(--md-sys-color-primary);
+      box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
     }
     .ask-answer {
       border-radius: var(--md-sys-shape-corner-medium);
       background: var(--md-sys-color-surface);
       padding: 12px 14px;
-      font-size: 0.84375rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       display: grid;
       gap: 8px;
     }
@@ -377,26 +385,32 @@ export class UstcDocInspector extends LitElement {
       gap: 6px;
     }
     .reading-article {
+      width: 100%;
       max-width: 38em;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
       font-family: var(--ustc-font-serif);
-      font-size: 1rem;
+      font-size: var(--md-sys-typescale-body-large-size);
       line-height: 1.9;
       color: var(--md-sys-color-on-surface);
     }
     .reading-article p {
       margin: 0 0 0.85em;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .reading-heading {
       margin: 1.2em 0 0.45em;
       font-family: var(--ustc-font-sans);
-      font-size: 0.9375rem;
+      font-size: var(--md-sys-typescale-title-medium-size);
       font-weight: 600;
       color: var(--md-sys-color-on-surface);
     }
     .reading-nav {
       margin-bottom: 12px;
       font-family: var(--ustc-font-sans);
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       color: var(--md-sys-color-on-surface-variant);
     }
     .reading-cells {
@@ -404,7 +418,7 @@ export class UstcDocInspector extends LitElement {
       flex-wrap: wrap;
       gap: 4px 16px;
       margin: 8px 0;
-      font-size: 0.875rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       color: var(--md-sys-color-on-surface-variant);
     }
     .reading-fields {
@@ -421,7 +435,7 @@ export class UstcDocInspector extends LitElement {
       border-radius: var(--md-sys-shape-corner-small);
       background: var(--md-sys-color-surface-container-low);
       color: var(--md-sys-color-on-surface);
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       line-height: 1.45;
     }
     .reading-placeholder {
@@ -430,14 +444,14 @@ export class UstcDocInspector extends LitElement {
       border-radius: var(--md-sys-shape-corner-small);
       background: var(--md-sys-color-surface-container-low);
       font-family: var(--ustc-font-sans);
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
     }
     .reading-meta {
       margin: 0 0 6px;
       font-family: var(--ustc-font-sans);
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       color: var(--md-sys-color-on-surface-variant);
     }
     .reading-sign {
@@ -447,7 +461,7 @@ export class UstcDocInspector extends LitElement {
     .reading-footer {
       margin-top: 16px;
       font-family: var(--ustc-font-sans);
-      font-size: 0.6875rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       color: var(--md-sys-color-on-surface-variant);
     }
     .raw-body {
@@ -455,7 +469,7 @@ export class UstcDocInspector extends LitElement {
       white-space: pre-wrap;
       word-break: break-word;
       font-family: var(--ustc-font-serif);
-      font-size: 0.96875rem;
+      font-size: var(--md-sys-typescale-body-large-size);
       line-height: 1.88;
       color: var(--md-sys-color-on-surface);
     }
@@ -477,7 +491,7 @@ export class UstcDocInspector extends LitElement {
       background: var(--md-sys-color-primary);
       color: var(--md-sys-color-on-primary);
       font-family: var(--ustc-font-sans);
-      font-size: 0.6875rem;
+      font-size: var(--md-sys-typescale-label-medium-size);
       font-weight: 600;
     }
     .table-wrap {
@@ -491,7 +505,7 @@ export class UstcDocInspector extends LitElement {
       width: 100%;
       border-collapse: collapse;
       font-family: var(--ustc-font-sans);
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       line-height: 1.5;
       color: var(--md-sys-color-on-surface);
     }
@@ -525,17 +539,29 @@ export class UstcDocInspector extends LitElement {
         max-height: 28vh;
       }
     }
-    .pdf-frame {
+    .pdf-slot {
       flex: 1;
       min-height: 0;
-      width: 100%;
-      border: none;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .pdf-slot.is-hidden {
+      display: none;
+    }
+    .access-note {
+      margin: 8px 0 0;
+      border-radius: var(--md-sys-shape-corner-medium);
       background: var(--md-sys-color-surface-container-low);
+      color: var(--md-sys-color-on-surface-variant);
+      padding: 8px 10px;
+      font-size: var(--md-sys-typescale-body-small-size);
+      line-height: 1.5;
     }
     .relations-list {
       display: grid;
       gap: 12px;
-      font-size: 0.875rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
     }
     .rel-card {
       background: var(--md-sys-color-surface-container-low);
@@ -555,7 +581,7 @@ export class UstcDocInspector extends LitElement {
       align-items: center;
       justify-content: space-between;
       gap: 8px 14px;
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
     }
@@ -572,11 +598,18 @@ export class UstcDocInspector extends LitElement {
       border-radius: var(--md-sys-shape-corner-small);
       background: var(--md-sys-color-surface-container-low);
       color: var(--md-sys-color-primary);
-      padding: 3px 9px;
-      font-size: 0.75rem;
+      min-height: 28px;
+      padding: 4px 10px;
+      font-size: var(--md-sys-typescale-label-medium-size);
       font-weight: 500;
       cursor: pointer;
       transition: background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+    }
+    @media (pointer: coarse) {
+      .hit-btn,
+      .mini-pill {
+        min-height: 36px;
+      }
     }
     .hit-btn:hover {
       background: var(--md-sys-color-surface-container-high);
@@ -618,7 +651,7 @@ export class UstcDocInspector extends LitElement {
       display: grid;
       gap: 12px;
       justify-items: start;
-      font-size: 0.875rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
     }
     .doc-error-card {
       width: 100%;
@@ -979,7 +1012,7 @@ export class UstcDocInspector extends LitElement {
             case "meta":
               return html`<p class="reading-meta">${blk.text}</p>`;
             case "heading":
-              return html`<h4 class="reading-heading">${renderHighlighted(blk.text, this.searchTerms)}</h4>`;
+              return html`<h3 class="reading-heading">${renderHighlighted(blk.text, this.searchTerms)}</h3>`;
             case "attachment":
               return html`<p><strong>${blk.label}：</strong>${blk.title}</p>`;
             case "sign":
@@ -999,7 +1032,7 @@ export class UstcDocInspector extends LitElement {
     return html`
       <div class="ask-box">
         <div class="ask-head">
-          <span>针对本文提问（仅限当前文件）</span>
+          <span>文档内提问</span>
           ${this.llmConfigured
             ? html`
                 <button
@@ -1008,7 +1041,7 @@ export class UstcDocInspector extends LitElement {
                   ?disabled=${this.askLoading || !this.questionInput.trim()}
                   @click=${() => void this.submitQuestion(this.questionInput, "llm")}
                 >
-                  用词元计划重整
+                  AI 整理
                 </button>
               `
             : nothing}
@@ -1039,7 +1072,8 @@ export class UstcDocInspector extends LitElement {
           <input
             class="ask-input"
             type="text"
-            placeholder="输入你想在这份文档里查的问题，如：提交邮箱或学分要求…"
+            aria-label="针对当前文档提问"
+            placeholder="输入问题，定位本文段落…"
             .value=${this.questionInput}
             @input=${(e: Event) => {
               this.questionInput = (e.target as HTMLInputElement).value;
@@ -1117,13 +1151,13 @@ export class UstcDocInspector extends LitElement {
           <summary>
             <span class="summary-left">
               <span class="sparkle">${iconSparkle()}</span>
-              <span>本文速读卡${includeAskBox ? "与局部追问" : ""}</span>
+              <span>本文速读</span>
             </span>
             <span class="meta-line">
               ${this.analysisLoading
-                ? "正在解析条款…"
+                ? "正在解析…"
                 : this.analysis
-                  ? `${this.analysis.key_clauses.length} 条要点（点击跳段）`
+                  ? `${this.analysis.key_clauses.length} 条要点`
                   : ""}
             </span>
           </summary>
@@ -1259,11 +1293,13 @@ export class UstcDocInspector extends LitElement {
     const canPreviewPdf = Boolean(
       doc && doc.file_preview_url && (doc.preview_mode === "pdf" || doc.doc_type === "pdf"),
     );
-    const relCount =
-      (doc?.parent_doc ? 1 : 0) +
-      (doc?.child_attachments?.length || 0) +
-      (doc?.sibling_attachments?.length || 0) +
-      (doc?.related_docs?.length || 0);
+    const relations = dedupeRelations({
+      selfId: doc?.doc_id,
+      parent: doc?.parent_doc ?? null,
+      attachments: [...(doc?.child_attachments || []), ...(doc?.sibling_attachments || [])],
+      related: doc?.related_docs || [],
+    });
+    const relCount = (relations.parent ? 1 : 0) + relations.attachments.length + relations.related.length;
 
     const tabs: Array<{ id: "text" | "pdf" | "relations"; label: string }> = canPreviewPdf
       ? [
@@ -1302,7 +1338,7 @@ export class UstcDocInspector extends LitElement {
                   <div class="doc-error-box">
                     <div class="doc-error-card" role="alert">
                       <div><strong>文档详情加载失败</strong></div>
-                      <div>${this.error}</div>
+                      <div>${formatUserError(this.error)}</div>
                       <div class="doc-error-actions">
                         <md-filled-tonal-button
                           @click=${() =>
@@ -1366,10 +1402,13 @@ export class UstcDocInspector extends LitElement {
                         ${doc.site_name}${doc.section && doc.section !== doc.site_name ? ` › ${doc.section}` : ""}
                       </span>
                       <span>${formatDocType(doc.doc_type)}</span>
-                      <span>${DOC_KIND_LABELS[doc.doc_kind] || doc.doc_kind}</span>
+                      ${doc.doc_type === "html" && doc.doc_kind === "general"
+                        ? nothing
+                        : html`<span>${DOC_KIND_LABELS[doc.doc_kind] || doc.doc_kind}</span>`}
                       <span>${doc.published_at ? `发布于 ${doc.published_at}` : "日期未注明"}</span>
                       ${doc.file_size > 0 ? html`<span>${formatBytes(doc.file_size)}</span>` : nothing}
                     </p>
+                    ${doc.access_note ? html`<p class="access-note">${doc.access_note}</p>` : nothing}
 
                     <div class="nav-bar">
                       <md-tabs
@@ -1421,23 +1460,25 @@ export class UstcDocInspector extends LitElement {
                         `
                       : nothing}
 
-                    ${effectiveTab === "pdf" && canPreviewPdf
+                    ${canPreviewPdf
                       ? html`
-                          <div class="pdf-assist">${this.renderSpeedCard(canPreviewPdf, activeHighlight, true)}</div>
-                          ${this.modalOverlayOpen
-                            ? html`<div class="banner-note">已打开弹窗，关闭后恢复 PDF 预览。</div>`
-                            : html`
-                                <iframe
-                                  class="pdf-frame"
-                                  title=${doc.title}
-                                  src=${doc.file_preview_url!}
-                                ></iframe>
-                              `}
+                          <div class="pdf-slot ${effectiveTab === "pdf" ? "" : "is-hidden"}">
+                            ${effectiveTab === "pdf"
+                              ? html`<div class="pdf-assist">${this.renderSpeedCard(canPreviewPdf, activeHighlight, true)}</div>`
+                              : nothing}
+                            <ustc-pdf-viewer
+                              src=${doc.file_preview_url || ""}
+                              ?active=${effectiveTab === "pdf"}
+                            ></ustc-pdf-viewer>
+                          </div>
                         `
+                      : nothing}
+                    ${effectiveTab === "pdf" && canPreviewPdf
+                      ? nothing
                       : effectiveTab === "relations"
                         ? html`
                             <div class="relations-list">
-                              ${doc.parent_doc
+                              ${relations.parent
                                 ? html`
                                     <div class="rel-card">
                                       <div>
@@ -1445,15 +1486,15 @@ export class UstcDocInspector extends LitElement {
                                         <button
                                           type="button"
                                           class="link-btn"
-                                          @click=${() => this.emitOpenDocId(doc.parent_doc!.doc_id, "text")}
+                                          @click=${() => this.emitOpenDocId(relations.parent!.doc_id, "text")}
                                         >
-                                          ${doc.parent_doc.title}
+                                          ${relations.parent!.title}
                                         </button>
                                       </div>
                                     </div>
                                   `
                                 : nothing}
-                              ${[...(doc.child_attachments || []), ...(doc.sibling_attachments || [])].map(
+                              ${relations.attachments.map(
                                 (att) => html`
                                   <div class="rel-card">
                                     <div>
@@ -1486,12 +1527,12 @@ export class UstcDocInspector extends LitElement {
                                   </div>
                                 `,
                               )}
-                              ${(doc.related_docs || []).map(
+                              ${relations.related.map(
                                 (rel) => html`
                                   <div class="rel-card">
                                     <div>
                                       <div class="meta-line">
-                                        同主题${rel.is_newer ? "更新" : "相关"}文档（相似度 ${rel.similarity}）
+                                        ${rel.is_newer ? "新版通知" : "相关文档"}${rel.site_name ? ` · ${rel.site_name}` : ""}
                                       </div>
                                       <button
                                         type="button"
@@ -1509,28 +1550,26 @@ export class UstcDocInspector extends LitElement {
                         : html`
                             ${this.renderSpeedCard(canPreviewPdf, activeHighlight, true)}
 
-                            ${canPreviewPdf && !activeHighlight
-                              ? html`
-                                  <div class="banner-note">
-                                    <span>以下为检索与跳段定位用的提取文本，完整表格与版式可切回原件预览。</span>
-                                    <button
-                                      type="button"
-                                      class="link-btn"
-                                      @click=${() => this.emitTabChange("pdf")}
-                                    >
-                                      切回原件预览
-                                    </button>
-                                  </div>
-                                `
-                              : nothing}
-
                             ${activeHighlight
                               ? html`
                                   <div class="banner-note primary" role="status">
                                     <span>已定位原文段落：<strong>${activeHighlight.label}</strong></span>
-                                    <button type="button" class="link-btn" @click=${() => this.clearActiveAnchor(true)}>
-                                      清除定位
-                                    </button>
+                                    <span class="banner-actions">
+                                      ${canPreviewPdf
+                                        ? html`
+                                            <button
+                                              type="button"
+                                              class="link-btn"
+                                              @click=${() => this.emitTabChange("pdf")}
+                                            >
+                                              回原件
+                                            </button>
+                                          `
+                                        : nothing}
+                                      <button type="button" class="link-btn" @click=${() => this.clearActiveAnchor(true)}>
+                                        清除定位
+                                      </button>
+                                    </span>
                                   </div>
                                 `
                               : nothing}
@@ -1549,7 +1588,6 @@ export class UstcDocInspector extends LitElement {
 
                   <div class="footer-bar">
                     <div class="footer-meta">
-                      <span>来源：${doc.site_name}</span>
                       <span>收录于 ${doc.collected_at ? doc.collected_at.slice(0, 10) : "近期"}</span>
                     </div>
                     <div class="footer-tools">

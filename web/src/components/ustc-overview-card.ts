@@ -6,6 +6,7 @@ import "@material/web/button/text-button.js";
 import "@material/web/iconbutton/icon-button.js";
 import "@material/web/progress/linear-progress.js";
 import { formatDocType } from "../api";
+import { describeDeadline, formatUserError } from "../lib/view-model";
 import { iconClock, iconClose, iconDownload, iconSparkle } from "../lib/icons";
 import type { SynthesisCitation, SynthesisResponse } from "../types";
 
@@ -49,14 +50,14 @@ export class UstcOverviewCard extends LitElement {
       display: inline-flex;
       color: var(--md-sys-color-primary);
     }
-    h3 {
+    h2 {
       margin: 0;
-      font-size: 0.9375rem;
+      font-size: var(--md-sys-typescale-title-medium-size);
       font-weight: 600;
       color: var(--md-sys-color-on-surface);
     }
     .meta {
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
     }
@@ -65,7 +66,7 @@ export class UstcOverviewCard extends LitElement {
       flex-wrap: wrap;
       align-items: center;
       gap: 4px 10px;
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
     }
@@ -97,7 +98,7 @@ export class UstcOverviewCard extends LitElement {
       border-radius: var(--md-sys-shape-corner-medium);
       background: var(--md-sys-color-surface);
       padding: 10px 12px;
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       color: var(--md-sys-color-on-surface-variant);
       margin-bottom: 10px;
     }
@@ -124,15 +125,15 @@ export class UstcOverviewCard extends LitElement {
     }
     .cit-num {
       flex-shrink: 0;
-      min-width: 24px;
-      height: 24px;
-      padding: 0 7px;
+      min-width: 28px;
+      height: 28px;
+      padding: 0 8px;
       border-radius: var(--md-sys-shape-corner-full);
       border: none;
       cursor: pointer;
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-primary);
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-label-medium-size);
       font-weight: 600;
       font-variant-numeric: tabular-nums;
       transition:
@@ -158,7 +159,7 @@ export class UstcOverviewCard extends LitElement {
       padding: 0;
       margin: 0;
       text-align: left;
-      font-size: 0.875rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       font-weight: 500;
       line-height: 1.45;
       color: var(--md-sys-color-on-surface);
@@ -169,11 +170,11 @@ export class UstcOverviewCard extends LitElement {
       text-decoration: underline;
     }
     .cit-quote {
-      margin: 6px 0 0 34px;
+      margin: 6px 0 0 38px;
       padding-left: 12px;
       border-left: 2px solid var(--md-sys-color-primary-container);
       font-family: var(--ustc-font-serif);
-      font-size: 0.90625rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       line-height: 1.75;
       color: var(--md-sys-color-on-surface);
     }
@@ -185,7 +186,7 @@ export class UstcOverviewCard extends LitElement {
     .llm-blocks {
       display: grid;
       gap: 8px;
-      font-size: 0.9375rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       line-height: 1.75;
     }
     .llm-blocks ul {
@@ -201,15 +202,15 @@ export class UstcOverviewCard extends LitElement {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-width: 22px;
-      height: 22px;
+      min-width: 24px;
+      height: 24px;
       margin: 0 2px;
       padding: 0 6px;
       border: none;
       border-radius: var(--md-sys-shape-corner-full);
       cursor: pointer;
       vertical-align: baseline;
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-label-medium-size);
       font-weight: 600;
       font-variant-numeric: tabular-nums;
       background: var(--md-sys-color-surface);
@@ -223,13 +224,30 @@ export class UstcOverviewCard extends LitElement {
       background: var(--md-sys-color-primary);
       color: var(--md-sys-color-on-primary);
     }
-    .clues {
-      margin-top: 14px;
-      padding-top: 12px;
+    details.clues-details {
+      margin-top: 12px;
+      padding-top: 10px;
       border-top: 1px solid var(--md-sys-color-outline-variant);
+    }
+    summary.clues-summary {
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: var(--md-sys-typescale-label-large-size);
+      font-weight: 500;
+      color: var(--md-sys-color-primary);
+      list-style: none;
+      min-height: 28px;
+    }
+    summary.clues-summary::-webkit-details-marker {
+      display: none;
+    }
+    .clues {
+      margin-top: 10px;
       display: grid;
       gap: 10px;
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
     }
     .clue-heading {
       display: flex;
@@ -281,8 +299,22 @@ export class UstcOverviewCard extends LitElement {
     }
     .dl-link {
       display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 28px;
+      min-height: 28px;
       color: var(--md-sys-color-on-surface-variant);
       text-decoration: none;
+    }
+    @media (pointer: coarse) {
+      .cit-num,
+      .dl-link {
+        min-width: 36px;
+        min-height: 36px;
+      }
+      summary.clues-summary {
+        min-height: 36px;
+      }
     }
     .dl-link:hover {
       color: var(--md-sys-color-primary);
@@ -422,28 +454,27 @@ export class UstcOverviewCard extends LitElement {
         }
       }
     }
-    const visibleCitations = this.expanded ? dedupedCitations : dedupedCitations.slice(0, 3);
-
-    const hasClues = Boolean(
-      this.data &&
-        (this.data.highlights.deadlines.length > 0 ||
-          this.data.highlights.contacts.length > 0 ||
-          this.data.related_forms.length > 0 ||
-          this.data.newer_version_alerts.length > 0),
-    );
+    const visibleCitations = this.expanded ? dedupedCitations : dedupedCitations.slice(0, 2);
+    const clueCount = this.data
+      ? this.data.highlights.deadlines.length +
+        this.data.highlights.contacts.length +
+        this.data.related_forms.length +
+        this.data.newer_version_alerts.length
+      : 0;
+    const hasClues = clueCount > 0;
 
     return html`
       <section aria-label=${this.heading}>
         <div class="header">
           <div class="title-group">
             <span class="sparkle">${iconSparkle()}</span>
-            <h3>${this.heading}</h3>
+            <h2>${this.heading}</h2>
             ${this.data
               ? html`
                   <span class="meta">
                     ${this.data.mode_used === "ustc_llm"
-                      ? `AI 整理（基于 ${this.data.citations.length} 份原文）`
-                      : `摘自 ${dedupedCitations.length} 份校内原文`}
+                      ? `AI 整理（${this.data.citations.length} 份原文）`
+                      : `${dedupedCitations.length} 份原文依据`}
                   </span>
                 `
               : nothing}
@@ -457,7 +488,7 @@ export class UstcOverviewCard extends LitElement {
               ? html`
                   <md-filled-tonal-button
                     ?disabled=${this.loading}
-                    title="仅将下方摘录原文发送至中科大词元计划接口整理"
+                    title="使用校内大模型整理上方摘录"
                     @click=${() =>
                       this.dispatchEvent(new CustomEvent("retry-llm", { bubbles: true, composed: true }))}
                   >
@@ -489,13 +520,13 @@ export class UstcOverviewCard extends LitElement {
         ${this.error
           ? html`
               <div class="notice error" role="alert">
-                <span>要点整理失败：${this.error}</span>
-                <md-outlined-button
+                <span>要点整理失败：${formatUserError(this.error)}</span>
+                <md-filled-tonal-button
                   @click=${() =>
                     this.dispatchEvent(new CustomEvent("retry-synthesis", { bubbles: true, composed: true }))}
                 >
                   重试
-                </md-outlined-button>
+                </md-filled-tonal-button>
               </div>
             `
           : nothing}
@@ -513,16 +544,16 @@ export class UstcOverviewCard extends LitElement {
                   ? html`
                       <ol class="citations">
                         ${visibleCitations.map(
-                          (cit) => html`
+                          (cit, idx) => html`
                             <li>
                               <div class="cit-head">
                                 <button
                                   type="button"
                                   class="cit-num ${this.activeCitationIndex === cit.index ? "active" : ""}"
-                                  aria-label=${`查看引用 [${cit.index}]：${cit.title}`}
+                                  aria-label=${`查看引用 [${idx + 1}]：${cit.title}`}
                                   @click=${() => this.emitSelectCitation(cit)}
                                 >
-                                  ${cit.index}
+                                  ${idx + 1}
                                 </button>
                                 <div class="cit-title-wrap">
                                   <button
@@ -543,7 +574,7 @@ export class UstcOverviewCard extends LitElement {
                           `,
                         )}
                       </ol>
-                      ${dedupedCitations.length > 3
+                      ${dedupedCitations.length > 2
                         ? html`
                             <div class="expand-row">
                               <md-outlined-button
@@ -553,17 +584,22 @@ export class UstcOverviewCard extends LitElement {
                                 }}
                               >
                                 ${this.expanded
-                                  ? "收起部分引用"
-                                  : `展开其余 ${dedupedCitations.length - 3} 条`}
+                                  ? "收起引用"
+                                  : `展开其余 ${dedupedCitations.length - 2} 条`}
                               </md-outlined-button>
                             </div>
                           `
                         : nothing}
                     `
-                  : html`<div class="meta">当前命中文档中暂无可直接引用的正文片段，请查看下方列表。</div>`}
+                  : html`<div class="meta">暂无可引用片段，请直接查看下方文档。</div>`}
 
               ${hasClues
                 ? html`
+                    <details class="clues-details">
+                      <summary class="clues-summary">
+                        ${iconClock()}
+                        <span>时间节点、申请表与新版提醒（${clueCount}）</span>
+                      </summary>
                     <div class="clues">
                       ${this.data.highlights.deadlines.length > 0 ||
                       this.data.highlights.contacts.length > 0
@@ -574,10 +610,11 @@ export class UstcOverviewCard extends LitElement {
                                 <span>关键时间与联系方式</span>
                               </div>
                               <ul class="clue-list">
-                                ${this.data.highlights.deadlines.map(
-                                  (dl) => html`
+                                ${this.data.highlights.deadlines.map((dl) => {
+                                  const dlInfo = describeDeadline(dl.text);
+                                  return html`
                                     <li>
-                                      <span>${dl.text}</span>
+                                      <span>${dlInfo.label}</span>
                                       <button
                                         type="button"
                                         class="link-btn"
@@ -586,8 +623,8 @@ export class UstcOverviewCard extends LitElement {
                                         查看出处
                                       </button>
                                     </li>
-                                  `,
-                                )}
+                                  `;
+                                })}
                                 ${this.data.highlights.contacts.map(
                                   (ct) => html`
                                     <li>
@@ -678,6 +715,7 @@ export class UstcOverviewCard extends LitElement {
                           `
                         : nothing}
                     </div>
+                    </details>
                   `
                 : nothing}
             `

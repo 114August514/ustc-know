@@ -10,6 +10,7 @@ Enforces UI discipline on pure Google M3 (Lit + @material/web) + USTC Blue proje
   2. No raw color literals (#hex, rgb(), rgba(), hsl(), hsla()) in src/**/*.ts.
   3. No legacy React / Tailwind / Radix / shadcn / Lucide / cmdk imports in src/**/*.ts.
   4. No inline HTML style="..." attributes in src/**/*.ts (style all layouts in Lit static styles using CSS variables).
+  5. No raw font-size numeric literals (px/rem/em) in src/**/*.ts (use var(--md-sys-typescale-*) or inherit).
 `);
 }
 
@@ -98,6 +99,10 @@ function runChecks(root) {
 
       if (/\bstyle\s*=\s*["']/.test(line)) {
         violations.push(`${rel}:${lineNo}: inline style="..." attribute forbidden (use Lit static styles with theme variables)`);
+      }
+
+      if (/\bfont-size\s*:\s*[0-9]+(?:\.[0-9]+)?(?:px|rem|em)\b/.test(line)) {
+        violations.push(`${rel}:${lineNo}: raw font-size literal forbidden outside src/theme.css (use var(--md-sys-typescale-*))`);
       }
     });
   }

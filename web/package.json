@@ -8,12 +8,14 @@
     "typecheck": "tsc --noEmit",
     "lint:ui": "node scripts/check-ui-guardrails.mjs",
     "build": "vite build",
-    "check": "bun run typecheck && bun run lint:ui && bun run build",
+    "test": "bun test",
+    "check": "bun run typecheck && bun run lint:ui && bun test && bun run build",
     "preview": "vite preview"
   },
   "dependencies": {
     "@material/web": "^2.2.0",
-    "lit": "^3.2.1"
+    "lit": "^3.2.1",
+    "pdfjs-dist": "4.10.38"
   },
   "devDependencies": {
     "typescript": "^5.6.3",

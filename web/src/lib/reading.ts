@@ -159,8 +159,8 @@ export function normalizeReading(raw: string, title: string, docType?: string): 
         blocks.push({
           kind: "placeholder",
           text: isOffice || isPdf
-            ? `空表填报行（共 ${rowCount} 行，完整表格可在原件预览中查看）`
-            : `编号列表占位行（共 ${rowCount} 行）`,
+            ? `空白填报区（${rowCount} 行）`
+            : `编号占位（${rowCount} 行）`,
         });
         bodyStarted = true;
         i = j;
