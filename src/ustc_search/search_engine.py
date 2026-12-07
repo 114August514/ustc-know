@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import re
@@ -37,11 +38,30 @@ DEFAULT_SQLITE_PATH = PROJECT_ROOT / "data" / "exports" / "ustc_full_index.sqlit
 DEFAULT_SITES_YAML = PROJECT_ROOT / "config" / "sites.yaml"
 
 _DOC_ID_RE = re.compile(r"^[a-f0-9]{16}$")
-_PROCUREMENT_RE = re.compile(r"(?:单一来源采购|采购公示|招标公告|中标公示|废标公告|采购方案)")
+_PROCUREMENT_RE = re.compile(
+    r"(?:单一来源采购|采购公示|招标公告|招标文件|中标公示|中标公告|废标公告|采购方案|"
+    r"磋商公告|询价公告|比选公告|供应商确认表|竞争性谈判|物流承运服务招标)"
+)
+_AWARD_NEWS_RE = re.compile(r"(?:荣获|喜报|一等奖|二等奖|三等奖|特等奖|亮相|圆满落幕|闭幕|顺利举行)")
+_ACTIONABLE_NOTICE_RE = re.compile(r"(?:通知|报名|申报|征集|选拔|招募|评选|截止|提交)")
+_FEED_TITLE_SITE_SUFFIX_RE = re.compile(
+    r"\s*(?:\||—|–|-|:|：)\s*(?:中国科学技术大学|中国科大|中科大|ustc)[^|—–\-:：]{0,30}$",
+    re.IGNORECASE,
+)
 
 
 def _is_procurement_doc(title: str) -> bool:
     return bool(_PROCUREMENT_RE.search(title or ""))
+
+
+def _is_non_actionable_award_news(title: str) -> bool:
+    t = title or ""
+    return bool(_AWARD_NEWS_RE.search(t) and not _ACTIONABLE_NOTICE_RE.search(t))
+
+
+def _dedup_feed_title_key(title: str) -> str:
+    base = _FEED_TITLE_SITE_SUFFIX_RE.sub("", (title or "").strip())
+    return re.sub(r"[\W_]+", "", base.casefold())
 
 FEED_TOPICS: dict[str, dict[str, Any]] = {
     "all": {"label": "全校最新动态", "query": "通知 截止 报名 申请 办法"},
@@ -240,6 +260,8 @@ def _filter_and_rank_hits(
     """Apply uniform metadata filters, exact/form bonuses, snippets, and ordering across backends."""
     matched_pairs: list[tuple[dict, str]] = []
     raw_lower = raw_query.lower()
+    wants_year = bool(re.search(r"(?<!\d)20\d{2}(?!\d)", raw_query))
+    ref_year = dt.date.today().year
     wants_file = any(
         k in raw_lower for k in ("下载", "附件", "表格", "申请表", "管理办法", "细则", "操作手册", "pdf", "doc")
     )
@@ -268,8 +290,24 @@ def _filter_and_rank_hits(
         if item["url"].endswith("/list.htm") and item["title"].strip() in {"所有公告", "通知公告", "文档下载", "资料下载"}:
             bonus -= 0.80
 
+        recency_bonus = 0.0
+        if sort_by == "relevance" and year is None and not wants_year:
+            doc_year = item.get("doc_year")
+            if isinstance(doc_year, int):
+                age = ref_year - doc_year
+                if age <= 0:
+                    recency_bonus = 0.35
+                elif age == 1:
+                    recency_bonus = 0.20
+                elif age == 2:
+                    recency_bonus = 0.08
+                elif age >= 6:
+                    recency_bonus = -min(0.45, 0.08 * (age - 3))
+        bonus += recency_bonus
+
         detail = dict(cand.get("score_detail") or {})
         detail["bonus"] = round(bonus, 4)
+        detail["recency_bonus"] = round(recency_bonus, 4)
         item["score"] = round(float(cand["score"]) + bonus, 4)
         item["score_detail"] = detail
         item["matched_terms"] = cand["matched_terms"]
@@ -496,15 +534,24 @@ class HBaseSearchEngine:
             limit=max(limit * 4, 80),
         )
         filtered: list[dict] = []
+        seen_titles: set[str] = set()
         for hit in search_res.get("hits", []):
             if is_navigation_doc(hit):
                 continue
-            if topic == "opportunity" and _is_procurement_doc(hit.get("title") or ""):
+            title = hit.get("title") or ""
+            if topic in {"opportunity", "deadlines", "forms", "all"} and _is_procurement_doc(title):
+                continue
+            if topic == "deadlines" and _is_non_actionable_award_news(title):
                 continue
             if topic_cfg.get("require_deadline") and not hit.get("has_deadline"):
                 continue
             if topic_cfg.get("require_form") and not hit.get("has_form"):
                 continue
+            tkey = _dedup_feed_title_key(title)
+            if tkey:
+                if tkey in seen_titles:
+                    continue
+                seen_titles.add(tkey)
             filtered.append(hit)
         return {
             "backend": "hbase",
@@ -847,7 +894,10 @@ class SQLiteSearchEngine:
             }
             if is_navigation_doc(raw_item_probe):
                 continue
-            if topic == "opportunity" and _is_procurement_doc(raw_item_probe["title"]):
+            title = raw_item_probe["title"] or ""
+            if topic in {"opportunity", "deadlines", "forms", "all"} and _is_procurement_doc(title):
+                continue
+            if topic == "deadlines" and _is_non_actionable_award_news(title):
                 continue
             if not _passes_common_filters(
                 raw_item_probe,
@@ -905,8 +955,18 @@ class SQLiteSearchEngine:
             matched.append((sort_key, row))
 
         matched.sort(key=lambda entry: entry[0], reverse=True)
+        unique_rows: list[Any] = []
+        seen_titles: set[str] = set()
+        for _, row in matched:
+            tkey = _dedup_feed_title_key(row["title"] or "")
+            if tkey:
+                if tkey in seen_titles:
+                    continue
+                seen_titles.add(tkey)
+            unique_rows.append(row)
+
         hits: list[dict] = []
-        for _, row in matched[:limit]:
+        for row in unique_rows[:limit]:
             item = self._row_to_doc(row, include_body=False)
             body_text = row["content_text"] or ""
             item.update(extract_doc_signals(item, body_text))
@@ -917,7 +977,7 @@ class SQLiteSearchEngine:
             "backend": "sqlite",
             "topic": topic,
             "topic_label": topic_cfg["label"],
-            "total_candidates": len(matched),
+            "total_candidates": len(unique_rows),
             "hits": hits,
         }
 

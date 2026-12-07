@@ -414,13 +414,21 @@ sites:
     dept_type: support
     seed_urls:
       - https://xyzd.ustc.edu.cn/
+      - https://xyzd.ustc.edu.cn/notice
+      - https://xyzd.ustc.edu.cn/rule
+      - https://xyzd.ustc.edu.cn/service
+      - https://xyzd.ustc.edu.cn/QA
+      - https://xyzd.ustc.edu.cn/center
+      - https://xyzd.ustc.edu.cn/expert
     allowed_hosts:
       - xyzd.ustc.edu.cn
     opportunity_relevant: true
+    render_js: true
+    render_js_budget_ms: 6000
     priority: 1
-    max_pages: 80
-    max_files: 50
-    delay_sec: 0.25
+    max_pages: 40
+    max_files: 30
+    delay_sec: 0.6
 
   - id: dgs
     name: 中科大公共教学部

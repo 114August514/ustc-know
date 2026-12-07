@@ -9,7 +9,7 @@ import re
 import sqlite3
 from collections import Counter, defaultdict
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 from ustc_search.enrichment import (
     build_parent_attachment_graph,
@@ -18,6 +18,7 @@ from ustc_search.enrichment import (
     compute_related_and_newer_docs,
     extract_doc_year,
 )
+from ustc_search.parser import is_generic_attachment_title
 from ustc_search.tokenizer import tokenize_text
 
 # Column weights aligned with docs_fts(doc_id UNINDEXED, title_tok, body_tok).
@@ -34,6 +35,18 @@ def _decode_pct_title(title: str) -> str:
         except Exception:
             pass
     return raw
+
+
+def _normalize_export_title(title: str, url: str, doc_type: str) -> str:
+    cleaned = _decode_pct_title(title)
+    if (doc_type or "html") != "html" and is_generic_attachment_title(cleaned):
+        try:
+            seg = unquote(urlsplit(url or "").path.rsplit("/", 1)[-1]).strip()
+        except Exception:
+            seg = ""
+        if seg:
+            return seg[:300]
+    return cleaned
 
 
 def _sanitize_published_at(published_at: str | None, collected_at: str | None) -> str | None:
@@ -85,7 +98,7 @@ def write_sqlite_index(
     docs: list[dict] = []
     for raw in raw_docs:
         d = dict(raw)
-        d["title"] = _decode_pct_title(d.get("title") or "")
+        d["title"] = _normalize_export_title(d.get("title") or "", d.get("url") or "", d.get("doc_type") or "html")
         d["published_at"] = _sanitize_published_at(d.get("published_at"), d.get("collected_at"))
         d["doc_kind"] = classify_doc_kind(
             d.get("title") or "",
@@ -258,6 +271,8 @@ def export_sqlite_artifacts(
 
     by_site: dict[str, list[dict]] = defaultdict(list)
     for rec in docs:
+        rec = dict(rec)
+        rec["title"] = _normalize_export_title(rec.get("title") or "", rec.get("url") or "", rec.get("doc_type") or "html")
         by_site[rec["site_id"]].append(rec)
 
     catalog = {

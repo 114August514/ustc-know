@@ -38,7 +38,8 @@ _LIST_PUBLICITY_RE = re.compile(
     re.IGNORECASE,
 )
 _NEWS_STORY_RE = re.compile(
-    r"(举办|圆满落幕|座谈会|交流会|研讨会|支部工作|专题讲座|宣讲会|沙龙|分享会)",
+    r"(举办|圆满落幕|座谈会|交流会|研讨会|支部工作|专题讲座|宣讲会|沙龙|分享会|"
+    r"大赛|亮相|荣获|获奖|喜报|讲座|报告会|成果|开幕|闭幕|顺利举行|一等奖|二等奖|三等奖|特等奖)",
     re.IGNORECASE,
 )
 _CURRICULUM_RE = re.compile(
@@ -102,7 +103,12 @@ def classify_doc_kind(
         if doc_type in ("xls", "xlsx") or not _POLICY_RE.search(t):
             return "form"
 
-    if _CURRICULUM_RE.search(t) or (doc_type == "html" and _CURRICULUM_RE.search(sec)):
+    if (_CURRICULUM_RE.search(t) and not (_NEWS_STORY_RE.search(t) and "培养方案" not in t)) or (
+        doc_type == "html"
+        and _CURRICULUM_RE.search(sec)
+        and not _NEWS_STORY_RE.search(t)
+        and not _NOTICE_RE.search(t)
+    ):
         return "curriculum"
 
     if _POLICY_RE.search(t):
@@ -117,9 +123,9 @@ def classify_doc_kind(
     if doc_type in ("doc", "docx", "xls", "xlsx") and any(k in t for k in ("表", "附件")):
         return "form"
 
-    # Light fallback using opening content lines when titles are generic.
+    # Light fallback using opening content lines when titles are generic; exclude HTML nav menus.
     head = (content_text or "")[:180]
-    if not _NEWS_STORY_RE.search(t) and _CURRICULUM_RE.search(head):
+    if doc_type != "html" and not _NEWS_STORY_RE.search(t) and _CURRICULUM_RE.search(head):
         return "curriculum"
     if _POLICY_RE.search(head) and doc_type != "html":
         return "policy"
@@ -283,6 +289,8 @@ _GENERIC_TITLES = {
     "副教授", "学院简介", "学院动态", "部门介绍", "联系我们", "点击此处手动下载",
     "立即下载", "下载", "提示信息", "馆务公开", "服务指南", "图书馆志愿者",
     "资源导航", "机构设置", "网站地图", "栏目列表",
+    "科研类通知", "综合新闻", "媒体聚焦", "学术动态", "院内要闻", "学院新闻",
+    "教务通知", "新闻公告",
 }
 _TITLE_SITE_SPLIT_RE = re.compile(r"\s*(?:\||—|–|-|:|：)\s*(?:中国科学技术大学|中国科大|中科大|ustc).*$", re.IGNORECASE)
 _WEBPLUS_DATE_RE = re.compile(r"/(\d{4})/(\d{2})(\d{2})/[^/]+/page\.html?$", re.IGNORECASE)

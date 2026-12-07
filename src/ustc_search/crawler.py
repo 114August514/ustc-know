@@ -7,6 +7,8 @@ import concurrent.futures
 import datetime as dt
 import heapq
 import json
+import shutil
+import subprocess
 import time
 from collections import Counter
 from pathlib import Path
@@ -27,6 +29,56 @@ from ustc_search.schema import DocumentRecord
 MAX_FILE_BYTES = 20 * 1024 * 1024  # 20 MB per file
 REQUEST_TIMEOUT_SEC = 12.0
 USER_AGENT = "USTC-Campus-Search-Bot/0.1 (Course Project; read-only)"
+_CAS_LOGIN_MARKERS = (
+    "统一身份认证",
+    "passport.ustc.edu.cn",
+    "appointmentclientcaslogin",
+    "usernamepassword",
+)
+
+
+def _find_chromium_binary() -> str | None:
+    for name in ("chromium", "google-chrome", "chromium-browser"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _fetch_rendered_html(
+    url: str,
+    *,
+    budget_ms: int = 6000,
+    timeout_sec: int = 25,
+) -> tuple[bytes, str | None] | None:
+    """Render a public JS-heavy SPA page with system Chromium without cookies or auth."""
+    bin_path = _find_chromium_binary()
+    if not bin_path:
+        return None
+    try:
+        proc = subprocess.run(
+            [
+                bin_path,
+                "--headless=new",
+                "--no-sandbox",
+                "--disable-gpu",
+                "--disable-dev-shm-usage",
+                f"--virtual-time-budget={max(1000, int(budget_ms))}",
+                "--dump-dom",
+                url,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+        )
+    except (subprocess.SubprocessError, OSError):
+        return None
+    if proc.returncode != 0 or not proc.stdout:
+        return None
+    lower = proc.stdout.lower()
+    if "统一身份认证" in proc.stdout and any(marker in lower for marker in _CAS_LOGIN_MARKERS[1:]):
+        return b"", "CAS_AUTH_REQUIRED"
+    return proc.stdout.encode("utf-8"), "通过无头浏览器只读渲染静态页面内容"
 
 
 def load_sites_config(config_path: Path) -> tuple[dict, list[dict]]:
@@ -133,6 +185,8 @@ def crawl_site(
     max_pages = max_pages_override if max_pages_override is not None else int(site_cfg.get("max_pages", defaults.get("max_pages", 40)))
     max_files = max_files_override if max_files_override is not None else int(site_cfg.get("max_files", defaults.get("max_files", 40)))
     delay_sec = float(site_cfg.get("delay_sec", defaults.get("delay_sec", 0.35)))
+    render_js = bool(site_cfg.get("render_js", False))
+    render_budget_ms = int(site_cfg.get("render_js_budget_ms", 6000))
     prefer_https = any(s.startswith("https://") for s in site_cfg.get("seed_urls", []))
 
     # Heap items: (-priority, seq, url, parent_url, link_text, section_hint, is_file_hint, downgraded_from_http)
@@ -211,6 +265,16 @@ def crawl_site(
                     and not _path_allowed(final_url, allowed_path_prefixes)
                 ):
                     continue
+                render_note: str | None = None
+                if render_js and pages_done < max_pages:
+                    rendered = _fetch_rendered_html(final_url, budget_ms=render_budget_ms)
+                    if rendered is not None:
+                        rendered_bytes, r_note = rendered
+                        if r_note == "CAS_AUTH_REQUIRED":
+                            continue
+                        if rendered_bytes:
+                            raw_bytes = rendered_bytes
+                            render_note = r_note
                 if pages_done >= max_pages:
                     # Only inspect links when we still need files, without bloating HTML budget
                     _, discovered = parse_html(
@@ -245,8 +309,8 @@ def crawl_site(
                     parent_page_url=parent_url,
                     section_hint=section_hint,
                 )
-                if tls_note:
-                    rec.access_note = tls_note
+                if tls_note or render_note:
+                    rec.access_note = "；".join(part for part in (tls_note, render_note) if part)
                 records.append(rec)
 
                 for link in discovered:

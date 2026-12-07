@@ -8,11 +8,11 @@ from pathlib import Path
 
 import httpx
 
-from ustc_search.crawler import crawl_site
+from ustc_search.crawler import _fetch_rendered_html, crawl_site
 from ustc_search.enrichment import classify_doc_kind, is_navigation_doc
 from ustc_search.export_sqlite import export_sqlite_artifacts
 from ustc_search.ingest_extras import ingest_curated_auth_batches, select_catalog_programs
-from ustc_search.parser import extract_publish_date, parse_binary_document
+from ustc_search.parser import extract_publish_date, parse_binary_document, parse_html
 from ustc_search.schema import make_doc_id, make_row_key
 from ustc_search.search_engine import SQLiteSearchEngine
 
@@ -264,3 +264,249 @@ def test_crawler_allowed_path_prefixes_and_curated_filter(tmp_path: Path, monkey
     }
     picked_ids = {p["id"] for _, _, p in select_catalog_programs(tree, min_recent_grade=2022)}
     assert picked_ids == {2, 3}
+
+
+def test_html_aside_main_content_and_site_title_fallbacks(tmp_path: Path, monkeypatch) -> None:
+    # 1. Main-content <aside class="col-md-9 sidebar"> (like bigdata.ustc.edu.cn) must be preserved.
+    bigdata_html = """
+    <html>
+      <head><title>认知智能全国重点实验室</title></head>
+      <body>
+        <nav>首页 实验室概况</nav>
+        <aside class="col-sm-3 sidebar">侧栏目录</aside>
+        <aside class="col-md-9 sidebar">
+          <h4 class="title">人才培养概况</h4>
+          <p>实验室博士毕业生累计获得多项国家级和学会优秀博士学位论文奖励。</p>
+        </aside>
+      </body>
+    </html>
+    """.encode("utf-8")
+    rec_bd, _ = parse_html(
+        "https://bigdata.ustc.edu.cn/class_7/overview.html",
+        bigdata_html,
+        {"id": "bigdata", "name": "认知智能全国重点实验室", "dept_type": "research_inst"},
+    )
+    assert "人才培养概况" in rec_bd.title
+    assert "实验室博士毕业生" in rec_bd.content_text
+
+    # Sidebar <aside> headings (学术活动) must be ignored in favor of main content headings,
+    # and SPA pages without h1/h2 should fall back to breadcrumbs when present.
+    bd_sidebar_html = """
+    <html>
+      <head><title>认知智能全国重点实验室</title></head>
+      <body>
+        <aside class="col-sm-3 sidebar"><h4 class="title">学术活动</h4></aside>
+        <aside class="col-md-9 sidebar"><h2>第二届认知智能与大数据技术研讨会成功举办</h2><p>会议圆满完成。</p></aside>
+      </body>
+    </html>
+    """.encode("utf-8")
+    rec_bd_sidebar, _ = parse_html(
+        "https://bigdata.ustc.edu.cn/class_25/news/news_20250718.html",
+        bd_sidebar_html,
+        {"id": "bigdata", "name": "认知智能全国重点实验室", "dept_type": "research_inst"},
+    )
+    assert rec_bd_sidebar.title == "第二届认知智能与大数据技术研讨会成功举办"
+
+    xyzd_html = """
+    <html>
+      <head><title>学生学业指导中心</title></head>
+      <body><div>当前位置： 首页 / 规章制度</div><p>中心管理规定正文。</p></body>
+    </html>
+    """.encode("utf-8")
+    rec_xyzd, _ = parse_html(
+        "https://xyzd.ustc.edu.cn/rule",
+        xyzd_html,
+        {"id": "xyzd", "name": "中科大学生学业指导中心", "dept_type": "support"},
+    )
+    assert rec_xyzd.title == "规章制度 - 学生学业指导中心"
+
+    # 2. Generic/site-name <title> should fall back to article heading containers without metadata tails.
+    cases = [
+        (
+            "sz",
+            "中科大苏州高等研究院",
+            "https://sz.ustc.edu.cn/xwgg_show/2576.html",
+            "<html><head><title>中国科学技术大学苏州高等研究院 -</title></head><body><div id='articel-show-title'>关于2026年度高研院财务年终决算有关事项的通知 发布时间：2026-11-24 浏览次数：1571</div><p>正文内容</p></body></html>",
+            "关于2026年度高研院财务年终决算有关事项的通知",
+        ),
+        (
+            "jxzy",
+            "中科大物理实验教学中心",
+            "https://jxzy.ustc.edu.cn/show_notice.aspx?id=285",
+            "<html><head><title>中国科学技术大学物理实验教学中心</title></head><body><div class='notice_title'>2026年《大学物理-基础实验》IYPT答辩安排</div><p>正文</p></body></html>",
+            "2026年《大学物理-基础实验》IYPT答辩安排",
+        ),
+        (
+            "iat",
+            "中科大先进技术研究院",
+            "https://iat.ustc.edu.cn/iat/x197/20261111/8187.html",
+            "<html><head><title>中国科学技术大学先进技术研究院</title></head><body><p class='News-detail-title'>先进技术研究院举办2026级研究生培养流程专题宣讲会</p><p>正文</p></body></html>",
+            "先进技术研究院举办2026级研究生培养流程专题宣讲会",
+        ),
+        (
+            "smile",
+            "中科大心理健康教育与咨询中心",
+            "https://smile.ustc.edu.cn/index/info/5047",
+            "<html><head><title>中国科学技术大学心理健康教育与咨询中心</title></head><body><span class='center_titlea'>关于举办2026级心理委员岗前培训的通知</span><p>正文</p></body></html>",
+            "关于举办2026级心理委员岗前培训的通知",
+        ),
+    ]
+    for sid, sname, u, html_str, expected_title in cases:
+        rec, _ = parse_html(u, html_str.encode("utf-8"), {"id": sid, "name": sname, "dept_type": "research_inst"})
+        assert rec.title == expected_title
+
+    # 3. Generic attachment anchor texts must restore from URL-decoded filenames on parse and SQLite export.
+    att_rec = parse_binary_document(
+        url="https://ic.ustc.edu.cn/files/2027%E5%B9%B4%E5%9B%BD%E9%99%85%E5%8D%9A%E5%A3%AB%E7%9B%AE%E5%BD%95.pdf",
+        data=b"%PDF-1.4\ninvalid",
+        doc_type="pdf",
+        site_cfg={"id": "ic", "name": "国际合作与交流部", "dept_type": "admin", "opportunity_relevant": True},
+        link_text="立即下载",
+    )
+    assert att_rec.title == "2027年国际博士目录.pdf"
+
+    jsonl = tmp_path / "legacy_generic.jsonl"
+    row = att_rec.model_dump()
+    row["title"] = "点击此处手动下载"
+    jsonl.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    db = tmp_path / "norm.sqlite"
+    export_sqlite_artifacts(jsonl, tmp_path / "curated.sqlite", tmp_path / "summary.json", full_sqlite_out=db, include_all=True)
+    with sqlite3.connect(db) as conn:
+        exported_title = conn.execute("SELECT title FROM docs").fetchone()[0]
+    assert exported_title == "2027年国际博士目录.pdf"
+
+    # 4. Headless renderer skips CAS authentication redirect shells cleanly.
+    class _FakeProc:
+        def __init__(self, stdout: str) -> None:
+            self.returncode = 0
+            self.stdout = stdout
+
+    monkeypatch.setattr("ustc_search.crawler._find_chromium_binary", lambda: "/usr/bin/chromium")
+    monkeypatch.setattr(
+        "ustc_search.crawler.subprocess.run",
+        lambda *args, **kwargs: _FakeProc("<html><title>中国科学技术大学统一身份认证</title><a href='https://passport.ustc.edu.cn/login'>caslogin</a></html>"),
+    )
+    assert _fetch_rendered_html("https://cxcy.ustc.edu.cn/") == (b"", "CAS_AUTH_REQUIRED")
+
+
+def test_curriculum_guard_feed_dedup_procurement_and_recency(tmp_path: Path) -> None:
+    # HTML news/lectures whose nav menu mentions 培养计划 must stay general/notice, never curriculum.
+    assert (
+        classify_doc_kind(
+            "我院三项芯片成果亮相2026亚洲固态电路大会（A-SSCC 2026）",
+            "https://sme.ustc.edu.cn/2026/1123/page.htm",
+            "html",
+            content_text="微电子学院 人才培养 培养计划 课程设置 本次大会上我院成果亮相。",
+            section="培养计划",
+        )
+        == "general"
+    )
+    assert (
+        classify_doc_kind(
+            "“安徽省科创导师培养计划”说课大赛（2026）报名通知",
+            "https://sie.ustc.edu.cn/2026/1125/page.htm",
+            "html",
+            content_text="请于2026年12月10日前报名。",
+        )
+        == "notice"
+    )
+
+    def _rec(url: str, title: str, *, pub: str, body: str, doc_type: str = "html", site_id: str = "job") -> dict:
+        did = make_doc_id(url)
+        return {
+            "doc_id": did,
+            "row_key": make_row_key(site_id, did),
+            "url": url,
+            "canonical_url": url,
+            "parent_page_url": None,
+            "site_id": site_id,
+            "site_name": "中科大测试站",
+            "dept_type": "admin",
+            "section": "通知",
+            "doc_type": doc_type,
+            "title": title,
+            "published_at": pub,
+            "collected_at": "2026-12-07T00:00:00Z",
+            "content_text": body,
+            "summary": body[:80],
+            "file_size": 100,
+            "parse_status": "complete",
+            "opportunity_relevant": True,
+        }
+
+    items = [
+        _rec(
+            "https://press.ustc.edu.cn/tender.doc",
+            "中国科学技术大学出版社物流承运服务招标文件(1).doc",
+            pub="2026-12-03",
+            body="投标截止时间2026年12月20日，请填写供应商确认表。",
+            doc_type="doc",
+            site_id="press",
+        ),
+        _rec(
+            "https://ses.ustc.edu.cn/award1.html",
+            "“高保真物理AI数据平台”项目荣获2026年安徽省创新创业大赛一等奖",
+            pub="2026-12-05",
+            body="比赛于2026年11月30日截至提交，团队荣获一等奖。",
+            site_id="ses",
+        ),
+        _rec(
+            "https://www.job.ustc.edu.cn/news/1.html",
+            "2026届毕业生就业协议网签的通知-中国科学技术大学就业信息网",
+            pub="2026-12-06",
+            body="请毕业生于2026年12月30日前提交网签申请表。",
+        ),
+        _rec(
+            "https://www.job.ustc.edu.cn/news/2.html",
+            "2026届毕业生就业协议网签的通知",
+            pub="2026-12-06",
+            body="请毕业生于2026年12月30日前提交网签申请表。",
+        ),
+        _rec(
+            "https://www.job.ustc.edu.cn/files/sign1.docx",
+            "2026届毕业生就业协议网签申请表.docx",
+            pub="2026-12-06",
+            body="毕业生网签申请表填写说明与导师签字栏。",
+            doc_type="docx",
+        ),
+        _rec(
+            "https://www.job.ustc.edu.cn/files/sign2.docx",
+            "2026届毕业生就业协议网签申请表.docx-中国科学技术大学就业信息网",
+            pub="2026-12-06",
+            body="毕业生网签申请表填写说明与导师签字栏。",
+            doc_type="docx",
+        ),
+        _rec(
+            "https://tj.ustc.edu.cn/2017.html",
+            "2017年秋季学生体测补测通知",
+            pub="2017-11-10",
+            body="2017年体测补测安排与报名地点通知。",
+            site_id="tj",
+        ),
+        _rec(
+            "https://tj.ustc.edu.cn/2026.html",
+            "2026-2027学年学生体测秋季学期补测通知",
+            pub="2026-11-10",
+            body="2026年体测补测安排与报名地点通知，请按时参加。",
+            site_id="tj",
+        ),
+    ]
+    jsonl = tmp_path / "feed_hygiene.jsonl"
+    jsonl.write_text("\n".join(json.dumps(x, ensure_ascii=False) for x in items) + "\n", encoding="utf-8")
+    db = tmp_path / "full.sqlite"
+    export_sqlite_artifacts(jsonl, tmp_path / "curated.sqlite", tmp_path / "summary.json", full_sqlite_out=db, include_all=True)
+
+    eng = SQLiteSearchEngine(db)
+    dl_hits = eng.feed("deadlines")["hits"]
+    dl_titles = [h["title"] for h in dl_hits]
+    assert not any("招标" in t for t in dl_titles)
+    assert not any("荣获" in t for t in dl_titles)
+    assert sum(1 for t in dl_titles if "就业协议网签的通知" in t) == 1
+
+    form_titles = [h["title"] for h in eng.feed("forms")["hits"]]
+    assert not any("招标" in t for t in form_titles)
+    assert sum(1 for t in form_titles if "就业协议网签申请表" in t) == 1
+
+    search_hits = eng.search("体测", limit=2)["hits"]
+    assert len(search_hits) == 2
+    assert "2026-2027" in search_hits[0]["title"]
