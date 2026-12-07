@@ -1153,6 +1153,7 @@ export class UstcApp extends LitElement {
         ?open=${this.sourcesOpen}
         ?showDebug=${this.debugMode}
         .initialTab=${this.dialogInitialTab}
+        initialDeptFilter=${this.filters.dept_type}
         .health=${this.health}
         .stats=${this.stats}
         .sources=${this.sources}
@@ -1278,7 +1279,7 @@ export class UstcApp extends LitElement {
               title="查看索引与引擎状态"
               @click=${(e: Event) => this.openSourcesDialog("advanced", e, true)}
             >
-              ${this.sources.length > 0 ? `${this.sources.length} 个校内信息源` : "校内信息源"}${this.snapshotLabel ? ` · 快照 ${this.snapshotLabel}` : ""}
+              ${this.sources.length > 0 ? `已收录 ${this.sources.length} 个校内官网` : "校内官网"}${this.snapshotLabel ? ` · 更新于 ${this.snapshotLabel}` : ""}
             </button>
           </footer>
         </div>

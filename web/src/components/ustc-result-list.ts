@@ -46,27 +46,48 @@ export class UstcResultList extends LitElement {
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
     }
+    .topic-pills {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    .topic-pill {
+      display: inline-flex;
+      align-items: center;
+      min-height: 32px;
+      padding: 0 12px;
+      border: 1px solid var(--md-sys-color-outline-variant);
+      border-radius: var(--md-sys-shape-corner-full);
+      background: var(--md-sys-color-surface);
+      color: var(--md-sys-color-on-surface-variant);
+      font-size: var(--md-sys-typescale-label-large-size);
+      font-weight: 500;
+      cursor: pointer;
+      transition:
+        background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard),
+        border-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard),
+        color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+    }
+    .topic-pill:hover {
+      background: var(--md-sys-color-surface-container-low);
+      color: var(--md-sys-color-on-surface);
+    }
+    .topic-pill[aria-pressed="true"] {
+      background: var(--md-sys-color-primary-container);
+      border-color: transparent;
+      color: var(--md-sys-color-on-primary-container);
+    }
+    .topic-pill:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 2px;
+    }
     .toolbar-summary {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 6px 10px;
-    }
-    .topic-select {
-      min-height: 32px;
-      padding: 4px 10px;
-      border-radius: var(--md-sys-shape-corner-small);
-      border: 1px solid var(--md-sys-color-outline-variant);
-      background: var(--md-sys-color-surface);
-      color: var(--md-sys-color-on-surface);
-      font-size: var(--md-sys-typescale-body-medium-size);
-      font-weight: 500;
-      cursor: pointer;
-    }
-    .topic-select:focus-visible {
-      outline: none;
-      border-color: var(--md-sys-color-primary);
-      box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
     }
     .toolbar strong {
       color: var(--md-sys-color-on-surface);
@@ -77,6 +98,8 @@ export class UstcResultList extends LitElement {
       flex-wrap: wrap;
       align-items: center;
       gap: 6px;
+      --md-text-button-container-height: 32px;
+      --md-filled-tonal-button-container-height: 32px;
     }
     .active-filters {
       display: flex;
@@ -614,32 +637,35 @@ export class UstcResultList extends LitElement {
     const missingFromAllSet = new Set(missingFromAll.map((t) => t.toLowerCase()));
 
     return html`
+      ${this.activeTopic
+        ? html`
+            <div class="topic-pills" role="group" aria-label="浏览专题">
+              ${FEED_TOPIC_OPTIONS.map(
+                (opt) => html`
+                  <button
+                    type="button"
+                    class="topic-pill"
+                    aria-pressed=${String(this.activeTopic === opt.key)}
+                    @click=${() => {
+                      if (this.activeTopic === opt.key) return;
+                      this.dispatchEvent(
+                        new CustomEvent("select-topic", {
+                          detail: { topic: opt.key },
+                          bubbles: true,
+                          composed: true,
+                        }),
+                      );
+                    }}
+                  >
+                    ${opt.shortLabel}
+                  </button>
+                `,
+              )}
+            </div>
+          `
+        : nothing}
       <div class="toolbar">
         <div class="toolbar-summary">
-          ${this.activeTopic
-            ? html`
-                <select
-                  class="topic-select"
-                  aria-label="切换浏览专题"
-                  .value=${this.activeTopic}
-                  @change=${(e: Event) =>
-                    this.dispatchEvent(
-                      new CustomEvent("select-topic", {
-                        detail: { topic: (e.target as HTMLSelectElement).value as FeedTopic },
-                        bubbles: true,
-                        composed: true,
-                      }),
-                    )}
-                >
-                  ${FEED_TOPIC_OPTIONS.map(
-                    (opt) =>
-                      html`<option value=${opt.key} ?selected=${this.activeTopic === opt.key}>
-                        ${opt.shortLabel}
-                      </option>`,
-                  )}
-                </select>
-              `
-            : nothing}
           ${!this.loading && !this.error && this.totalCandidates > 0
             ? this.hasActiveFilters
               ? html`

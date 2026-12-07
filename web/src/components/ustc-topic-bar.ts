@@ -5,6 +5,8 @@ import type { MdTabs } from "@material/web/tabs/tabs.js";
 import "@material/web/button/text-button.js";
 import "@material/web/chips/chip-set.js";
 import "@material/web/chips/filter-chip.js";
+import "@material/web/menu/menu.js";
+import "@material/web/menu/menu-item.js";
 import "@material/web/tabs/primary-tab.js";
 import "@material/web/tabs/tabs.js";
 import { DEPT_TYPE_LABELS, DOC_KIND_LABELS } from "../api";
@@ -164,7 +166,11 @@ export class UstcTopicBar extends LitElement {
       align-items: center;
       gap: 8px;
     }
-    select,
+    .menu-wrap {
+      position: relative;
+      display: inline-flex;
+    }
+    .filter-trigger,
     .year-input {
       min-height: 34px;
       line-height: 1.35;
@@ -173,23 +179,59 @@ export class UstcTopicBar extends LitElement {
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-on-surface);
       font-size: var(--md-sys-typescale-body-medium-size);
-      transition: border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
+      transition:
+        border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard),
+        background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
-    select {
+    .filter-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       padding: 6px 12px;
       max-width: 220px;
       cursor: pointer;
+    }
+    .filter-trigger:hover {
+      background: var(--md-sys-color-surface-container-high);
+    }
+    .filter-trigger.active {
+      background: var(--md-sys-color-primary-container);
+      border-color: transparent;
+      color: var(--md-sys-color-on-primary-container);
+      font-weight: 500;
+    }
+    .trigger-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .trigger-caret {
+      flex-shrink: 0;
+      font-size: var(--md-sys-typescale-label-medium-size);
+      color: var(--md-sys-color-on-surface-variant);
+    }
+    .filter-trigger.active .trigger-caret {
+      color: inherit;
     }
     .year-input {
       width: 112px;
       padding: 6px 12px;
       font-variant-numeric: tabular-nums;
     }
-    select:focus-visible,
+    .filter-trigger:focus-visible,
     .year-input:focus-visible {
       outline: none;
       border-color: var(--md-sys-color-primary);
       box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
+    }
+    md-menu {
+      --md-menu-container-color: var(--md-sys-color-surface);
+      --md-menu-container-shape: var(--md-sys-shape-corner-medium);
+      --md-menu-item-selected-container-color: var(--md-sys-color-primary-container);
+      --md-menu-item-selected-label-text-color: var(--md-sys-color-on-primary-container);
+      --md-menu-item-one-line-container-height: 40px;
+      --md-menu-item-label-text-size: var(--md-sys-typescale-body-medium-size);
+      min-width: 140px;
     }
     md-chip-set {
       --md-filter-chip-container-height: 32px;
@@ -225,6 +267,7 @@ export class UstcTopicBar extends LitElement {
   @property({ type: Boolean }) docOpen = false;
 
   @state() private toolsOpen = false;
+  @state() private openMenu: "kind" | "type" | null = null;
   @state() private tabsCanScrollLeft = false;
   @state() private tabsCanScrollRight = false;
 
@@ -247,7 +290,10 @@ export class UstcTopicBar extends LitElement {
   }
 
   updated(changed: Map<string, unknown>): void {
-    if (changed.has("docOpen") && this.docOpen && this.toolsOpen) this.toolsOpen = false;
+    if (changed.has("docOpen") && this.docOpen && this.toolsOpen) {
+      this.toolsOpen = false;
+      this.openMenu = null;
+    }
     this.scheduleTabHint();
   }
 
@@ -273,25 +319,26 @@ export class UstcTopicBar extends LitElement {
     if (wrap instanceof HTMLElement) wrap.scrollBy({ left: delta, behavior: "smooth" });
   }
 
-  private groupedSources(): Array<{ key: string; label: string; sites: SourceItem[] }> {
-    const activeDept = this.filters.dept_type;
-    const buckets = new Map<string, SourceItem[]>();
-    for (const source of this.sources) {
-      const key = source.dept_type || "admin";
-      if (activeDept && key !== activeDept && source.site_id !== this.filters.site_id) continue;
-      const list = buckets.get(key) ?? [];
-      list.push(source);
-      buckets.set(key, list);
+  private selectedSiteLabel(): string {
+    if (this.filters.site_id) {
+      return this.sources.find((s) => s.site_id === this.filters.site_id)?.site_name || this.filters.site_id;
     }
-    const ordered = [
-      ...DEPT_TYPE_ORDER.filter((key) => buckets.has(key)),
-      ...[...buckets.keys()].filter((key) => !(DEPT_TYPE_ORDER as readonly string[]).includes(key)),
-    ];
-    return ordered.map((key) => ({
-      key,
-      label: DEPT_TYPE_LABELS[key] || key,
-      sites: (buckets.get(key) ?? []).toSorted((a, b) => a.site_name.localeCompare(b.site_name, "zh-CN")),
-    }));
+    return this.filters.dept_type ? `全部${DEPT_TYPE_LABELS[this.filters.dept_type] || "来源"}` : "全部院系与部门";
+  }
+
+  private selectedDocTypeLabel(): string {
+    switch (this.filters.doc_type) {
+      case "pdf":
+        return "PDF 文件";
+      case "docx,doc":
+        return "Word 文档";
+      case "xlsx,xls":
+        return "Excel 表格";
+      case "html":
+        return "校内网页";
+      default:
+        return "全部格式";
+    }
   }
 
   private getTabEntries(): Array<{ id: string; label: string }> {
@@ -333,7 +380,13 @@ export class UstcTopicBar extends LitElement {
   render() {
     const entries = this.getTabEntries();
     const selectedIndex = this.getSelectedIndex();
-    const siteGroups = this.groupedSources();
+    const docTypeOptions = [
+      { value: "", label: "全部格式" },
+      { value: "pdf", label: "PDF 文件" },
+      { value: "docx,doc", label: "Word 文档" },
+      { value: "xlsx,xls", label: "Excel 表格" },
+      { value: "html", label: "校内网页" },
+    ];
 
     return html`
       <div class="bar-inner">
@@ -387,61 +440,110 @@ export class UstcTopicBar extends LitElement {
             <div class="tools-drawer">
               <div class="tools-inner">
                 <div class="select-group">
-                  <select
+                  <button
+                    type="button"
+                    class="filter-trigger ${this.filters.site_id ? "active" : ""}"
                     aria-label="按院系或部门筛选"
-                    .value=${this.filters.site_id}
-                    @change=${(e: Event) => this.emitFilter("site_id", (e.target as HTMLSelectElement).value)}
+                    aria-haspopup="dialog"
+                    @click=${() => {
+                      this.openMenu = null;
+                      this.dispatchEvent(new CustomEvent("open-sources", { bubbles: true, composed: true }));
+                    }}
                   >
-                    <option value="" ?selected=${this.filters.site_id === ""}>
-                      ${this.filters.dept_type
-                        ? `全部${DEPT_TYPE_LABELS[this.filters.dept_type] || "来源"}`
-                        : "全部院系与部门"}
-                    </option>
-                    ${siteGroups.map(
-                      (group) => html`
-                        <optgroup label=${`${group.label}（${group.sites.length}）`}>
-                          ${group.sites.map(
-                            (site) =>
-                              html`<option value=${site.site_id} ?selected=${this.filters.site_id === site.site_id}>
-                                ${site.site_name}（${site.total_docs}）
-                              </option>`,
-                          )}
-                        </optgroup>
-                      `,
-                    )}
-                  </select>
-                  <md-text-button
-                    @click=${() =>
-                      this.dispatchEvent(new CustomEvent("open-sources", { bubbles: true, composed: true }))}
-                  >
-                    查找站点
-                  </md-text-button>
+                    <span class="trigger-label">${this.selectedSiteLabel()}</span>
+                    <span class="trigger-caret" aria-hidden="true">▾</span>
+                  </button>
 
-                  <select
-                    aria-label="按文档类别筛选"
-                    .value=${this.filters.doc_kind}
-                    @change=${(e: Event) => this.emitFilter("doc_kind", (e.target as HTMLSelectElement).value)}
-                  >
-                    <option value="" ?selected=${this.filters.doc_kind === ""}>全部类别</option>
-                    ${Object.entries(DOC_KIND_LABELS)
-                      .filter(([k]) => k !== "general")
-                      .map(
-                        ([k, label]) =>
-                          html`<option value=${k} ?selected=${this.filters.doc_kind === k}>${label}</option>`,
+                  <div class="menu-wrap">
+                    <button
+                      id="kind-menu-anchor"
+                      type="button"
+                      class="filter-trigger ${this.filters.doc_kind ? "active" : ""}"
+                      aria-label="按文档类别筛选"
+                      aria-haspopup="menu"
+                      aria-expanded=${String(this.openMenu === "kind")}
+                      @click=${() => {
+                        this.openMenu = this.openMenu === "kind" ? null : "kind";
+                      }}
+                    >
+                      <span class="trigger-label">
+                        ${this.filters.doc_kind ? DOC_KIND_LABELS[this.filters.doc_kind] || this.filters.doc_kind : "全部类别"}
+                      </span>
+                      <span class="trigger-caret" aria-hidden="true">▾</span>
+                    </button>
+                    <md-menu
+                      anchor="kind-menu-anchor"
+                      positioning="popover"
+                      ?open=${this.openMenu === "kind"}
+                      @closed=${() => {
+                        if (this.openMenu === "kind") this.openMenu = null;
+                      }}
+                    >
+                      <md-menu-item
+                        ?selected=${this.filters.doc_kind === ""}
+                        @click=${() => {
+                          this.openMenu = null;
+                          this.emitFilter("doc_kind", "");
+                        }}
+                      >
+                        <div slot="headline">全部类别</div>
+                      </md-menu-item>
+                      ${Object.entries(DOC_KIND_LABELS)
+                        .filter(([k]) => k !== "general")
+                        .map(
+                          ([k, label]) => html`
+                            <md-menu-item
+                              ?selected=${this.filters.doc_kind === k}
+                              @click=${() => {
+                                this.openMenu = null;
+                                this.emitFilter("doc_kind", k);
+                              }}
+                            >
+                              <div slot="headline">${label}</div>
+                            </md-menu-item>
+                          `,
+                        )}
+                    </md-menu>
+                  </div>
+
+                  <div class="menu-wrap">
+                    <button
+                      id="type-menu-anchor"
+                      type="button"
+                      class="filter-trigger ${this.filters.doc_type ? "active" : ""}"
+                      aria-label="按文件格式筛选"
+                      aria-haspopup="menu"
+                      aria-expanded=${String(this.openMenu === "type")}
+                      @click=${() => {
+                        this.openMenu = this.openMenu === "type" ? null : "type";
+                      }}
+                    >
+                      <span class="trigger-label">${this.selectedDocTypeLabel()}</span>
+                      <span class="trigger-caret" aria-hidden="true">▾</span>
+                    </button>
+                    <md-menu
+                      anchor="type-menu-anchor"
+                      positioning="popover"
+                      ?open=${this.openMenu === "type"}
+                      @closed=${() => {
+                        if (this.openMenu === "type") this.openMenu = null;
+                      }}
+                    >
+                      ${docTypeOptions.map(
+                        (opt) => html`
+                          <md-menu-item
+                            ?selected=${this.filters.doc_type === opt.value}
+                            @click=${() => {
+                              this.openMenu = null;
+                              this.emitFilter("doc_type", opt.value);
+                            }}
+                          >
+                            <div slot="headline">${opt.label}</div>
+                          </md-menu-item>
+                        `,
                       )}
-                  </select>
-
-                  <select
-                    aria-label="按文件格式筛选"
-                    .value=${this.filters.doc_type}
-                    @change=${(e: Event) => this.emitFilter("doc_type", (e.target as HTMLSelectElement).value)}
-                  >
-                    <option value="" ?selected=${this.filters.doc_type === ""}>全部格式</option>
-                    <option value="pdf" ?selected=${this.filters.doc_type === "pdf"}>PDF 文件</option>
-                    <option value="docx,doc" ?selected=${this.filters.doc_type === "docx,doc"}>Word 文档</option>
-                    <option value="xlsx,xls" ?selected=${this.filters.doc_type === "xlsx,xls"}>Excel 表格</option>
-                    <option value="html" ?selected=${this.filters.doc_type === "html"}>校内网页</option>
-                  </select>
+                    </md-menu>
+                  </div>
 
                   <input
                     class="year-input"

@@ -295,6 +295,7 @@ export class UstcSourcesDialog extends LitElement {
   @property({ type: Boolean }) open = false;
   @property({ type: Boolean }) showDebug = false;
   @property({ type: String }) initialTab: "systems" | "sources" | "advanced" = "systems";
+  @property({ type: String }) initialDeptFilter = "";
   @property({ type: Object }) health: HealthStatus | null = null;
   @property({ type: Object }) stats: CorpusStats | null = null;
   @property({ type: Array }) sources: SourceItem[] = [];
@@ -309,6 +310,9 @@ export class UstcSourcesDialog extends LitElement {
   protected willUpdate(changed: Map<string, unknown>): void {
     if ((changed.has("open") && this.open) || (this.open && changed.has("initialTab"))) {
       this.tab = this.initialTab === "advanced" && !this.showDebug ? "systems" : this.initialTab;
+    }
+    if (changed.has("open") && this.open) {
+      this.deptFilter = this.initialTab === "sources" ? this.initialDeptFilter : "";
     }
     if (changed.has("showDebug") && !this.showDebug && this.tab === "advanced") {
       this.tab = "systems";
