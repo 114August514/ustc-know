@@ -24,10 +24,13 @@ export class UstcTopicBar extends LitElement {
       z-index: 20;
       width: 100%;
       background: var(--md-sys-color-surface);
-      border-bottom: 1px solid var(--md-sys-color-outline-variant);
     }
     :host([hidden]) {
       display: none;
+    }
+    .bar-row {
+      width: 100%;
+      border-bottom: 1px solid var(--md-sys-color-outline-variant);
     }
     .bar-inner {
       max-width: 1280px;
@@ -42,7 +45,7 @@ export class UstcTopicBar extends LitElement {
       .bar-inner {
         margin: 0 0 0 max(0px, calc((100vw - 1280px) / 2));
         width: min(100%, 900px);
-        padding-left: 146px;
+        padding-left: 148px;
         padding-right: 20px;
       }
     }
@@ -123,7 +126,8 @@ export class UstcTopicBar extends LitElement {
     }
     md-primary-tab {
       flex: 0 0 auto;
-      padding-inline: 14px;
+      min-width: auto;
+      padding-inline: 12px;
       white-space: nowrap;
     }
     .tools-btn {
@@ -166,7 +170,7 @@ export class UstcTopicBar extends LitElement {
     }
     .tools-drawer {
       background: var(--md-sys-color-surface);
-      padding: 2px 12px 8px;
+      padding: 8px 12px 2px;
     }
     .tools-inner {
       max-width: 1280px;
@@ -174,11 +178,11 @@ export class UstcTopicBar extends LitElement {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 4px 12px;
+      gap: 4px;
     }
     @media (min-width: 900px) {
       .tools-drawer {
-        padding: 2px 0 8px;
+        padding: 8px 0 2px;
       }
       .tools-inner {
         margin: 0 0 0 max(0px, calc((100vw - 1280px) / 2));
@@ -191,7 +195,7 @@ export class UstcTopicBar extends LitElement {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 4px 10px;
+      gap: 4px;
     }
     .menu-wrap {
       position: relative;
@@ -481,6 +485,7 @@ export class UstcTopicBar extends LitElement {
     ];
 
     return html`
+      <div class="bar-row">
       <div class="bar-inner">
         <div class="tabs-scroller">
           ${this.tabsCanScrollLeft
@@ -526,6 +531,7 @@ export class UstcTopicBar extends LitElement {
             ? html`<span class="count-pill">${this.activeFilterCount}</span>`
             : nothing}
         </button>
+      </div>
       </div>
 
       ${this.toolsOpen
