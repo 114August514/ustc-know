@@ -371,6 +371,14 @@ export class UstcApp extends LitElement {
       align-items: center;
       gap: 8px;
     }
+    @media (min-width: 1024px) {
+      .workspace-shell.has-split .topbar-inner {
+        margin: 0;
+        width: 100%;
+        max-width: none;
+        padding: 10px 20px;
+      }
+    }
     @media (max-width: 720px) {
       .logo-text,
       .topbar-right .sources-label {
@@ -440,6 +448,42 @@ export class UstcApp extends LitElement {
       .workspace-shell.has-inspector header.topbar {
         display: none;
       }
+    }
+    .topic-pills {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .topic-pill {
+      display: inline-flex;
+      align-items: center;
+      min-height: 32px;
+      padding: 0 12px;
+      border: 1px solid var(--md-sys-color-outline-variant);
+      border-radius: var(--md-sys-shape-corner-full);
+      background: var(--md-sys-color-surface);
+      color: var(--md-sys-color-on-surface-variant);
+      font-size: var(--md-sys-typescale-label-large-size);
+      font-weight: 500;
+      cursor: pointer;
+      transition:
+        background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard),
+        border-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard),
+        color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+    }
+    .topic-pill:hover {
+      background: var(--md-sys-color-surface-container-low);
+      color: var(--md-sys-color-on-surface);
+    }
+    .topic-pill[aria-pressed="true"] {
+      background: var(--md-sys-color-primary-container);
+      border-color: transparent;
+      color: var(--md-sys-color-on-primary-container);
+    }
+    .topic-pill:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 2px;
     }
     .btn-icon {
       display: inline-flex;
@@ -1300,8 +1344,10 @@ export class UstcApp extends LitElement {
     const activeFilterChips = buildActiveFilterChips(this.filters, this.sources);
     const matchedSystems = !this.activeTopic && this.activeQuery ? matchCampusSystems(this.activeQuery, 3) : [];
 
+    const isSplit = hasInspector && !this.focusMode;
+
     return html`
-      <div class="workspace-shell ${hasInspector ? "has-inspector" : ""}">
+      <div class="workspace-shell ${hasInspector ? "has-inspector" : ""} ${isSplit ? "has-split" : ""}">
         <header class="topbar">
           <div class="topbar-inner">
             <button
@@ -1346,7 +1392,7 @@ export class UstcApp extends LitElement {
             .stats=${this.stats}
             .sources=${this.sources}
             .activeFilterCount=${activeFilterCount}
-            ?docOpen=${hasInspector}
+            ?docOpen=${isSplit}
             @open-sources=${(e: Event) => this.openSourcesDialog("sources", e)}
             @select-dept-type=${(e: CustomEvent<{ deptType: string }>) =>
               this.handleSelectDeptType(e.detail.deptType)}
@@ -1368,6 +1414,33 @@ export class UstcApp extends LitElement {
                         ? `${topicLabel}专题结论`
                         : `${this.activeQuery} 的检索结果`}
                     </h1>
+
+                    ${this.activeTopic
+                      ? html`
+                          <div class="topic-pills" role="group" aria-label="浏览专题">
+                            ${FEED_TOPIC_OPTIONS.map(
+                              (opt) => html`
+                                <button
+                                  type="button"
+                                  class="topic-pill"
+                                  aria-pressed=${String(this.activeTopic === opt.key)}
+                                  @click=${() => {
+                                    if (this.activeTopic === opt.key) return;
+                                    const nextF =
+                                      this.activeTopic === null && this.filters.sort_by === "relevance"
+                                        ? { ...this.filters, sort_by: "newest" as const }
+                                        : this.filters;
+                                    if (nextF !== this.filters) this.filters = nextF;
+                                    void this.executeFeed(opt.key, nextF, "extractive", false);
+                                  }}
+                                >
+                                  ${opt.shortLabel}
+                                </button>
+                              `,
+                            )}
+                          </div>
+                        `
+                      : nothing}
 
                     ${matchedSystems.length > 0
                       ? html`
@@ -1436,7 +1509,6 @@ export class UstcApp extends LitElement {
 
                     <ustc-result-list
                       query=${this.activeQuery}
-                      .activeTopic=${this.activeTopic}
                       .topicLabel=${topicLabel}
                       .terms=${activeTerms}
                       .totalCandidates=${activeTotal}
@@ -1451,14 +1523,6 @@ export class UstcApp extends LitElement {
                       ?selectMode=${this.selectMode}
                       .selectedDocId=${this.pendingNavDocId || this.selectedDoc?.doc_id || null}
                       .checkedIds=${this.checkedIds}
-                      @select-topic=${(e: CustomEvent<{ topic: FeedTopic }>) => {
-                        const nextF =
-                          this.activeTopic === null && this.filters.sort_by === "relevance"
-                            ? { ...this.filters, sort_by: "newest" as const }
-                            : this.filters;
-                        if (nextF !== this.filters) this.filters = nextF;
-                        void this.executeFeed(e.detail.topic, nextF, "extractive", false);
-                      }}
                       @toggle-sort=${() =>
                         this.handleUpdateFilter("sort_by", this.filters.sort_by === "newest" ? "relevance" : "newest")}
                       @remove-filter=${(e: CustomEvent<{ key: ActiveFilterChip["key"] }>) =>

@@ -5,11 +5,11 @@ import "@material/web/button/outlined-button.js";
 import "@material/web/button/text-button.js";
 import "@material/web/checkbox/checkbox.js";
 import "@material/web/progress/linear-progress.js";
-import { DEPT_TYPE_LABELS, DOC_KIND_LABELS, FEED_TOPIC_OPTIONS, formatDocType } from "../api";
+import { DEPT_TYPE_LABELS, DOC_KIND_LABELS, formatDocType } from "../api";
 import { renderHighlighted } from "../lib/highlight";
 import { iconAttach, iconClock, iconClose, iconDownload } from "../lib/icons";
 import { cleanSnippet, describeDeadline, formatUserError, type ActiveFilterChip } from "../lib/view-model";
-import type { DocumentItem, FeedTopic } from "../types";
+import type { DocumentItem } from "../types";
 
 const PARSE_STATUS_TEXT: Record<string, string> = {
   unreadable_scan: "扫描版",
@@ -45,43 +45,6 @@ export class UstcResultList extends LitElement {
       font-size: var(--md-sys-typescale-body-medium-size);
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
-    }
-    .topic-pills {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-      margin-bottom: 12px;
-    }
-    .topic-pill {
-      display: inline-flex;
-      align-items: center;
-      min-height: 32px;
-      padding: 0 12px;
-      border: 1px solid var(--md-sys-color-outline-variant);
-      border-radius: var(--md-sys-shape-corner-full);
-      background: var(--md-sys-color-surface);
-      color: var(--md-sys-color-on-surface-variant);
-      font-size: var(--md-sys-typescale-label-large-size);
-      font-weight: 500;
-      cursor: pointer;
-      transition:
-        background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard),
-        border-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard),
-        color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
-    }
-    .topic-pill:hover {
-      background: var(--md-sys-color-surface-container-low);
-      color: var(--md-sys-color-on-surface);
-    }
-    .topic-pill[aria-pressed="true"] {
-      background: var(--md-sys-color-primary-container);
-      border-color: transparent;
-      color: var(--md-sys-color-on-primary-container);
-    }
-    .topic-pill:focus-visible {
-      outline: 2px solid var(--md-sys-color-primary);
-      outline-offset: 2px;
     }
     .toolbar-summary {
       display: flex;
@@ -578,7 +541,6 @@ export class UstcResultList extends LitElement {
   `;
 
   @property({ type: String }) query = "";
-  @property({ type: String }) activeTopic: FeedTopic | null = null;
   @property({ type: String }) topicLabel: string | null = null;
   @property({ type: Array }) terms: string[] = [];
   @property({ type: Number }) totalCandidates = 0;
@@ -634,33 +596,6 @@ export class UstcResultList extends LitElement {
     const missingFromAllSet = new Set(missingFromAll.map((t) => t.toLowerCase()));
 
     return html`
-      ${this.activeTopic
-        ? html`
-            <div class="topic-pills" role="group" aria-label="浏览专题">
-              ${FEED_TOPIC_OPTIONS.map(
-                (opt) => html`
-                  <button
-                    type="button"
-                    class="topic-pill"
-                    aria-pressed=${String(this.activeTopic === opt.key)}
-                    @click=${() => {
-                      if (this.activeTopic === opt.key) return;
-                      this.dispatchEvent(
-                        new CustomEvent("select-topic", {
-                          detail: { topic: opt.key },
-                          bubbles: true,
-                          composed: true,
-                        }),
-                      );
-                    }}
-                  >
-                    ${opt.shortLabel}
-                  </button>
-                `,
-              )}
-            </div>
-          `
-        : nothing}
       <div class="toolbar">
         <div class="toolbar-summary">
           ${!this.loading && !this.error && this.totalCandidates > 0

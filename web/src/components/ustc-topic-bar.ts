@@ -49,6 +49,15 @@ export class UstcTopicBar extends LitElement {
         padding-right: 20px;
       }
     }
+    @media (min-width: 1024px) {
+      :host([docopen]) .bar-inner {
+        margin: 0;
+        width: 52%;
+        max-width: none;
+        padding-left: 8px;
+        padding-right: 20px;
+      }
+    }
     .tabs-scroller {
       position: relative;
       flex: 1;
@@ -188,6 +197,15 @@ export class UstcTopicBar extends LitElement {
         margin: 0 0 0 max(0px, calc((100vw - 1280px) / 2));
         width: min(100%, 900px);
         padding-left: 152px;
+        padding-right: 20px;
+      }
+    }
+    @media (min-width: 1024px) {
+      :host([docopen]) .tools-inner {
+        margin: 0;
+        width: 52%;
+        max-width: none;
+        padding-left: 12px;
         padding-right: 20px;
       }
     }
@@ -343,7 +361,7 @@ export class UstcTopicBar extends LitElement {
   @property({ type: Object }) stats: CorpusStats | null = null;
   @property({ type: Array }) sources: SourceItem[] = [];
   @property({ type: Number }) activeFilterCount = 0;
-  @property({ type: Boolean }) docOpen = false;
+  @property({ type: Boolean, reflect: true }) docOpen = false;
 
   @state() private toolsOpen = false;
   @state() private openMenu: "kind" | "type" | "year" | null = null;
