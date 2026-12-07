@@ -12,10 +12,10 @@ import { cleanSnippet, describeDeadline, formatUserError, type ActiveFilterChip 
 import type { DocumentItem } from "../types";
 
 const PARSE_STATUS_TEXT: Record<string, string> = {
-  unreadable_scan: "扫描版，建议直接查看原件",
-  js_only: "需在官网页面查看",
-  metadata_only: "仅收录标题与来源",
-  failed: "暂无法显示正文",
+  unreadable_scan: "扫描版",
+  js_only: "需前往官网",
+  metadata_only: "仅收录标题",
+  failed: "正文待解析",
 };
 
 const PREVIEWABLE_TYPES = new Set(["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"]);
@@ -756,8 +756,10 @@ export class UstcResultList extends LitElement {
               <h2>没有找到符合条件的文档</h2>
               <p>
                 ${this.hasActiveFilters
-                  ? "可以减少筛选条件，或换一个更简短的关键词再试。"
-                  : "可以换一个更简短的关键词或同义词，或点击上方专题标签浏览。"}
+                  ? "放宽筛选条件，或换个更短的词再试。"
+                  : this.topicLabel
+                    ? "当前专题下暂无文档，可切换其他专题查看。"
+                    : "换个更短的词再试，或切换上方来源分类。"}
               </p>
               ${this.hasActiveFilters
                 ? html`
@@ -778,7 +780,7 @@ export class UstcResultList extends LitElement {
             ${missingFromAll.length > 0
               ? html`
                   <div class="partial-note" role="note">
-                    以下结果均未包含：<strong>${missingFromAll.join("、")}</strong>（可以检查拼写，或换个说法再搜）
+                    以下结果均未包含：<strong>${missingFromAll.join("、")}</strong>
                   </div>
                 `
               : nothing}

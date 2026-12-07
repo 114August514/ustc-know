@@ -165,7 +165,7 @@ export class UstcTopicBar extends LitElement {
       gap: 8px;
     }
     select,
-    input[type="number"] {
+    .year-input {
       min-height: 34px;
       line-height: 1.35;
       border-radius: var(--md-sys-shape-corner-small);
@@ -176,16 +176,17 @@ export class UstcTopicBar extends LitElement {
       transition: border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
     select {
-      padding: 6px 10px;
+      padding: 6px 12px;
+      max-width: 220px;
       cursor: pointer;
     }
-    input[type="number"] {
-      width: 96px;
-      padding: 6px 10px;
+    .year-input {
+      width: 112px;
+      padding: 6px 12px;
       font-variant-numeric: tabular-nums;
     }
     select:focus-visible,
-    input[type="number"]:focus-visible {
+    .year-input:focus-visible {
       outline: 2px solid var(--md-sys-color-primary);
       outline-offset: 1px;
       border-color: var(--md-sys-color-primary);
@@ -345,14 +346,9 @@ export class UstcTopicBar extends LitElement {
     );
   }
 
-  private handleChipClick(e: Event, key: "attachments_only" | "opportunity_only" | "sort_by"): void {
+  private handleChipClick(e: Event, key: "attachments_only"): void {
     const chip = e.currentTarget as MdFilterChip;
-    const nextSelected = chip.selected;
-    if (key === "sort_by") {
-      this.emitFilter("sort_by", nextSelected ? "newest" : "relevance");
-    } else {
-      this.emitFilter(key, nextSelected);
-    }
+    this.emitFilter(key, chip.selected);
   }
 
   render() {
@@ -494,9 +490,11 @@ export class UstcTopicBar extends LitElement {
                   </select>
 
                   <input
-                    type="number"
-                    min="2000"
-                    max="2035"
+                    class="year-input"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="4"
+                    pattern="[0-9]{4}"
                     placeholder="年份 2026"
                     aria-label="按发布年份筛选"
                     .value=${this.filters.year}
@@ -516,16 +514,6 @@ export class UstcTopicBar extends LitElement {
                     label="只看可下载文件"
                     ?selected=${this.filters.attachments_only}
                     @click=${(e: Event) => this.handleChipClick(e, "attachments_only")}
-                  ></md-filter-chip>
-                  <md-filter-chip
-                    label="按发布时间排序"
-                    ?selected=${this.filters.sort_by === "newest"}
-                    @click=${(e: Event) => this.handleChipClick(e, "sort_by")}
-                  ></md-filter-chip>
-                  <md-filter-chip
-                    label="聚焦学习科研"
-                    ?selected=${this.filters.opportunity_only}
-                    @click=${(e: Event) => this.handleChipClick(e, "opportunity_only")}
                   ></md-filter-chip>
                 </md-chip-set>
 

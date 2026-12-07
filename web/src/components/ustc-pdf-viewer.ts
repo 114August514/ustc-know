@@ -423,9 +423,8 @@ export class UstcPdfViewer extends LitElement {
 
 function describePreviewError(err: unknown): string {
   const name = err instanceof Error ? err.name : "";
-  if (name === "PasswordException") return "这份 PDF 设有打开密码。请下载原件，或到官网查看。";
-  if (name === "InvalidPDFException") return "预览文件已损坏，或返回的内容不是 PDF。请下载原件，或到官网查看。";
-  if (name === "MissingPDFException") return "本地没有这份预览文件。请下载原件，或到官网查看。";
-  if (name === "UnexpectedResponseException") return "预览没有成功打开。请重试，或下载原件、到官网查看。";
-  return "预览没有成功打开。请重试，或下载原件、到官网查看。";
+  if (name === "PasswordException") return "该 PDF 已加密，请下载原件查看。";
+  if (name === "InvalidPDFException") return "无法渲染此预览，请下载原件或前往官网。";
+  if (name === "MissingPDFException") return "未找到本地预览文件，请前往官网查看。";
+  return "预览打开失败，请重试或前往官网查看。";
 }

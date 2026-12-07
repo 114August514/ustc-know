@@ -1032,7 +1032,7 @@ export class UstcDocInspector extends LitElement {
     return html`
       <div class="ask-box">
         <div class="ask-head">
-          <span>针对本文提问（仅限当前文件）</span>
+          <span>文档内提问</span>
           ${this.llmConfigured
             ? html`
                 <button
@@ -1041,7 +1041,7 @@ export class UstcDocInspector extends LitElement {
                   ?disabled=${this.askLoading || !this.questionInput.trim()}
                   @click=${() => void this.submitQuestion(this.questionInput, "llm")}
                 >
-                  用词元计划重整
+                  AI 整理
                 </button>
               `
             : nothing}
@@ -1073,7 +1073,7 @@ export class UstcDocInspector extends LitElement {
             class="ask-input"
             type="text"
             aria-label="针对当前文档提问"
-            placeholder="输入在本文内查找的问题…"
+            placeholder="输入问题，定位本文段落…"
             .value=${this.questionInput}
             @input=${(e: Event) => {
               this.questionInput = (e.target as HTMLInputElement).value;
@@ -1151,13 +1151,13 @@ export class UstcDocInspector extends LitElement {
           <summary>
             <span class="summary-left">
               <span class="sparkle">${iconSparkle()}</span>
-              <span>本文速读卡${includeAskBox ? "与局部追问" : ""}</span>
+              <span>本文速读</span>
             </span>
             <span class="meta-line">
               ${this.analysisLoading
-                ? "正在解析条款…"
+                ? "正在解析…"
                 : this.analysis
-                  ? `${this.analysis.key_clauses.length} 条要点（点击跳段）`
+                  ? `${this.analysis.key_clauses.length} 条要点`
                   : ""}
             </span>
           </summary>
@@ -1402,7 +1402,9 @@ export class UstcDocInspector extends LitElement {
                         ${doc.site_name}${doc.section && doc.section !== doc.site_name ? ` › ${doc.section}` : ""}
                       </span>
                       <span>${formatDocType(doc.doc_type)}</span>
-                      <span>${DOC_KIND_LABELS[doc.doc_kind] || doc.doc_kind}</span>
+                      ${doc.doc_type === "html" && doc.doc_kind === "general"
+                        ? nothing
+                        : html`<span>${DOC_KIND_LABELS[doc.doc_kind] || doc.doc_kind}</span>`}
                       <span>${doc.published_at ? `发布于 ${doc.published_at}` : "日期未注明"}</span>
                       ${doc.file_size > 0 ? html`<span>${formatBytes(doc.file_size)}</span>` : nothing}
                     </p>
@@ -1586,7 +1588,6 @@ export class UstcDocInspector extends LitElement {
 
                   <div class="footer-bar">
                     <div class="footer-meta">
-                      <span>来源：${doc.site_name}</span>
                       <span>收录于 ${doc.collected_at ? doc.collected_at.slice(0, 10) : "近期"}</span>
                     </div>
                     <div class="footer-tools">

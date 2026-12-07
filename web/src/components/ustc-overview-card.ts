@@ -488,7 +488,7 @@ export class UstcOverviewCard extends LitElement {
               ? html`
                   <md-filled-tonal-button
                     ?disabled=${this.loading}
-                    title="仅将下方摘录原文发送至中科大词元计划接口整理"
+                    title="使用校内大模型整理上方摘录"
                     @click=${() =>
                       this.dispatchEvent(new CustomEvent("retry-llm", { bubbles: true, composed: true }))}
                   >
@@ -591,7 +591,7 @@ export class UstcOverviewCard extends LitElement {
                           `
                         : nothing}
                     `
-                  : html`<div class="meta">当前命中文档中暂无可直接引用的正文片段，请查看下方列表。</div>`}
+                  : html`<div class="meta">暂无可引用片段，请直接查看下方文档。</div>`}
 
               ${hasClues
                 ? html`

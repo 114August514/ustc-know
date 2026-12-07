@@ -3,7 +3,6 @@ import { customElement, property, query, state } from "lit/decorators.js";
 import type { MdDialog } from "@material/web/dialog/dialog.js";
 import type { MdTabs } from "@material/web/tabs/tabs.js";
 import "@material/web/button/outlined-button.js";
-import "@material/web/button/text-button.js";
 import "@material/web/dialog/dialog.js";
 import "@material/web/iconbutton/icon-button.js";
 import "@material/web/tabs/primary-tab.js";
@@ -75,10 +74,9 @@ export class UstcSourcesDialog extends LitElement {
     }
     .dept-chips {
       display: flex;
+      flex-wrap: wrap;
       gap: 6px;
-      overflow-x: auto;
       max-width: 100%;
-      padding-bottom: 2px;
     }
     .dept-chip {
       flex: 0 0 auto;
@@ -150,11 +148,10 @@ export class UstcSourcesDialog extends LitElement {
     .source-list,
     .system-groups {
       display: grid;
-      gap: 8px;
+      gap: 10px;
       min-width: 0;
     }
-    .source-row,
-    .system-card {
+    .source-row {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -165,10 +162,35 @@ export class UstcSourcesDialog extends LitElement {
       padding: 10px 12px;
       min-width: 0;
     }
+    .system-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-radius: var(--md-sys-shape-corner-medium);
+      background: var(--md-sys-color-surface-container-low);
+      padding: 10px 12px;
+      min-width: 0;
+      text-decoration: none;
+      color: var(--md-sys-color-on-surface);
+      transition: background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+    }
+    .system-card:hover {
+      background: var(--md-sys-color-surface-container-high);
+    }
+    .system-card:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 2px;
+    }
+    .system-open-icon {
+      display: inline-flex;
+      flex-shrink: 0;
+      color: var(--md-sys-color-primary);
+    }
     .source-main,
     .system-main {
       min-width: 0;
-      flex: 1 1 180px;
+      flex: 1 1 auto;
     }
     .source-main strong,
     .system-main strong {
@@ -212,19 +234,15 @@ export class UstcSourcesDialog extends LitElement {
       background: var(--md-sys-color-surface-container-high);
     }
     .group-label {
-      margin: 4px 0 0;
+      margin: 2px 0 8px;
       font-size: var(--md-sys-typescale-title-small-size);
       font-weight: 600;
+      color: var(--md-sys-color-on-surface-variant);
     }
     .system-list {
       display: grid;
-      gap: 6px;
-    }
-    .note {
-      margin: 0;
-      font-size: var(--md-sys-typescale-body-medium-size);
-      line-height: 1.55;
-      color: var(--md-sys-color-on-surface-variant);
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 8px;
     }
     .empty-sources {
       border-radius: var(--md-sys-shape-corner-medium);
@@ -481,9 +499,6 @@ export class UstcSourcesDialog extends LitElement {
               `
             : this.tab === "systems"
               ? html`
-                  <p class="note">
-                    常用系统只提供官网直达，方便办事和登录。它们不纳入全文检索，本站也不会代为登录或抓取其中的内容。
-                  </p>
                   <div class="system-groups">
                     ${CAMPUS_SYSTEM_GROUPS.map(
                       (group) => html`
@@ -492,15 +507,13 @@ export class UstcSourcesDialog extends LitElement {
                           <div class="system-list">
                             ${group.links.map(
                               (link) => html`
-                                <div class="system-card">
+                                <a class="system-card" href=${link.url} target="_blank" rel="noreferrer">
                                   <div class="system-main">
                                     <div><strong>${link.name}</strong></div>
                                     <div class="meta"><span>${link.detail}</span></div>
                                   </div>
-                                  <a class="text-action" href=${link.url} target="_blank" rel="noreferrer">
-                                    直达官网 ${iconOpenInNew()}
-                                  </a>
-                                </div>
+                                  <span class="system-open-icon" aria-hidden="true">${iconOpenInNew()}</span>
+                                </a>
                               `,
                             )}
                           </div>
@@ -541,17 +554,14 @@ export class UstcSourcesDialog extends LitElement {
                             }),
                           )}
                       >
-                        <option value="auto">自动（HBase 优先 / 离线 SQLite）</option>
-                        <option value="sqlite">仅 SQLite FTS5 本地库</option>
-                        <option value="hbase">强制 HBase 集群网关</option>
+                        <option value="auto" ?selected=${this.backendMode === "auto"}>自动（HBase 优先 / 离线 SQLite）</option>
+                        <option value="sqlite" ?selected=${this.backendMode === "sqlite"}>仅 SQLite FTS5 本地库</option>
+                        <option value="hbase" ?selected=${this.backendMode === "hbase"}>强制 HBase 集群网关</option>
                       </select>
                     </div>
                     ${this.stats?.run_id ? html`<div class="meta">索引批次：${this.stats.run_id}</div>` : nothing}
                   </div>
                 `}
-        </div>
-        <div slot="actions">
-          <md-text-button @click=${this.requestClose}>关闭</md-text-button>
         </div>
       </md-dialog>
     `;

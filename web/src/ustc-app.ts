@@ -1397,7 +1397,7 @@ export class UstcApp extends LitElement {
                         `
                       : nothing}
 
-                    ${!this.searchError
+                    ${!this.searchError && (this.searching || activeHits.length > 0)
                       ? html`
                           <ustc-overview-card
                             .data=${this.synthData}
