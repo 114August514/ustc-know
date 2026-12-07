@@ -1,10 +1,14 @@
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type { MdTabs } from "@material/web/tabs/tabs.js";
+import "@material/web/button/text-button.js";
+import "@material/web/chips/chip-set.js";
+import "@material/web/chips/filter-chip.js";
 import "@material/web/tabs/primary-tab.js";
 import "@material/web/tabs/tabs.js";
+import type { MdFilterChip } from "@material/web/chips/filter-chip.js";
 import { DEPT_TYPE_LABELS, DOC_KIND_LABELS } from "../api";
-import { iconCheck, iconChevronLeft, iconChevronRight } from "../lib/icons";
+import { iconCheck, iconChevronLeft, iconChevronRight, iconTune } from "../lib/icons";
 import { DEPT_TYPE_ORDER } from "../lib/view-model";
 import type { CorpusStats, SearchFilters, SourceItem } from "../types";
 
@@ -141,45 +145,26 @@ export class UstcTopicBar extends LitElement {
     }
     .tools-btn {
       flex-shrink: 0;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      min-height: 30px;
-      padding: 0 10px;
-      border: 1px solid transparent;
-      border-radius: var(--md-sys-shape-corner-extra-small);
-      background: transparent;
-      color: var(--md-sys-color-on-surface-variant);
-      font-size: var(--md-sys-typescale-label-large-size);
-      font-weight: 400;
-      cursor: pointer;
-      transition:
-        background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard),
-        border-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard),
-        color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
-    }
-    .tools-btn:hover {
-      background: var(--md-sys-color-surface-container-low);
-      border-color: var(--md-sys-color-outline-variant);
-      color: var(--md-sys-color-on-surface);
+      --md-text-button-label-text-color: var(--md-sys-color-on-surface-variant);
+      --md-text-button-container-height: 34px;
     }
     .tools-btn.active {
-      background: var(--md-sys-color-surface-container-low);
-      border-color: var(--md-sys-color-outline-variant);
-      color: var(--md-sys-color-primary);
-      font-weight: 500;
+      --md-text-button-label-text-color: var(--md-sys-color-primary);
     }
-    .tools-btn:focus-visible,
+    .btn-icon {
+      display: inline-flex;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
     .filter-trigger:focus-visible,
-    .tool-toggle:focus-visible,
-    .tool-clear:focus-visible,
     .gs-menu-item:focus-visible {
       outline: 2px solid var(--md-sys-color-primary);
       outline-offset: 2px;
     }
     .tools-drawer {
-      background: var(--md-sys-color-surface);
-      padding: 8px 12px 2px;
+      background: var(--md-sys-color-surface-container-low);
+      border-bottom: 1px solid var(--md-sys-color-outline-variant);
+      padding: 10px 12px;
     }
     .tools-inner {
       max-width: 1280px;
@@ -187,16 +172,16 @@ export class UstcTopicBar extends LitElement {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 4px;
+      gap: 8px 10px;
     }
     @media (min-width: 900px) {
       .tools-drawer {
-        padding: 8px 0 2px;
+        padding: 10px 0;
       }
       .tools-inner {
         margin: 0 0 0 max(0px, calc((100vw - 1280px) / 2));
         width: min(100%, 900px);
-        padding-left: 152px;
+        padding-left: 160px;
         padding-right: 20px;
       }
     }
@@ -205,7 +190,7 @@ export class UstcTopicBar extends LitElement {
         margin: 0;
         width: 52%;
         max-width: none;
-        padding-left: 12px;
+        padding-left: 20px;
         padding-right: 20px;
       }
     }
@@ -213,42 +198,46 @@ export class UstcTopicBar extends LitElement {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 4px;
+      gap: 8px;
     }
     .menu-wrap {
       position: relative;
       display: inline-flex;
     }
-    .filter-trigger,
-    .tool-toggle,
-    .tool-clear {
+    .filter-trigger {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      min-height: 28px;
-      padding: 2px 8px;
-      border: none;
-      border-radius: var(--md-sys-shape-corner-extra-small);
-      background: transparent;
-      color: var(--md-sys-color-on-surface-variant);
+      gap: 6px;
+      min-height: 32px;
+      padding: 4px 12px;
+      border: 1px solid var(--md-sys-color-outline-variant);
+      border-radius: var(--md-sys-shape-corner-small);
+      background: var(--md-sys-color-surface);
+      color: var(--md-sys-color-on-surface);
       font-size: var(--md-sys-typescale-body-medium-size);
       font-weight: 400;
       cursor: pointer;
       max-width: 220px;
       transition:
         background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard),
+        border-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard),
         color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
     }
-    .filter-trigger:hover,
-    .tool-toggle:hover,
-    .tool-clear:hover {
-      background: var(--md-sys-color-surface-container-low);
-      color: var(--md-sys-color-on-surface);
+    .filter-trigger:hover {
+      background: var(--md-sys-color-surface-container-high);
     }
-    .filter-trigger.active,
-    .tool-toggle.active {
-      color: var(--md-sys-color-primary);
+    .filter-trigger.active {
+      background: var(--md-sys-color-primary-container);
+      border-color: transparent;
+      color: var(--md-sys-color-on-primary-container);
       font-weight: 500;
+    }
+    md-chip-set {
+      --md-filter-chip-container-height: 32px;
+      --md-filter-chip-outline-color: var(--md-sys-color-outline-variant);
+      --md-filter-chip-container-shape: var(--md-sys-shape-corner-small);
+      --md-filter-chip-selected-container-color: var(--md-sys-color-primary-container);
+      --md-filter-chip-selected-label-text-color: var(--md-sys-color-on-primary-container);
     }
     .trigger-label {
       overflow: hidden;
@@ -339,6 +328,7 @@ export class UstcTopicBar extends LitElement {
       min-width: 18px;
       height: 18px;
       padding: 0 5px;
+      margin-left: 5px;
       border-radius: var(--md-sys-shape-corner-full);
       background: var(--md-sys-color-primary-container);
       color: var(--md-sys-color-on-primary-container);
@@ -347,10 +337,7 @@ export class UstcTopicBar extends LitElement {
       font-variant-numeric: tabular-nums;
     }
     @media (pointer: coarse) {
-      .tools-btn,
       .filter-trigger,
-      .tool-toggle,
-      .tool-clear,
       .gs-menu-item {
         min-height: 36px;
       }
@@ -491,6 +478,11 @@ export class UstcTopicBar extends LitElement {
     );
   }
 
+  private handleChipClick(e: Event, key: "attachments_only"): void {
+    const chip = e.currentTarget as MdFilterChip;
+    this.emitFilter(key, chip.selected);
+  }
+
   render() {
     const entries = this.getTabEntries();
     const selectedIndex = this.getSelectedIndex();
@@ -535,8 +527,7 @@ export class UstcTopicBar extends LitElement {
             : nothing}
         </div>
 
-        <button
-          type="button"
+        <md-text-button
           class="tools-btn ${this.toolsOpen || this.activeFilterCount > 0 ? "active" : ""}"
           aria-expanded=${String(this.toolsOpen)}
           @click=${() => {
@@ -544,11 +535,12 @@ export class UstcTopicBar extends LitElement {
             if (!this.toolsOpen) this.openMenu = null;
           }}
         >
-          <span>工具</span>
+          <span class="btn-icon">${iconTune()}</span>
+          <span>筛选工具</span>
           ${this.activeFilterCount > 0
             ? html`<span class="count-pill">${this.activeFilterCount}</span>`
             : nothing}
-        </button>
+        </md-text-button>
       </div>
       </div>
 
@@ -760,28 +752,24 @@ export class UstcTopicBar extends LitElement {
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  class="tool-toggle ${this.filters.attachments_only ? "active" : ""}"
-                  aria-pressed=${String(this.filters.attachments_only)}
-                  @click=${() => this.emitFilter("attachments_only", !this.filters.attachments_only)}
-                >
-                  ${this.filters.attachments_only ? iconCheck() : nothing}
-                  <span>只看可下载文件</span>
-                </button>
+                <md-chip-set aria-label="快捷筛选条件">
+                  <md-filter-chip
+                    label="只看可下载文件"
+                    ?selected=${this.filters.attachments_only}
+                    @click=${(e: Event) => this.handleChipClick(e, "attachments_only")}
+                  ></md-filter-chip>
+                </md-chip-set>
 
                 ${this.activeFilterCount > 0
                   ? html`
-                      <button
-                        type="button"
-                        class="tool-clear"
+                      <md-text-button
                         @click=${() => {
                           this.openMenu = null;
                           this.dispatchEvent(new CustomEvent("clear-filters", { bubbles: true, composed: true }));
                         }}
                       >
-                        清除
-                      </button>
+                        清除筛选
+                      </md-text-button>
                     `
                   : nothing}
               </div>
