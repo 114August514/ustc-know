@@ -28,6 +28,8 @@ import {
   iconSparkle,
 } from "../lib/icons";
 import { normalizeReading } from "../lib/reading";
+import { dedupeRelations } from "../lib/view-model";
+import "./ustc-pdf-viewer";
 import type {
   BackendMode,
   BodyHighlightTarget,
@@ -525,12 +527,24 @@ export class UstcDocInspector extends LitElement {
         max-height: 28vh;
       }
     }
-    .pdf-frame {
+    .pdf-slot {
       flex: 1;
       min-height: 0;
-      width: 100%;
-      border: none;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .pdf-slot.is-hidden {
+      display: none;
+    }
+    .access-note {
+      margin: 8px 0 0;
+      border-radius: var(--md-sys-shape-corner-medium);
       background: var(--md-sys-color-surface-container-low);
+      color: var(--md-sys-color-on-surface-variant);
+      padding: 8px 10px;
+      font-size: 0.75rem;
+      line-height: 1.5;
     }
     .relations-list {
       display: grid;
@@ -1259,11 +1273,13 @@ export class UstcDocInspector extends LitElement {
     const canPreviewPdf = Boolean(
       doc && doc.file_preview_url && (doc.preview_mode === "pdf" || doc.doc_type === "pdf"),
     );
-    const relCount =
-      (doc?.parent_doc ? 1 : 0) +
-      (doc?.child_attachments?.length || 0) +
-      (doc?.sibling_attachments?.length || 0) +
-      (doc?.related_docs?.length || 0);
+    const relations = dedupeRelations({
+      selfId: doc?.doc_id,
+      parent: doc?.parent_doc ?? null,
+      attachments: [...(doc?.child_attachments || []), ...(doc?.sibling_attachments || [])],
+      related: doc?.related_docs || [],
+    });
+    const relCount = (relations.parent ? 1 : 0) + relations.attachments.length + relations.related.length;
 
     const tabs: Array<{ id: "text" | "pdf" | "relations"; label: string }> = canPreviewPdf
       ? [
@@ -1370,6 +1386,7 @@ export class UstcDocInspector extends LitElement {
                       <span>${doc.published_at ? `发布于 ${doc.published_at}` : "日期未注明"}</span>
                       ${doc.file_size > 0 ? html`<span>${formatBytes(doc.file_size)}</span>` : nothing}
                     </p>
+                    ${doc.access_note ? html`<p class="access-note">${doc.access_note}</p>` : nothing}
 
                     <div class="nav-bar">
                       <md-tabs
@@ -1421,23 +1438,25 @@ export class UstcDocInspector extends LitElement {
                         `
                       : nothing}
 
-                    ${effectiveTab === "pdf" && canPreviewPdf
+                    ${canPreviewPdf
                       ? html`
-                          <div class="pdf-assist">${this.renderSpeedCard(canPreviewPdf, activeHighlight, true)}</div>
-                          ${this.modalOverlayOpen
-                            ? html`<div class="banner-note">已打开弹窗，关闭后恢复 PDF 预览。</div>`
-                            : html`
-                                <iframe
-                                  class="pdf-frame"
-                                  title=${doc.title}
-                                  src=${doc.file_preview_url!}
-                                ></iframe>
-                              `}
+                          <div class="pdf-slot ${effectiveTab === "pdf" ? "" : "is-hidden"}">
+                            ${effectiveTab === "pdf"
+                              ? html`<div class="pdf-assist">${this.renderSpeedCard(canPreviewPdf, activeHighlight, true)}</div>`
+                              : nothing}
+                            <ustc-pdf-viewer
+                              src=${doc.file_preview_url || ""}
+                              ?active=${effectiveTab === "pdf"}
+                            ></ustc-pdf-viewer>
+                          </div>
                         `
+                      : nothing}
+                    ${effectiveTab === "pdf" && canPreviewPdf
+                      ? nothing
                       : effectiveTab === "relations"
                         ? html`
                             <div class="relations-list">
-                              ${doc.parent_doc
+                              ${relations.parent
                                 ? html`
                                     <div class="rel-card">
                                       <div>
@@ -1445,15 +1464,15 @@ export class UstcDocInspector extends LitElement {
                                         <button
                                           type="button"
                                           class="link-btn"
-                                          @click=${() => this.emitOpenDocId(doc.parent_doc!.doc_id, "text")}
+                                          @click=${() => this.emitOpenDocId(relations.parent!.doc_id, "text")}
                                         >
-                                          ${doc.parent_doc.title}
+                                          ${relations.parent!.title}
                                         </button>
                                       </div>
                                     </div>
                                   `
                                 : nothing}
-                              ${[...(doc.child_attachments || []), ...(doc.sibling_attachments || [])].map(
+                              ${relations.attachments.map(
                                 (att) => html`
                                   <div class="rel-card">
                                     <div>
@@ -1486,7 +1505,7 @@ export class UstcDocInspector extends LitElement {
                                   </div>
                                 `,
                               )}
-                              ${(doc.related_docs || []).map(
+                              ${relations.related.map(
                                 (rel) => html`
                                   <div class="rel-card">
                                     <div>

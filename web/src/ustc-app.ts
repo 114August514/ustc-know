@@ -14,6 +14,14 @@ import {
   searchDocs,
   synthesizeDocs,
 } from "./api";
+import {
+  RESULT_PAGE_SIZE,
+  formatSnapshotDate,
+  nextResultLimit,
+  readViewLocation,
+  writeViewLocation,
+  type ViewLocation,
+} from "./lib/view-model";
 import { iconDatabase } from "./lib/icons";
 import "./components/ustc-doc-inspector";
 import "./components/ustc-overview-card";
@@ -55,6 +63,12 @@ interface DocHistoryEntry {
   docId: string;
   title: string;
   tab: "text" | "pdf" | "relations";
+}
+
+interface RunOptions {
+  history?: "push" | "replace" | "skip";
+  preserveView?: boolean;
+  limit?: number;
 }
 
 function loadRecentQueries(): string[] {
@@ -205,6 +219,19 @@ export class UstcApp extends LitElement {
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
     }
+    .snapshot {
+      font-variant-numeric: tabular-nums;
+      color: var(--md-sys-color-on-surface-variant);
+      font-size: 0.75rem;
+      white-space: nowrap;
+    }
+    .shared-note {
+      border-radius: var(--md-sys-shape-corner-large);
+      background: var(--md-sys-color-surface-container-low);
+      padding: 16px;
+      font-size: 0.875rem;
+      color: var(--md-sys-color-on-surface-variant);
+    }
     .workspace-shell {
       height: 100dvh;
       display: flex;
@@ -259,6 +286,7 @@ export class UstcApp extends LitElement {
     }
     @media (max-width: 720px) {
       .logo-text,
+      .snapshot,
       .topbar-right .sources-label {
         display: none;
       }
@@ -343,8 +371,14 @@ export class UstcApp extends LitElement {
   @state() private synthError: string | null = null;
   @state() private activeCitation: SynthesisCitation | null = null;
   @state() private liveStatus = "";
+  @state() private resultLimit = RESULT_PAGE_SIZE;
+  @state() private loadingMore = false;
+  @state() private loadMoreError: string | null = null;
 
   @query("ustc-search-box") private searchBoxEl?: UstcSearchBox;
+
+  private suspendHistory = false;
+  private historyMode: "push" | "replace" | "skip" = "replace";
 
   private searchAbort?: AbortController;
   private synthAbort?: AbortController;
@@ -357,14 +391,17 @@ export class UstcApp extends LitElement {
   } | null = null;
 
   connectedCallback(): void {
+    this.suspendHistory = true;
     super.connectedCallback();
     window.addEventListener("keydown", this.onGlobalKeydown);
-    void this.refreshMetadata(this.filters.backend);
+    window.addEventListener("popstate", this.onPopState);
+    void this.bootstrap();
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener("keydown", this.onGlobalKeydown);
+    window.removeEventListener("popstate", this.onPopState);
     this.searchAbort?.abort();
     this.synthAbort?.abort();
     this.docAbort?.abort();
@@ -379,6 +416,108 @@ export class UstcApp extends LitElement {
       document.title = `${this.feedData?.topic_label || "专题浏览"} · ${APP_NAME}`;
     } else {
       document.title = APP_NAME;
+    }
+    if (!this.suspendHistory && this.historyMode !== "skip") {
+      this.writeHistory(this.historyMode === "push" ? "push" : "replace");
+    }
+    this.historyMode = "replace";
+  }
+
+  private markHistory(mode: "push" | "replace" | "skip"): void {
+    this.historyMode = mode;
+  }
+
+  private currentLocation(): ViewLocation {
+    return {
+      q: this.activeQuery,
+      topic: this.activeTopic,
+      site: this.filters.site_id,
+      docKind: this.filters.doc_kind,
+      year: this.filters.year,
+      doc: this.selectedDoc?.doc_id || "",
+    };
+  }
+
+  private writeHistory(mode: "push" | "replace"): void {
+    if (this.suspendHistory) return;
+    const next = writeViewLocation(this.currentLocation());
+    if (next === window.location.search) return;
+    const url = `${window.location.pathname}${next}${window.location.hash}`;
+    if (mode === "push") window.history.pushState({ ustc: true }, "", url);
+    else window.history.replaceState({ ustc: true }, "", url);
+  }
+
+  private async bootstrap(): Promise<void> {
+    const initial = readViewLocation(window.location.search);
+    const metadata = this.refreshMetadata(this.filters.backend);
+    if (initial.q || initial.topic || initial.doc) {
+      await this.restoreLocation(initial);
+    }
+    this.suspendHistory = false;
+    this.historyMode = "replace";
+    await metadata;
+  }
+
+  private onPopState = (): void => {
+    void this.restoreLocation(readViewLocation(window.location.search));
+  };
+
+  private async restoreLocation(loc: ViewLocation): Promise<void> {
+    const canonical = !loc.q && !loc.topic && loc.doc ? { ...loc, topic: "all" as const } : loc;
+    const current = this.currentLocation();
+    const sameList =
+      Boolean(canonical.q || canonical.topic) &&
+      current.q === canonical.q &&
+      current.topic === canonical.topic &&
+      current.site === canonical.site &&
+      current.docKind === canonical.docKind &&
+      current.year === canonical.year &&
+      Boolean(this.searchData || this.feedData);
+    this.suspendHistory = true;
+    try {
+      if (sameList) {
+        if (canonical.doc && canonical.doc !== this.selectedDoc?.doc_id) {
+          await this.openDocumentById(canonical.doc, "pdf", null, false, { history: "skip" });
+        } else if (!canonical.doc && this.selectedDoc) {
+          this.selectedDoc = null;
+          this.docError = null;
+          this.docHistory = [];
+          this.focusMode = false;
+        }
+        return;
+      }
+      this.resultLimit = RESULT_PAGE_SIZE;
+      this.filters = {
+        ...DEFAULT_FILTERS,
+        backend: this.filters.backend,
+        site_id: canonical.site,
+        doc_kind: canonical.docKind,
+        year: canonical.year,
+        sort_by: canonical.topic ? "newest" : "relevance",
+      };
+      this.queryInput = canonical.q;
+      this.activeQuery = canonical.q;
+      if (!canonical.q && !canonical.topic) {
+        this.resetWorkspace();
+      } else if (canonical.topic) {
+        await this.executeFeed(canonical.topic, this.filters, "extractive", true, { history: "skip" });
+      } else {
+        await this.executeSearch(canonical.q, this.filters, { history: "skip" });
+      }
+      if (canonical.doc) {
+        await this.openDocumentById(canonical.doc, "pdf", null, false, { history: "skip" });
+      } else if (!sameList) {
+        this.selectedDoc = null;
+        this.docError = null;
+        this.docHistory = [];
+        this.focusMode = false;
+      }
+    } finally {
+      this.suspendHistory = false;
+      this.historyMode = "replace";
+      if (writeViewLocation(this.currentLocation()) !== window.location.search) {
+        this.writeHistory("replace");
+      }
     }
   }
 
@@ -408,103 +547,130 @@ export class UstcApp extends LitElement {
     nextFilters: SearchFilters,
     synthesisMode: "extractive" | "llm" = "extractive",
     preserveQuery = false,
+    options?: RunOptions,
   ): Promise<void> {
+    const preserveView = Boolean(options?.preserveView);
     this.searchAbort?.abort();
-    this.synthAbort?.abort();
+    if (!preserveView) this.synthAbort?.abort();
     const ctrl = new AbortController();
     this.searchAbort = ctrl;
+    this.markHistory(options?.history ?? (preserveView ? "skip" : "push"));
+    if (preserveView && options?.limit) this.resultLimit = options.limit;
+    else if (!preserveView) this.resultLimit = RESULT_PAGE_SIZE;
 
     this.activeTopic = topic;
-    if (!preserveQuery) {
+    if (!preserveQuery && !preserveView) {
       this.activeQuery = "";
       this.queryInput = "";
       this.searchData = null;
     }
-    this.searching = true;
-    this.synthLoading = true;
+    if (preserveView) this.loadingMore = true;
+    else this.searching = true;
+    if (!preserveView) this.synthLoading = true;
     this.searchError = null;
-    this.synthError = null;
-    this.focusMode = false;
-    this.activeCitation = null;
-    this.selectMode = false;
-    this.checkedIds = [];
-    this.docHistory = [];
-    this.liveStatus = "正在整理专题结论与列表";
+    if (!preserveView) this.synthError = null;
+    this.loadMoreError = null;
+    if (!preserveView) {
+      this.focusMode = false;
+      this.activeCitation = null;
+      this.selectMode = false;
+      this.checkedIds = [];
+      this.docHistory = [];
+    }
+    this.liveStatus = preserveView ? "正在加载更多文档" : "正在整理专题结论与列表";
 
     try {
       const res = await getFeed(topic, nextFilters, {
-        limit: 25,
+        limit: this.resultLimit,
         synthesisMode,
-        includeSynthesis: true,
+        includeSynthesis: !preserveView,
         signal: ctrl.signal,
       });
       if (ctrl.signal.aborted) return;
       this.feedData = res;
-      this.synthData = res.synthesis;
-      if (this.selectedDoc && !res.hits.some((h) => h.doc_id === this.selectedDoc?.doc_id)) {
+      if (!preserveView) this.synthData = res.synthesis;
+      if (!preserveView && this.selectedDoc && !res.hits.some((h) => h.doc_id === this.selectedDoc?.doc_id)) {
         this.selectedDoc = null;
       }
       this.liveStatus = `${res.topic_label}共约 ${res.total_candidates} 份文档`;
     } catch (err) {
       if (ctrl.signal.aborted) return;
       const msg = err instanceof Error ? err.message : "专题加载失败";
-      this.searchError = msg;
-      this.synthError = msg;
+      if (preserveView) this.loadMoreError = msg;
+      else {
+        this.searchError = msg;
+        this.synthError = msg;
+      }
       this.liveStatus = `专题加载失败：${msg}`;
     } finally {
       if (this.searchAbort === ctrl) {
         this.searching = false;
-        this.synthLoading = false;
+        this.loadingMore = false;
+        if (!preserveView) this.synthLoading = false;
       }
     }
   }
 
-  private async executeSearch(q: string, nextFilters: SearchFilters): Promise<void> {
+  private async executeSearch(q: string, nextFilters: SearchFilters, options?: RunOptions): Promise<void> {
     const trimmed = q.trim();
     if (!trimmed) return;
+    const preserveView = Boolean(options?.preserveView);
     this.searchAbort?.abort();
-    this.synthAbort?.abort();
+    if (!preserveView) this.synthAbort?.abort();
     const sCtrl = new AbortController();
     const syCtrl = new AbortController();
     this.searchAbort = sCtrl;
-    this.synthAbort = syCtrl;
+    if (!preserveView) this.synthAbort = syCtrl;
+    this.markHistory(options?.history ?? (preserveView ? "skip" : "push"));
+    if (preserveView && options?.limit) this.resultLimit = options.limit;
+    else if (!preserveView) this.resultLimit = RESULT_PAGE_SIZE;
 
-    this.recordRecentQuery(trimmed);
-    this.activeTopic = null;
-    this.feedData = null;
+    if (!preserveView && options?.history !== "skip") this.recordRecentQuery(trimmed);
+    if (!preserveView) {
+      this.activeTopic = null;
+      this.feedData = null;
+      this.focusMode = false;
+      this.synthData = null;
+      this.activeCitation = null;
+      this.selectMode = false;
+      this.checkedIds = [];
+      this.docHistory = [];
+    }
     this.activeQuery = trimmed;
     this.queryInput = trimmed;
-    this.searching = true;
-    this.synthLoading = true;
+    if (preserveView) this.loadingMore = true;
+    else this.searching = true;
+    if (!preserveView) this.synthLoading = true;
     this.searchError = null;
-    this.synthError = null;
-    this.focusMode = false;
-    this.synthData = null;
-    this.activeCitation = null;
-    this.selectMode = false;
-    this.checkedIds = [];
-    this.docHistory = [];
-    this.liveStatus = `正在检索“${trimmed}”并生成结论`;
+    if (!preserveView) this.synthError = null;
+    this.loadMoreError = null;
+    this.liveStatus = preserveView ? "正在加载更多结果" : `正在检索“${trimmed}”并生成结论`;
 
     const sTask = (async () => {
       try {
-        const res = await searchDocs(trimmed, nextFilters, 25, sCtrl.signal);
+        const res = await searchDocs(trimmed, nextFilters, this.resultLimit, sCtrl.signal);
         if (sCtrl.signal.aborted) return;
         this.searchData = res;
-        if (this.selectedDoc && !res.hits.some((h) => h.doc_id === this.selectedDoc?.doc_id)) {
+        if (!preserveView && this.selectedDoc && !res.hits.some((h) => h.doc_id === this.selectedDoc?.doc_id)) {
           this.selectedDoc = null;
         }
         this.liveStatus = `找到约 ${res.total_candidates} 份关于“${trimmed}”的文档`;
       } catch (err) {
         if (sCtrl.signal.aborted) return;
         const msg = err instanceof Error ? err.message : "搜索失败";
-        this.searchError = msg;
+        if (preserveView) this.loadMoreError = msg;
+        else this.searchError = msg;
       } finally {
-        if (this.searchAbort === sCtrl) this.searching = false;
+        if (this.searchAbort === sCtrl) {
+          this.searching = false;
+          this.loadingMore = false;
+        }
       }
     })();
 
-    const syTask = (async () => {
+    const syTask = preserveView
+      ? Promise.resolve()
+      : (async () => {
       try {
         const res = await synthesizeDocs(
           { query: trimmed, mode: "extractive", filters: nextFilters, top_k: 6 },
@@ -558,6 +724,7 @@ export class UstcApp extends LitElement {
     preferredTab: "text" | "pdf" | "relations" = "text",
     citationToFocus: SynthesisCitation | null = null,
     pushHistory = false,
+    options?: RunOptions,
   ): Promise<void> {
     this.docAbort?.abort();
     const ctrl = new AbortController();
@@ -581,6 +748,7 @@ export class UstcApp extends LitElement {
     try {
       const fullDoc = await getDocument(docIdOrKey, this.filters.backend, ctrl.signal);
       if (ctrl.signal.aborted) return;
+      this.markHistory(options?.history ?? "push");
       this.selectedDoc = fullDoc;
       const canPreviewPdf = Boolean(
         fullDoc.file_preview_url && (fullDoc.preview_mode === "pdf" || fullDoc.doc_type === "pdf"),
@@ -641,7 +809,7 @@ export class UstcApp extends LitElement {
     }
   }
 
-  private handleResetHome(): void {
+  private resetWorkspace(): void {
     this.searchAbort?.abort();
     this.synthAbort?.abort();
     this.docAbort?.abort();
@@ -653,6 +821,11 @@ export class UstcApp extends LitElement {
     this.synthData = null;
     this.searchError = null;
     this.synthError = null;
+    this.loadMoreError = null;
+    this.loadingMore = false;
+    this.searching = false;
+    this.synthLoading = false;
+    this.resultLimit = RESULT_PAGE_SIZE;
     this.selectedDoc = null;
     this.docError = null;
     this.docHistory = [];
@@ -662,6 +835,20 @@ export class UstcApp extends LitElement {
     this.checkedIds = [];
     this.filters = { ...DEFAULT_FILTERS, backend: this.filters.backend };
     this.liveStatus = "";
+  }
+
+  private handleResetHome(): void {
+    this.markHistory("push");
+    this.resetWorkspace();
+  }
+
+  private handleLoadMore(): void {
+    const hits = this.activeTopic ? this.feedData?.hits || [] : this.searchData?.hits || [];
+    const next = nextResultLimit(this.resultLimit, hits.length);
+    if (!next) return;
+    const options: RunOptions = { history: "skip", preserveView: true, limit: next };
+    if (this.activeTopic) void this.executeFeed(this.activeTopic, this.filters, "extractive", true, options);
+    else if (this.activeQuery) void this.executeSearch(this.activeQuery, this.filters, options);
   }
 
   private onGlobalKeydown = (e: KeyboardEvent): void => {
@@ -678,6 +865,7 @@ export class UstcApp extends LitElement {
       if (this.focusMode) {
         this.focusMode = false;
       } else if (this.selectedDoc) {
+        this.markHistory("push");
         this.selectedDoc = null;
         this.docHistory = [];
       }
@@ -706,10 +894,35 @@ export class UstcApp extends LitElement {
       const hit = activeHits[nextIdx];
       if (hit) {
         const canPreview = Boolean(hit.file_preview_url && (hit.preview_mode === "pdf" || hit.doc_type === "pdf"));
-        void this.openDocumentById(hit.doc_id || hit.row_key, canPreview ? "pdf" : "text", null, false);
+        void this.openDocumentById(hit.doc_id || hit.row_key, canPreview ? "pdf" : "text", null, false, {
+          history: this.selectedDoc ? "replace" : "push",
+        });
       }
     }
   };
+
+  private get snapshotLabel(): string {
+    return formatSnapshotDate(this.stats?.built_at);
+  }
+
+  private visibleHits(): DocumentItem[] {
+    return this.activeTopic ? this.feedData?.hits || [] : this.searchData?.hits || [];
+  }
+
+  private canRequestMore(): boolean {
+    if (this.searching || this.loadingMore || this.searchError) return false;
+    if (!this.activeQuery && !this.activeTopic) return false;
+    return nextResultLimit(this.resultLimit, this.visibleHits().length) !== null;
+  }
+
+  private loadMoreNote(): string | null {
+    const hits = this.visibleHits();
+    if (this.searching || this.loadingMore || this.searchError || hits.length === 0) return null;
+    if (nextResultLimit(this.resultLimit, hits.length) === null && hits.length >= this.resultLimit && this.resultLimit >= 50) {
+      return "已显示前 50 份。接口单次最多返回 50 份。";
+    }
+    return null;
+  }
 
   private getActiveFilterCount(): number {
     return (
@@ -843,7 +1056,7 @@ export class UstcApp extends LitElement {
           </main>
 
           <footer class="hero-footer">
-            覆盖教务处、研究生院、学工在线及各院系共 ${this.sources.length > 0 ? this.sources.length : "多个"} 个公开官网，仅供校内信息查询与核对原文
+            覆盖教务处、研究生院、学工在线及各院系共 ${this.sources.length > 0 ? this.sources.length : "多个"} 个校内信息源${this.snapshotLabel ? `，数据快照 ${this.snapshotLabel}` : ""}，仅供校内信息查询与核对原文
           </footer>
         </div>
         ${sourcesDialog}
@@ -890,6 +1103,7 @@ export class UstcApp extends LitElement {
             </div>
 
             <div class="topbar-right">
+              ${this.snapshotLabel ? html`<span class="snapshot">快照 ${this.snapshotLabel}</span>` : nothing}
               <md-text-button
                 @click=${() => {
                   this.sourcesOpen = true;
@@ -909,6 +1123,10 @@ export class UstcApp extends LitElement {
             .stats=${this.stats}
             .sources=${this.sources}
             .activeFilterCount=${activeFilterCount}
+            ?docOpen=${hasInspector}
+            @open-sources=${() => {
+              this.sourcesOpen = true;
+            }}
             @select-topic=${(e: CustomEvent<{ topic: FeedTopic }>) => {
               const nextF =
                 this.activeTopic === null && this.filters.sort_by === "relevance"
@@ -1023,6 +1241,11 @@ export class UstcApp extends LitElement {
                         )}
                       @synthesize-checked=${() => void this.triggerManualSynthesis("extractive", this.checkedIds)}
                       @reset-filters=${this.handleClearFilters}
+                      ?canLoadMore=${this.canRequestMore()}
+                      ?loadingMore=${this.loadingMore}
+                      .loadMoreError=${this.loadMoreError}
+                      .loadMoreNote=${this.loadMoreNote()}
+                      @load-more=${() => this.handleLoadMore()}
                       @retry-search=${() => {
                         if (this.activeTopic) {
                           void this.executeFeed(this.activeTopic, this.filters);
@@ -1079,6 +1302,7 @@ export class UstcApp extends LitElement {
                       }
                     }}
                     @close-doc=${() => {
+                      this.markHistory("push");
                       this.focusMode = false;
                       this.selectedDoc = null;
                       this.docError = null;

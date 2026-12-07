@@ -6,6 +6,7 @@ import "@material/web/button/text-button.js";
 import "@material/web/iconbutton/icon-button.js";
 import "@material/web/progress/linear-progress.js";
 import { formatDocType } from "../api";
+import { describeDeadline } from "../lib/view-model";
 import { iconClock, iconClose, iconDownload, iconSparkle } from "../lib/icons";
 import type { SynthesisCitation, SynthesisResponse } from "../types";
 
@@ -577,7 +578,10 @@ export class UstcOverviewCard extends LitElement {
                                 ${this.data.highlights.deadlines.map(
                                   (dl) => html`
                                     <li>
-                                      <span>${dl.text}</span>
+                                      <span>${describeDeadline(dl.text).label}</span>
+                                      ${describeDeadline(dl.text).kind === "plain"
+                                        ? nothing
+                                        : html`<span>原文：${dl.text}</span>`}
                                       <button
                                         type="button"
                                         class="link-btn"

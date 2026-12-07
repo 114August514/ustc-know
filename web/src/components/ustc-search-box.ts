@@ -48,7 +48,7 @@ export class UstcSearchBox extends LitElement {
     form:focus-within {
       background: var(--md-sys-color-surface);
       border-color: var(--md-sys-color-primary);
-      box-shadow: var(--ustc-shadow-search-hover);
+      box-shadow: var(--ustc-shadow-search);
     }
     .leading {
       display: inline-flex;

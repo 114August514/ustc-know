@@ -7,8 +7,9 @@ import "@material/web/chips/chip-set.js";
 import "@material/web/chips/filter-chip.js";
 import "@material/web/tabs/primary-tab.js";
 import "@material/web/tabs/tabs.js";
-import { DOC_KIND_LABELS, FEED_TOPIC_OPTIONS } from "../api";
-import { iconTune } from "../lib/icons";
+import { DEPT_TYPE_LABELS, DOC_KIND_LABELS, FEED_TOPIC_OPTIONS } from "../api";
+import { iconChevronRight, iconTune } from "../lib/icons";
+import { DEPT_TYPE_ORDER } from "../lib/view-model";
 import type { CorpusStats, FeedTopic, SearchFilters, SourceItem } from "../types";
 
 @customElement("ustc-topic-bar")
@@ -37,11 +38,47 @@ export class UstcTopicBar extends LitElement {
       justify-content: space-between;
       gap: 12px;
     }
+    .tabs-scroller {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+    }
     .tabs-wrap {
       flex: 1;
       min-width: 0;
       overflow-x: auto;
       scrollbar-width: none;
+    }
+    .tabs-fade {
+      position: absolute;
+      top: 0;
+      right: 28px;
+      width: 28px;
+      height: 100%;
+      pointer-events: none;
+      background: linear-gradient(90deg, transparent, var(--md-sys-color-surface));
+    }
+    .tabs-more {
+      flex-shrink: 0;
+      width: 28px;
+      height: 28px;
+      border: none;
+      border-radius: var(--md-sys-shape-corner-full);
+      background: var(--md-sys-color-surface-container-low);
+      color: var(--md-sys-color-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .tabs-more:hover {
+      background: var(--md-sys-color-surface-container-high);
+    }
+    .tabs-more:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 2px;
     }
     .tabs-wrap::-webkit-scrollbar {
       display: none;
@@ -149,8 +186,61 @@ export class UstcTopicBar extends LitElement {
   @property({ type: Object }) stats: CorpusStats | null = null;
   @property({ type: Array }) sources: SourceItem[] = [];
   @property({ type: Number }) activeFilterCount = 0;
+  @property({ type: Boolean }) docOpen = false;
 
   @state() private toolsOpen = false;
+  @state() private tabsCanScrollRight = false;
+
+  private tabsResize?: ResizeObserver;
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.tabsResize?.disconnect();
+  }
+
+  firstUpdated(): void {
+    const wrap = this.renderRoot.querySelector(".tabs-wrap");
+    if (wrap instanceof HTMLElement) {
+      this.tabsResize = new ResizeObserver(() => this.updateTabHint());
+      this.tabsResize.observe(wrap);
+    }
+    this.updateTabHint();
+  }
+
+  updated(changed: Map<string, unknown>): void {
+    if (changed.has("docOpen") && this.docOpen && this.toolsOpen) this.toolsOpen = false;
+    this.updateTabHint();
+  }
+
+  private updateTabHint(): void {
+    const wrap = this.renderRoot.querySelector(".tabs-wrap");
+    if (!(wrap instanceof HTMLElement)) return;
+    const canScroll = wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 4;
+    if (canScroll !== this.tabsCanScrollRight) this.tabsCanScrollRight = canScroll;
+  }
+
+  private scrollTabsForward(): void {
+    const wrap = this.renderRoot.querySelector(".tabs-wrap");
+    if (wrap instanceof HTMLElement) wrap.scrollBy({ left: 160, behavior: "smooth" });
+  }
+
+  private groupedSources(): Array<{ label: string; sites: SourceItem[] }> {
+    const buckets = new Map<string, SourceItem[]>();
+    for (const source of this.sources) {
+      const key = source.dept_type || "admin";
+      const list = buckets.get(key) ?? [];
+      list.push(source);
+      buckets.set(key, list);
+    }
+    const ordered = [
+      ...DEPT_TYPE_ORDER.filter((key) => buckets.has(key)),
+      ...[...buckets.keys()].filter((key) => !(DEPT_TYPE_ORDER as readonly string[]).includes(key)),
+    ];
+    return ordered.map((key) => ({
+      label: DEPT_TYPE_LABELS[key] || key,
+      sites: (buckets.get(key) ?? []).toSorted((a, b) => a.site_name.localeCompare(b.site_name, "zh-CN")),
+    }));
+  }
 
   private getTabEntries(): Array<{ id: string; label: string }> {
     const topicEntries = FEED_TOPIC_OPTIONS.map((o) => ({ id: o.key, label: o.shortLabel }));
@@ -205,20 +295,30 @@ export class UstcTopicBar extends LitElement {
   render() {
     const entries = this.getTabEntries();
     const selectedIndex = this.getSelectedIndex();
-    const sortedSites = this.sources.toSorted((a, b) => b.total_docs - a.total_docs);
+    const siteGroups = this.groupedSources();
 
     return html`
       <div class="bar-inner">
-        <div class="tabs-wrap">
-          <md-tabs
-            aria-label="专题场景切换"
-            .activeTabIndex=${selectedIndex}
-            @change=${this.handleTabChange}
-          >
-            ${entries.map(
-              (tab) => html`<md-primary-tab id=${`tab-${tab.id}`}>${tab.label}</md-primary-tab>`,
-            )}
-          </md-tabs>
+        <div class="tabs-scroller">
+          <div class="tabs-wrap" @scroll=${this.updateTabHint}>
+            <md-tabs
+              aria-label="专题场景切换"
+              .activeTabIndex=${selectedIndex}
+              @change=${this.handleTabChange}
+            >
+              ${entries.map(
+                (tab) => html`<md-primary-tab id=${`tab-${tab.id}`}>${tab.label}</md-primary-tab>`,
+              )}
+            </md-tabs>
+          </div>
+          ${this.tabsCanScrollRight
+            ? html`
+                <span class="tabs-fade" aria-hidden="true"></span>
+                <button type="button" class="tabs-more" aria-label="向右查看更多专题" @click=${this.scrollTabsForward}>
+                  ${iconChevronRight()}
+                </button>
+              `
+            : nothing}
         </div>
 
         <md-text-button
@@ -247,10 +347,22 @@ export class UstcTopicBar extends LitElement {
                     @change=${(e: Event) => this.emitFilter("site_id", (e.target as HTMLSelectElement).value)}
                   >
                     <option value="">全部院系与部门</option>
-                    ${sortedSites.map(
-                      (s) => html`<option value=${s.site_id}>${s.site_name} (${s.total_docs})</option>`,
+                    ${siteGroups.map(
+                      (group) => html`
+                        <optgroup label=${`${group.label}（${group.sites.length}）`}>
+                          ${group.sites.map(
+                            (site) => html`<option value=${site.site_id}>${site.site_name}（${site.total_docs}）</option>`,
+                          )}
+                        </optgroup>
+                      `,
                     )}
                   </select>
+                  <md-text-button
+                    @click=${() =>
+                      this.dispatchEvent(new CustomEvent("open-sources", { bubbles: true, composed: true }))}
+                  >
+                    查找站点
+                  </md-text-button>
 
                   <select
                     aria-label="按文档类别筛选"

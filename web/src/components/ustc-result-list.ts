@@ -4,9 +4,11 @@ import "@material/web/button/filled-tonal-button.js";
 import "@material/web/button/outlined-button.js";
 import "@material/web/button/text-button.js";
 import "@material/web/checkbox/checkbox.js";
+import "@material/web/progress/linear-progress.js";
 import { DOC_KIND_LABELS, formatDocType } from "../api";
 import { renderHighlighted } from "../lib/highlight";
 import { iconAttach, iconClock, iconDownload } from "../lib/icons";
+import { describeDeadline } from "../lib/view-model";
 import type { DocumentItem } from "../types";
 
 const PARSE_STATUS_TEXT: Record<string, string> = {
@@ -291,6 +293,39 @@ export class UstcResultList extends LitElement {
       color: var(--md-sys-color-primary);
       flex-shrink: 0;
     }
+    .deadline-row.past,
+    .deadline-row.undated,
+    .deadline-row.incomplete,
+    .deadline-row.plain {
+      color: var(--md-sys-color-on-surface-variant);
+      font-weight: 400;
+    }
+    .deadline-row.past .clock,
+    .deadline-row.undated .clock,
+    .deadline-row.incomplete .clock,
+    .deadline-row.plain .clock {
+      color: var(--md-sys-color-on-surface-variant);
+    }
+    .access-note {
+      margin: 6px 0 0;
+      font-size: 0.75rem;
+      line-height: 1.5;
+      color: var(--md-sys-color-on-surface-variant);
+    }
+    .load-more {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 8px;
+      font-size: 0.8125rem;
+      color: var(--md-sys-color-on-surface-variant);
+    }
+    md-linear-progress {
+      width: 100%;
+      --md-linear-progress-active-indicator-color: var(--md-sys-color-primary);
+    }
     .deadline-text {
       flex: 1;
       min-width: 0;
@@ -387,6 +422,10 @@ export class UstcResultList extends LitElement {
   @property({ type: Boolean }) selectMode = false;
   @property({ type: String }) selectedDocId: string | null = null;
   @property({ type: Array }) checkedIds: string[] = [];
+  @property({ type: Boolean }) canLoadMore = false;
+  @property({ type: Boolean }) loadingMore = false;
+  @property({ type: String }) loadMoreError: string | null = null;
+  @property({ type: String }) loadMoreNote: string | null = null;
 
   private openHit(hit: DocumentItem): void {
     const canPreview = Boolean(hit.file_preview_url && (hit.preview_mode === "pdf" || hit.doc_type === "pdf"));
@@ -491,7 +530,7 @@ export class UstcResultList extends LitElement {
         </div>
       </div>
 
-      ${this.loading
+      ${this.loading && !this.loadingMore
         ? html`
             <div class="shimmer-list" aria-busy="true">
               ${[1, 2, 3, 4].map(
@@ -507,7 +546,7 @@ export class UstcResultList extends LitElement {
           `
         : nothing}
 
-      ${!this.loading && this.error
+      ${!this.loading && !this.loadingMore && this.error
         ? html`
             <div class="state-box error" role="alert">
               <div>
@@ -524,7 +563,7 @@ export class UstcResultList extends LitElement {
           `
         : nothing}
 
-      ${!this.loading && !this.error && this.hits.length === 0
+      ${!this.loading && !this.loadingMore && !this.error && this.hits.length === 0
         ? html`
             <div class="state-box">
               <h2>没有找到符合条件的文档</h2>
@@ -547,7 +586,7 @@ export class UstcResultList extends LitElement {
           `
         : nothing}
 
-      ${!this.loading && !this.error && this.hits.length > 0
+      ${(!this.loading || this.loadingMore) && !this.error && this.hits.length > 0
         ? html`
             ${missingFromAll.length > 0
               ? html`
@@ -577,6 +616,7 @@ export class UstcResultList extends LitElement {
                         (t) => !hitMatchedSet.has(t.toLowerCase()) && !missingFromAllSet.has(t.toLowerCase()),
                       )
                     : [];
+                const deadline = hit.deadlines && hit.deadlines.length > 0 ? describeDeadline(hit.deadlines[0]) : null;
 
                 return html`
                   <li
@@ -645,13 +685,16 @@ export class UstcResultList extends LitElement {
                             : nothing}
                         </div>
 
-                        ${hit.deadlines && hit.deadlines.length > 0
+                        ${deadline
                           ? html`
-                              <p class="deadline-row">
+                              <p class="deadline-row ${deadline.kind}" title=${hit.deadlines?.[0] || ""}>
                                 <span class="clock">${iconClock()}</span>
-                                <span class="deadline-text">${hit.deadlines[0]}</span>
+                                <span class="deadline-text">${deadline.label}</span>
                               </p>
                             `
+                          : nothing}
+                        ${hit.access_note
+                          ? html`<p class="access-note">${hit.access_note}</p>`
                           : nothing}
 
                         ${hit.snippet
@@ -733,6 +776,27 @@ export class UstcResultList extends LitElement {
                 `;
               })}
             </ul>
+            ${this.loadingMore
+              ? html`<md-linear-progress indeterminate aria-label="正在加载更多结果"></md-linear-progress>`
+              : nothing}
+            ${this.loadMoreError
+              ? html`<div class="load-more" role="alert"><span>继续加载失败：${this.loadMoreError}</span></div>`
+              : nothing}
+            ${this.canLoadMore
+              ? html`
+                  <div class="load-more">
+                    <md-outlined-button
+                      ?disabled=${this.loadingMore}
+                      @click=${() =>
+                        this.dispatchEvent(new CustomEvent("load-more", { bubbles: true, composed: true }))}
+                    >
+                      ${this.loadingMore ? "正在加载" : "加载更多"}
+                    </md-outlined-button>
+                  </div>
+                `
+              : this.loadMoreNote
+                ? html`<div class="load-more">${this.loadMoreNote}</div>`
+                : nothing}
           `
         : nothing}
     `;
