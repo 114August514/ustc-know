@@ -32,11 +32,19 @@ export class UstcTopicBar extends LitElement {
     .bar-inner {
       max-width: 1280px;
       margin: 0 auto;
-      padding: 0 16px;
+      padding: 0 12px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+    }
+    @media (min-width: 1024px) {
+      .bar-inner {
+        margin: 0 0 0 max(0px, calc((100vw - 1280px) / 2));
+        width: min(100%, 1280px);
+        padding-left: 166px;
+        padding-right: 24px;
+      }
     }
     .tabs-scroller {
       position: relative;
@@ -129,7 +137,7 @@ export class UstcTopicBar extends LitElement {
     .tools-drawer {
       background: var(--md-sys-color-surface-container-low);
       border-top: 1px solid var(--md-sys-color-outline-variant);
-      padding: 10px 16px;
+      padding: 10px 12px;
     }
     .tools-inner {
       max-width: 1280px;
@@ -138,6 +146,17 @@ export class UstcTopicBar extends LitElement {
       flex-wrap: wrap;
       align-items: center;
       gap: 10px 14px;
+    }
+    @media (min-width: 1024px) {
+      .tools-drawer {
+        padding: 10px 0;
+      }
+      .tools-inner {
+        margin: 0 0 0 max(0px, calc((100vw - 1280px) / 2));
+        width: min(100%, 1280px);
+        padding-left: 180px;
+        padding-right: 24px;
+      }
     }
     .select-group {
       display: flex;
@@ -255,10 +274,16 @@ export class UstcTopicBar extends LitElement {
     if (wrap instanceof HTMLElement) wrap.scrollBy({ left: delta, behavior: "smooth" });
   }
 
-  private groupedSources(): Array<{ label: string; sites: SourceItem[] }> {
+  private get isSearchMode(): boolean {
+    return Boolean(this.activeQuery && !this.activeTopic);
+  }
+
+  private groupedSources(): Array<{ key: string; label: string; sites: SourceItem[] }> {
+    const activeDept = this.filters.dept_type;
     const buckets = new Map<string, SourceItem[]>();
     for (const source of this.sources) {
       const key = source.dept_type || "admin";
+      if (activeDept && key !== activeDept && source.site_id !== this.filters.site_id) continue;
       const list = buckets.get(key) ?? [];
       list.push(source);
       buckets.set(key, list);
@@ -268,22 +293,28 @@ export class UstcTopicBar extends LitElement {
       ...[...buckets.keys()].filter((key) => !(DEPT_TYPE_ORDER as readonly string[]).includes(key)),
     ];
     return ordered.map((key) => ({
+      key,
       label: DEPT_TYPE_LABELS[key] || key,
       sites: (buckets.get(key) ?? []).toSorted((a, b) => a.site_name.localeCompare(b.site_name, "zh-CN")),
     }));
   }
 
   private getTabEntries(): Array<{ id: string; label: string }> {
-    const topicEntries = FEED_TOPIC_OPTIONS.map((o) => ({ id: o.key, label: o.shortLabel }));
-    if (this.activeQuery) {
-      return [{ id: "__search__", label: "搜索结果" }, ...topicEntries];
+    if (this.isSearchMode) {
+      return [
+        { id: "", label: "全部来源" },
+        ...DEPT_TYPE_ORDER.map((key) => ({ id: key, label: DEPT_TYPE_LABELS[key] || key })),
+      ];
     }
-    return topicEntries;
+    return FEED_TOPIC_OPTIONS.map((o) => ({ id: o.key, label: o.shortLabel }));
   }
 
   private getSelectedIndex(): number {
     const entries = this.getTabEntries();
-    if (this.activeQuery && !this.activeTopic) return 0;
+    if (this.isSearchMode) {
+      const idx = entries.findIndex((e) => e.id === (this.filters.dept_type || ""));
+      return idx >= 0 ? idx : 0;
+    }
     const idx = entries.findIndex((e) => e.id === this.activeTopic);
     return idx >= 0 ? idx : 0;
   }
@@ -294,10 +325,11 @@ export class UstcTopicBar extends LitElement {
     const entries = this.getTabEntries();
     if (idx < 0 || idx >= entries.length) return;
     const entry = entries[idx];
-    if (entry.id === "__search__") {
-      if (this.activeQuery && this.activeTopic !== null) {
-        this.dispatchEvent(new CustomEvent("return-search", { bubbles: true, composed: true }));
-      }
+    if (this.isSearchMode) {
+      if (entry.id === (this.filters.dept_type || "")) return;
+      this.dispatchEvent(
+        new CustomEvent("select-dept-type", { detail: { deptType: entry.id }, bubbles: true, composed: true }),
+      );
       return;
     }
     const nextTopic = entry.id as FeedTopic;
@@ -341,12 +373,12 @@ export class UstcTopicBar extends LitElement {
             : nothing}
           <div class="tabs-wrap" @scroll=${this.scheduleTabHint}>
             <md-tabs
-              aria-label="专题场景切换"
+              aria-label=${this.isSearchMode ? "按信息来源分类筛选" : "专题场景切换"}
               .activeTabIndex=${selectedIndex}
               @change=${this.handleTabChange}
             >
               ${entries.map(
-                (tab) => html`<md-primary-tab id=${`tab-${tab.id}`}>${tab.label}</md-primary-tab>`,
+                (tab) => html`<md-primary-tab id=${`tab-${tab.id || "all-sources"}`}>${tab.label}</md-primary-tab>`,
               )}
             </md-tabs>
           </div>
@@ -380,17 +412,49 @@ export class UstcTopicBar extends LitElement {
             <div class="tools-drawer">
               <div class="tools-inner">
                 <div class="select-group">
+                  ${!this.isSearchMode
+                    ? html`
+                        <select
+                          aria-label="按信息来源分类筛选"
+                          .value=${this.filters.dept_type}
+                          @change=${(e: Event) =>
+                            this.dispatchEvent(
+                              new CustomEvent("select-dept-type", {
+                                detail: { deptType: (e.target as HTMLSelectElement).value },
+                                bubbles: true,
+                                composed: true,
+                              }),
+                            )}
+                        >
+                          <option value="" ?selected=${this.filters.dept_type === ""}>全部来源分类</option>
+                          ${DEPT_TYPE_ORDER.map(
+                            (key) =>
+                              html`<option value=${key} ?selected=${this.filters.dept_type === key}>
+                                ${DEPT_TYPE_LABELS[key] || key}
+                              </option>`,
+                          )}
+                        </select>
+                      `
+                    : nothing}
+
                   <select
                     aria-label="按院系或部门筛选"
                     .value=${this.filters.site_id}
                     @change=${(e: Event) => this.emitFilter("site_id", (e.target as HTMLSelectElement).value)}
                   >
-                    <option value="">全部院系与部门</option>
+                    <option value="" ?selected=${this.filters.site_id === ""}>
+                      ${this.filters.dept_type
+                        ? `全部${DEPT_TYPE_LABELS[this.filters.dept_type] || "来源"}`
+                        : "全部院系与部门"}
+                    </option>
                     ${siteGroups.map(
                       (group) => html`
                         <optgroup label=${`${group.label}（${group.sites.length}）`}>
                           ${group.sites.map(
-                            (site) => html`<option value=${site.site_id}>${site.site_name}（${site.total_docs}）</option>`,
+                            (site) =>
+                              html`<option value=${site.site_id} ?selected=${this.filters.site_id === site.site_id}>
+                                ${site.site_name}（${site.total_docs}）
+                              </option>`,
                           )}
                         </optgroup>
                       `,
@@ -408,10 +472,13 @@ export class UstcTopicBar extends LitElement {
                     .value=${this.filters.doc_kind}
                     @change=${(e: Event) => this.emitFilter("doc_kind", (e.target as HTMLSelectElement).value)}
                   >
-                    <option value="">全部类别</option>
+                    <option value="" ?selected=${this.filters.doc_kind === ""}>全部类别</option>
                     ${Object.entries(DOC_KIND_LABELS)
                       .filter(([k]) => k !== "general")
-                      .map(([k, label]) => html`<option value=${k}>${label}</option>`)}
+                      .map(
+                        ([k, label]) =>
+                          html`<option value=${k} ?selected=${this.filters.doc_kind === k}>${label}</option>`,
+                      )}
                   </select>
 
                   <select
@@ -419,11 +486,11 @@ export class UstcTopicBar extends LitElement {
                     .value=${this.filters.doc_type}
                     @change=${(e: Event) => this.emitFilter("doc_type", (e.target as HTMLSelectElement).value)}
                   >
-                    <option value="">全部格式</option>
-                    <option value="pdf">PDF 文件</option>
-                    <option value="docx,doc">Word 文档</option>
-                    <option value="xlsx,xls">Excel 表格</option>
-                    <option value="html">校内网页</option>
+                    <option value="" ?selected=${this.filters.doc_type === ""}>全部格式</option>
+                    <option value="pdf" ?selected=${this.filters.doc_type === "pdf"}>PDF 文件</option>
+                    <option value="docx,doc" ?selected=${this.filters.doc_type === "docx,doc"}>Word 文档</option>
+                    <option value="xlsx,xls" ?selected=${this.filters.doc_type === "xlsx,xls"}>Excel 表格</option>
+                    <option value="html" ?selected=${this.filters.doc_type === "html"}>校内网页</option>
                   </select>
 
                   <input

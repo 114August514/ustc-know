@@ -314,6 +314,24 @@ export class UstcApp extends LitElement {
       align-items: center;
       gap: 14px;
     }
+    @media (min-width: 1024px) {
+      .topbar-inner {
+        margin: 0 0 0 max(0px, calc((100vw - 1280px) / 2));
+        width: min(100%, 1280px);
+        padding: 10px 24px;
+        display: grid;
+        grid-template-columns: 140px minmax(0, 680px) minmax(0, 1fr);
+        align-items: center;
+        gap: 16px;
+      }
+      .topbar-search {
+        max-width: none;
+      }
+      .topbar-right {
+        justify-self: end;
+        margin-left: 0;
+      }
+    }
     .logo-home {
       display: inline-flex;
       align-items: center;
@@ -377,13 +395,31 @@ export class UstcApp extends LitElement {
       overflow-x: clip;
       padding: 18px 20px 36px;
     }
+    .results-track {
+      width: 100%;
+    }
     .results-column {
-      max-width: 760px;
+      max-width: 720px;
       width: 100%;
       margin: 0 auto;
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       gap: 16px;
+    }
+    @media (min-width: 1024px) {
+      main.workspace-body:not(.split) .results-scroll {
+        padding: 18px 0 36px;
+      }
+      main.workspace-body:not(.split) .results-track {
+        max-width: 1280px;
+        margin: 0 0 0 max(0px, calc((100vw - 1280px) / 2));
+        width: min(100%, 1280px);
+        padding-left: 180px;
+        padding-right: 24px;
+      }
+      main.workspace-body:not(.split) .results-column {
+        margin: 0;
+      }
     }
     .inspector-slot {
       height: 100%;
@@ -440,7 +476,9 @@ export class UstcApp extends LitElement {
   @state() private synthData: SynthesisResponse | null = null;
   @state() private synthLoading = false;
   @state() private synthError: string | null = null;
+  @state() private overviewDismissed = false;
   @state() private activeCitation: SynthesisCitation | null = null;
+  @state() private pendingNavDocId: string | null = null;
   @state() private liveStatus = "";
   @state() private resultLimit = RESULT_PAGE_SIZE;
   @state() private loadingMore = false;
@@ -464,6 +502,7 @@ export class UstcApp extends LitElement {
   private searchAbort?: AbortController;
   private synthAbort?: AbortController;
   private docAbort?: AbortController;
+  private keyboardNavTimer: number | null = null;
   private lastDocRequest: {
     id: string;
     tab: "text" | "pdf" | "relations";
@@ -488,6 +527,15 @@ export class UstcApp extends LitElement {
     this.searchAbort?.abort();
     this.synthAbort?.abort();
     this.docAbort?.abort();
+    this.clearKeyboardNavTimer();
+  }
+
+  private clearKeyboardNavTimer(): void {
+    if (this.keyboardNavTimer !== null) {
+      window.clearTimeout(this.keyboardNavTimer);
+      this.keyboardNavTimer = null;
+    }
+    this.pendingNavDocId = null;
   }
 
   updated(): void {
@@ -515,6 +563,7 @@ export class UstcApp extends LitElement {
       q: this.activeQuery,
       topic: this.activeTopic,
       site: this.filters.site_id,
+      deptType: this.filters.dept_type,
       docKind: this.filters.doc_kind,
       year: this.filters.year,
       doc: this.selectedDoc?.doc_id || "",
@@ -535,7 +584,7 @@ export class UstcApp extends LitElement {
     if (rawParams.get("debug") === "1") this.debugMode = true;
     const initial = readViewLocation(window.location.search);
     const metadata = this.refreshMetadata(this.filters.backend);
-    if (initial.q || initial.topic || initial.doc || initial.site || initial.docKind || initial.year) {
+    if (initial.q || initial.topic || initial.doc || initial.site || initial.deptType || initial.docKind || initial.year) {
       await this.restoreLocation(initial);
     }
     this.suspendHistory = false;
@@ -549,7 +598,7 @@ export class UstcApp extends LitElement {
 
   private async restoreLocation(loc: ViewLocation): Promise<void> {
     const canonical =
-      !loc.q && !loc.topic && (loc.doc || loc.site || loc.docKind || loc.year)
+      !loc.q && !loc.topic && (loc.doc || loc.site || loc.deptType || loc.docKind || loc.year)
         ? { ...loc, topic: "all" as const }
         : loc;
     const current = this.currentLocation();
@@ -558,6 +607,7 @@ export class UstcApp extends LitElement {
       current.q === canonical.q &&
       current.topic === canonical.topic &&
       current.site === canonical.site &&
+      current.deptType === canonical.deptType &&
       current.docKind === canonical.docKind &&
       current.year === canonical.year &&
       Boolean(this.searchData || this.feedData);
@@ -579,6 +629,7 @@ export class UstcApp extends LitElement {
         ...DEFAULT_FILTERS,
         backend: this.filters.backend,
         site_id: canonical.site,
+        dept_type: canonical.deptType,
         doc_kind: canonical.docKind,
         year: canonical.year,
         sort_by: canonical.topic ? "newest" : "relevance",
@@ -638,6 +689,8 @@ export class UstcApp extends LitElement {
     options?: RunOptions,
   ): Promise<void> {
     const preserveView = Boolean(options?.preserveView);
+    const shouldSynthesize = !preserveView && !this.overviewDismissed;
+    this.clearKeyboardNavTimer();
     this.searchAbort?.abort();
     if (!preserveView) this.synthAbort?.abort();
     const ctrl = new AbortController();
@@ -654,7 +707,11 @@ export class UstcApp extends LitElement {
     }
     if (preserveView) this.loadingMore = true;
     else this.searching = true;
-    if (!preserveView) this.synthLoading = true;
+    if (shouldSynthesize) this.synthLoading = true;
+    else if (!preserveView) {
+      this.synthLoading = false;
+      this.synthData = null;
+    }
     this.searchError = null;
     if (!preserveView) this.synthError = null;
     this.loadMoreError = null;
@@ -671,12 +728,12 @@ export class UstcApp extends LitElement {
       const res = await getFeed(topic, nextFilters, {
         limit: this.resultLimit,
         synthesisMode,
-        includeSynthesis: !preserveView,
+        includeSynthesis: shouldSynthesize,
         signal: ctrl.signal,
       });
       if (ctrl.signal.aborted) return;
       this.feedData = res;
-      if (!preserveView) this.synthData = res.synthesis;
+      if (shouldSynthesize) this.synthData = res.synthesis;
       if (!preserveView && this.selectedDoc && !res.hits.some((h) => h.doc_id === this.selectedDoc?.doc_id)) {
         this.selectedDoc = null;
       }
@@ -703,12 +760,17 @@ export class UstcApp extends LitElement {
     const trimmed = q.trim();
     if (!trimmed) return;
     const preserveView = Boolean(options?.preserveView);
+    if (!preserveView && trimmed !== this.activeQuery) {
+      this.overviewDismissed = false;
+    }
+    const shouldSynthesize = !preserveView && !this.overviewDismissed;
+    this.clearKeyboardNavTimer();
     this.searchAbort?.abort();
     if (!preserveView) this.synthAbort?.abort();
     const sCtrl = new AbortController();
     const syCtrl = new AbortController();
     this.searchAbort = sCtrl;
-    if (!preserveView) this.synthAbort = syCtrl;
+    if (shouldSynthesize) this.synthAbort = syCtrl;
     this.markHistory(options?.history ?? (preserveView ? "skip" : "push"));
     if (preserveView && options?.limit) this.resultLimit = options.limit;
     else if (!preserveView) this.resultLimit = RESULT_PAGE_SIZE;
@@ -728,7 +790,8 @@ export class UstcApp extends LitElement {
     this.queryInput = trimmed;
     if (preserveView) this.loadingMore = true;
     else this.searching = true;
-    if (!preserveView) this.synthLoading = true;
+    if (shouldSynthesize) this.synthLoading = true;
+    else if (!preserveView) this.synthLoading = false;
     this.searchError = null;
     if (!preserveView) this.synthError = null;
     this.loadMoreError = null;
@@ -756,7 +819,7 @@ export class UstcApp extends LitElement {
       }
     })();
 
-    const syTask = preserveView
+    const syTask = !shouldSynthesize
       ? Promise.resolve()
       : (async () => {
       try {
@@ -781,6 +844,7 @@ export class UstcApp extends LitElement {
     mode: "extractive" | "llm",
     explicitIds?: string[],
   ): Promise<void> {
+    this.overviewDismissed = false;
     if (this.activeTopic) {
       await this.executeFeed(this.activeTopic, this.filters, mode);
       return;
@@ -814,6 +878,7 @@ export class UstcApp extends LitElement {
     pushHistory = false,
     options?: RunOptions,
   ): Promise<void> {
+    this.clearKeyboardNavTimer();
     this.docAbort?.abort();
     const ctrl = new AbortController();
     this.docAbort = ctrl;
@@ -872,10 +937,32 @@ export class UstcApp extends LitElement {
 
   private handleUpdateFilter<K extends keyof SearchFilters>(key: K, value: SearchFilters[K]): void {
     const next = { ...this.filters, [key]: value };
+    if (key === "site_id" && typeof value === "string" && value && next.dept_type) {
+      const matched = this.sources.find((s) => s.site_id === value);
+      if (matched && matched.dept_type && matched.dept_type !== next.dept_type) {
+        next.dept_type = "";
+      }
+    }
     this.filters = next;
     if (key === "backend") {
       void this.refreshMetadata(value as BackendMode);
     }
+    if (this.activeTopic) {
+      void this.executeFeed(this.activeTopic, next, "extractive", Boolean(this.activeQuery));
+    } else if (this.activeQuery) {
+      void this.executeSearch(this.activeQuery, next);
+    }
+  }
+
+  private handleSelectDeptType(deptType: string): void {
+    const next = { ...this.filters, dept_type: deptType };
+    if (deptType && next.site_id) {
+      const matched = this.sources.find((s) => s.site_id === next.site_id);
+      if (!matched || matched.dept_type !== deptType) {
+        next.site_id = "";
+      }
+    }
+    this.filters = next;
     if (this.activeTopic) {
       void this.executeFeed(this.activeTopic, next, "extractive", Boolean(this.activeQuery));
     } else if (this.activeQuery) {
@@ -908,6 +995,7 @@ export class UstcApp extends LitElement {
   }
 
   private resetWorkspace(): void {
+    this.clearKeyboardNavTimer();
     this.searchAbort?.abort();
     this.synthAbort?.abort();
     this.docAbort?.abort();
@@ -917,6 +1005,7 @@ export class UstcApp extends LitElement {
     this.feedData = null;
     this.searchData = null;
     this.synthData = null;
+    this.overviewDismissed = false;
     this.searchError = null;
     this.synthError = null;
     this.loadMoreError = null;
@@ -979,9 +1068,8 @@ export class UstcApp extends LitElement {
     const activeHits = this.activeTopic ? this.feedData?.hits || [] : this.searchData?.hits || [];
     if ((e.key === "j" || e.key === "k") && activeHits.length > 0) {
       e.preventDefault();
-      const curIdx = this.selectedDoc
-        ? activeHits.findIndex((h) => h.doc_id === this.selectedDoc?.doc_id)
-        : -1;
+      const anchorId = this.pendingNavDocId || this.selectedDoc?.doc_id || null;
+      const curIdx = anchorId ? activeHits.findIndex((h) => h.doc_id === anchorId) : -1;
       const nextIdx =
         e.key === "j"
           ? Math.min(activeHits.length - 1, curIdx + 1)
@@ -990,10 +1078,18 @@ export class UstcApp extends LitElement {
             : curIdx - 1;
       const hit = activeHits[nextIdx];
       if (hit) {
+        const targetId = hit.doc_id || hit.row_key;
         const canPreview = Boolean(hit.file_preview_url && (hit.preview_mode === "pdf" || hit.doc_type === "pdf"));
-        void this.openDocumentById(hit.doc_id || hit.row_key, canPreview ? "pdf" : "text", null, false, {
-          history: this.selectedDoc ? "replace" : "push",
-        });
+        const historyMode = this.selectedDoc ? "replace" : "push";
+        if (this.keyboardNavTimer !== null) window.clearTimeout(this.keyboardNavTimer);
+        this.pendingNavDocId = targetId;
+        this.keyboardNavTimer = window.setTimeout(() => {
+          this.keyboardNavTimer = null;
+          this.pendingNavDocId = null;
+          void this.openDocumentById(targetId, canPreview ? "pdf" : "text", null, false, {
+            history: historyMode,
+          });
+        }, 120);
       }
     }
   };
@@ -1040,13 +1136,12 @@ export class UstcApp extends LitElement {
   private getActiveFilterCount(): number {
     return (
       (this.filters.site_id ? 1 : 0) +
-      (this.filters.dept_type ? 1 : 0) +
+      (this.filters.dept_type && this.activeTopic !== null ? 1 : 0) +
       (this.filters.doc_type ? 1 : 0) +
       (this.filters.doc_kind ? 1 : 0) +
       (this.filters.year.trim() ? 1 : 0) +
       (this.filters.opportunity_only ? 1 : 0) +
-      (this.filters.attachments_only ? 1 : 0) +
-      (this.filters.sort_by === "newest" && !this.activeTopic ? 1 : 0)
+      (this.filters.attachments_only ? 1 : 0)
     );
   }
 
@@ -1067,9 +1162,15 @@ export class UstcApp extends LitElement {
         @change-backend=${(e: CustomEvent<{ mode: BackendMode }>) =>
           this.handleUpdateFilter("backend", e.detail.mode)}
         @select-site=${(e: CustomEvent<{ siteId: string }>) => {
+          const matched = this.sources.find((s) => s.site_id === e.detail.siteId);
+          const nextDept =
+            this.filters.dept_type && matched && matched.dept_type !== this.filters.dept_type
+              ? ""
+              : this.filters.dept_type;
           const next = {
             ...this.filters,
             site_id: e.detail.siteId,
+            dept_type: nextDept,
             sort_by: this.activeQuery && !this.activeTopic ? this.filters.sort_by : ("newest" as const),
           };
           this.filters = next;
@@ -1248,20 +1349,15 @@ export class UstcApp extends LitElement {
             .activeFilterCount=${activeFilterCount}
             ?docOpen=${hasInspector}
             @open-sources=${(e: Event) => this.openSourcesDialog("sources", e)}
+            @select-dept-type=${(e: CustomEvent<{ deptType: string }>) =>
+              this.handleSelectDeptType(e.detail.deptType)}
             @select-topic=${(e: CustomEvent<{ topic: FeedTopic }>) => {
               const nextF =
                 this.activeTopic === null && this.filters.sort_by === "relevance"
                   ? { ...this.filters, sort_by: "newest" as const }
                   : this.filters;
               if (nextF !== this.filters) this.filters = nextF;
-              void this.executeFeed(e.detail.topic, nextF, "extractive", Boolean(this.activeQuery));
-            }}
-            @return-search=${() => {
-              if (this.activeQuery) {
-                const nextF = { ...this.filters, sort_by: "relevance" as const };
-                this.filters = nextF;
-                void this.executeSearch(this.activeQuery, nextF);
-              }
+              void this.executeFeed(e.detail.topic, nextF, "extractive", false);
             }}
             @update-filter=${(
               e: CustomEvent<{ key: keyof SearchFilters; value: SearchFilters[keyof SearchFilters] }>,
@@ -1274,6 +1370,7 @@ export class UstcApp extends LitElement {
           ${!(hasInspector && this.focusMode)
             ? html`
                 <div class="results-scroll ${hasInspector ? "mobile-hidden" : ""}">
+                  <div class="results-track">
                   <div class="results-column">
                     <h1 class="sr-only">
                       ${this.activeTopic
@@ -1335,6 +1432,9 @@ export class UstcApp extends LitElement {
                                 this.checkedIds.length > 0 ? this.checkedIds : undefined,
                               )}
                             @close-panel=${() => {
+                              this.overviewDismissed = true;
+                              this.synthAbort?.abort();
+                              this.synthLoading = false;
                               this.synthData = null;
                               this.synthError = null;
                               this.activeCitation = null;
@@ -1352,15 +1452,21 @@ export class UstcApp extends LitElement {
                       ?loading=${this.searching}
                       .error=${this.searchError}
                       ?hasSynthesis=${hasSynthesis}
-                      ?hasActiveFilters=${activeFilterCount > 0}
+                      ?hasActiveFilters=${activeFilterCount > 0 || Boolean(this.filters.dept_type)}
                       .activeFilterChips=${activeFilterChips}
+                      .sortBy=${this.filters.sort_by}
+                      ?showSortToggle=${!this.activeTopic}
                       ?selectMode=${this.selectMode}
-                      .selectedDocId=${this.selectedDoc?.doc_id || null}
+                      .selectedDocId=${this.pendingNavDocId || this.selectedDoc?.doc_id || null}
                       .checkedIds=${this.checkedIds}
+                      @toggle-sort=${() =>
+                        this.handleUpdateFilter("sort_by", this.filters.sort_by === "newest" ? "relevance" : "newest")}
                       @remove-filter=${(e: CustomEvent<{ key: ActiveFilterChip["key"] }>) =>
                         this.handleRemoveFilter(e.detail.key)}
                       @filter-site=${(e: CustomEvent<{ siteId: string }>) =>
                         this.handleUpdateFilter("site_id", e.detail.siteId)}
+                      @filter-dept-type=${(e: CustomEvent<{ deptType: string }>) =>
+                        this.handleSelectDeptType(e.detail.deptType)}
                       @toggle-select-mode=${() => {
                         this.selectMode = !this.selectMode;
                         this.checkedIds = [];
@@ -1403,6 +1509,7 @@ export class UstcApp extends LitElement {
                         }
                       }}
                     ></ustc-result-list>
+                  </div>
                   </div>
                 </div>
               `

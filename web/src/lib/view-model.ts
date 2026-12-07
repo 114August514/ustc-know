@@ -6,6 +6,7 @@ export const RESULT_PAGE_SIZE = 25;
 export const RESULT_LIMIT_MAX = 50;
 
 export const DEPT_TYPE_ORDER = ["admin", "college", "research_inst", "support"] as const;
+const DEPT_TYPES = new Set<string>(DEPT_TYPE_ORDER);
 
 const FEED_TOPICS = new Set<FeedTopic>([
   "all",
@@ -129,7 +130,7 @@ export function buildActiveFilterChips(
     const siteName = sources.find((s) => s.site_id === filters.site_id)?.site_name || filters.site_id;
     chips.push({ key: "site_id", label: siteName });
   }
-  if (filters.dept_type) {
+  if (filters.dept_type && activeTopic !== null) {
     chips.push({ key: "dept_type", label: DEPT_TYPE_LABELS[filters.dept_type] || filters.dept_type });
   }
   if (filters.doc_kind) {
@@ -147,9 +148,6 @@ export function buildActiveFilterChips(
   if (filters.opportunity_only) {
     chips.push({ key: "opportunity_only", label: "聚焦学习科研" });
   }
-  if (filters.sort_by === "newest" && !activeTopic) {
-    chips.push({ key: "sort_by", label: "按发布时间排序" });
-  }
   return chips;
 }
 
@@ -157,24 +155,27 @@ export interface ViewLocation {
   q: string;
   topic: FeedTopic | null;
   site: string;
+  deptType: string;
   docKind: string;
   year: string;
   doc: string;
 }
 
 export function emptyViewLocation(): ViewLocation {
-  return { q: "", topic: null, site: "", docKind: "", year: "", doc: "" };
+  return { q: "", topic: null, site: "", deptType: "", docKind: "", year: "", doc: "" };
 }
 
 export function readViewLocation(search: string): ViewLocation {
   const raw = search.startsWith("?") ? search.slice(1) : search;
   const params = new URLSearchParams(raw);
   const topicRaw = (params.get("topic") || "").trim();
+  const deptTypeRaw = (params.get("dept_type") || "").trim();
   const year = (params.get("year") || "").trim();
   return {
     q: (params.get("q") || "").trim(),
     topic: FEED_TOPICS.has(topicRaw as FeedTopic) ? (topicRaw as FeedTopic) : null,
     site: (params.get("site") || "").trim(),
+    deptType: DEPT_TYPES.has(deptTypeRaw) ? deptTypeRaw : "",
     docKind: (params.get("doc_kind") || "").trim(),
     year: /^\d{4}$/.test(year) ? year : "",
     doc: (params.get("doc") || "").trim(),
@@ -186,6 +187,7 @@ export function writeViewLocation(loc: ViewLocation): string {
   if (loc.q) params.set("q", loc.q);
   if (loc.topic && FEED_TOPICS.has(loc.topic)) params.set("topic", loc.topic);
   if (loc.site) params.set("site", loc.site);
+  if (loc.deptType && DEPT_TYPES.has(loc.deptType)) params.set("dept_type", loc.deptType);
   if (loc.docKind) params.set("doc_kind", loc.docKind);
   if (loc.year) params.set("year", loc.year);
   if (loc.doc) params.set("doc", loc.doc);

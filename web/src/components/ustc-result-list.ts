@@ -5,7 +5,7 @@ import "@material/web/button/outlined-button.js";
 import "@material/web/button/text-button.js";
 import "@material/web/checkbox/checkbox.js";
 import "@material/web/progress/linear-progress.js";
-import { DOC_KIND_LABELS, formatDocType } from "../api";
+import { DEPT_TYPE_LABELS, DOC_KIND_LABELS, formatDocType } from "../api";
 import { renderHighlighted } from "../lib/highlight";
 import { iconAttach, iconClock, iconClose, iconDownload } from "../lib/icons";
 import { cleanSnippet, describeDeadline, formatUserError, type ActiveFilterChip } from "../lib/view-model";
@@ -121,15 +121,59 @@ export class UstcResultList extends LitElement {
       color: var(--md-sys-color-primary);
       text-decoration: underline;
     }
+    .dept-filter-btn {
+      border: none;
+      background: none;
+      padding: 0;
+      margin: 0;
+      font-size: inherit;
+      color: var(--md-sys-color-on-surface-variant);
+      cursor: pointer;
+      border-radius: var(--md-sys-shape-corner-extra-small);
+    }
+    .dept-filter-btn:hover {
+      color: var(--md-sys-color-primary);
+      text-decoration: underline;
+    }
+    .sort-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-height: 32px;
+      padding: 0 12px;
+      border: 1px solid var(--md-sys-color-outline-variant);
+      border-radius: var(--md-sys-shape-corner-full);
+      background: var(--md-sys-color-surface);
+      color: var(--md-sys-color-on-surface-variant);
+      font-size: var(--md-sys-typescale-label-large-size);
+      font-weight: 500;
+      cursor: pointer;
+      transition:
+        background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard),
+        border-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard),
+        color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+    }
+    .sort-toggle:hover {
+      background: var(--md-sys-color-surface-container-low);
+      color: var(--md-sys-color-on-surface);
+    }
+    .sort-toggle.newest {
+      background: var(--md-sys-color-primary-container);
+      border-color: transparent;
+      color: var(--md-sys-color-on-primary-container);
+    }
     .active-chip:focus-visible,
     .clear-chips-btn:focus-visible,
-    .site-filter-btn:focus-visible {
+    .site-filter-btn:focus-visible,
+    .dept-filter-btn:focus-visible,
+    .sort-toggle:focus-visible {
       outline: 2px solid var(--md-sys-color-primary);
       outline-offset: 2px;
     }
     @media (pointer: coarse) {
       .active-chip,
-      .clear-chips-btn {
+      .clear-chips-btn,
+      .sort-toggle {
         min-height: 36px;
       }
     }
@@ -507,6 +551,8 @@ export class UstcResultList extends LitElement {
   @property({ type: Boolean }) hasSynthesis = false;
   @property({ type: Boolean }) hasActiveFilters = false;
   @property({ type: Array }) activeFilterChips: ActiveFilterChip[] = [];
+  @property({ type: String }) sortBy: "relevance" | "newest" = "relevance";
+  @property({ type: Boolean }) showSortToggle = false;
   @property({ type: Boolean }) selectMode = false;
   @property({ type: String }) selectedDocId: string | null = null;
   @property({ type: Array }) checkedIds: string[] = [];
@@ -595,6 +641,20 @@ export class UstcResultList extends LitElement {
               `
             : !this.loading && !this.error && this.hits.length > 0
               ? html`
+                  ${this.showSortToggle
+                    ? html`
+                        <button
+                          type="button"
+                          class="sort-toggle ${this.sortBy === "newest" ? "newest" : ""}"
+                          aria-pressed=${String(this.sortBy === "newest")}
+                          title=${this.sortBy === "newest" ? "当前按最新发布排序，点击切回按相关度" : "当前按相关度排序，点击按最新发布排序"}
+                          @click=${() =>
+                            this.dispatchEvent(new CustomEvent("toggle-sort", { bubbles: true, composed: true }))}
+                        >
+                          ${this.sortBy === "newest" ? "最新发布" : "按相关度"}
+                        </button>
+                      `
+                    : nothing}
                   <md-text-button
                     @click=${() =>
                       this.dispatchEvent(new CustomEvent("toggle-select-mode", { bubbles: true, composed: true }))}
@@ -727,7 +787,11 @@ export class UstcResultList extends LitElement {
                 const isSelected = this.selectedDocId === hit.doc_id;
                 const isChecked = this.checkedIds.includes(hit.doc_id);
                 const parseWarn = PARSE_STATUS_TEXT[hit.parse_status];
-                const kindLabel = DOC_KIND_LABELS[hit.doc_kind] || hit.doc_kind;
+                const kindLabel =
+                  hit.doc_type === "html" && hit.doc_kind === "general"
+                    ? ""
+                    : DOC_KIND_LABELS[hit.doc_kind] || hit.doc_kind;
+                const deptLabel = hit.dept_type ? DEPT_TYPE_LABELS[hit.dept_type] || "" : "";
                 const sectionName =
                   hit.section && hit.section !== hit.site_name
                     ? hit.section
@@ -793,8 +857,27 @@ export class UstcResultList extends LitElement {
                               : html`<span class="site-name">${hit.site_name}</span>`}
                             ${sectionName ? html`<span>› ${sectionName}</span>` : nothing}
                           </span>
+                          ${deptLabel
+                            ? html`
+                                <button
+                                  type="button"
+                                  class="dept-filter-btn"
+                                  title=${`只看${deptLabel}`}
+                                  @click=${() =>
+                                    this.dispatchEvent(
+                                      new CustomEvent("filter-dept-type", {
+                                        detail: { deptType: hit.dept_type },
+                                        bubbles: true,
+                                        composed: true,
+                                      }),
+                                    )}
+                                >
+                                  ${deptLabel}
+                                </button>
+                              `
+                            : nothing}
                           <span>${formatDocType(hit.doc_type)}</span>
-                          <span>${kindLabel}</span>
+                          ${kindLabel ? html`<span>${kindLabel}</span>` : nothing}
                           <span>${hit.published_at ? `发布于 ${hit.published_at}` : "日期未注明"}</span>
                           ${parseWarn ? html`<span>${parseWarn}</span>` : nothing}
                           ${hitMissing.length > 0

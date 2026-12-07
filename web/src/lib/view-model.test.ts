@@ -18,30 +18,37 @@ const TODAY = new Date(2026, 11, 7);
 
 describe("view location", () => {
   test("round-trips the shareable search fields and drops unknown topics", () => {
-    const parsed = readViewLocation("?q=%E5%9F%B9%E5%85%BB%E6%96%B9%E6%A1%88&topic=forms&site=gradschool&doc_kind=policy&year=2026&doc=abc123&ignored=1");
+    const parsed = readViewLocation(
+      "?q=%E5%9F%B9%E5%85%BB%E6%96%B9%E6%A1%88&topic=forms&site=gradschool&dept_type=admin&doc_kind=policy&year=2026&doc=abc123&ignored=1",
+    );
     expect(parsed).toEqual({
       q: "培养方案",
       topic: "forms",
       site: "gradschool",
+      deptType: "admin",
       docKind: "policy",
       year: "2026",
       doc: "abc123",
     });
-    expect(writeViewLocation(parsed)).toBe("?q=%E5%9F%B9%E5%85%BB%E6%96%B9%E6%A1%88&topic=forms&site=gradschool&doc_kind=policy&year=2026&doc=abc123");
+    expect(writeViewLocation(parsed)).toBe(
+      "?q=%E5%9F%B9%E5%85%BB%E6%96%B9%E6%A1%88&topic=forms&site=gradschool&dept_type=admin&doc_kind=policy&year=2026&doc=abc123",
+    );
   });
 
-  test("rejects an unknown topic and a partial year instead of inventing state", () => {
-    const parsed = readViewLocation("?topic=nope&year=26");
+  test("rejects an unknown topic, invalid dept_type and a partial year instead of inventing state", () => {
+    const parsed = readViewLocation("?topic=nope&dept_type=unknown&year=26");
     expect(parsed.topic).toBeNull();
+    expect(parsed.deptType).toBe("");
     expect(parsed.year).toBe("");
     expect(writeViewLocation(parsed)).toBe("");
   });
 
-  test("preserves site-only filter links without search terms", () => {
-    const parsed = readViewLocation("?site=physics&year=2026");
+  test("preserves site-only and dept_type-only filter links without search terms", () => {
+    const parsed = readViewLocation("?site=physics&dept_type=college&year=2026");
     expect(parsed.site).toBe("physics");
+    expect(parsed.deptType).toBe("college");
     expect(parsed.year).toBe("2026");
-    expect(writeViewLocation(parsed)).toBe("?site=physics&year=2026");
+    expect(writeViewLocation(parsed)).toBe("?site=physics&dept_type=college&year=2026");
   });
 });
 
@@ -66,10 +73,10 @@ describe("campus systems onebox and filter chips", () => {
     expect(matchCampusSystems("a")).toEqual([]);
   });
 
-  test("builds removable filter chips and hides newest sort chip in topic mode", () => {
+  test("builds removable filter chips and hides dept_type chip when shown as search source tab", () => {
     const filters = {
       site_id: "physics",
-      dept_type: "",
+      dept_type: "college",
       doc_type: "pdf",
       doc_kind: "",
       year: "2026",
@@ -86,10 +93,10 @@ describe("campus systems onebox and filter chips", () => {
       "PDF 文件",
       "2026 年",
       "只看可下载文件",
-      "按发布时间排序",
     ]);
     expect(buildActiveFilterChips(filters, sources, "all").map((c) => c.label)).toEqual([
       "中科大物理学院",
+      "学院 / 学系",
       "PDF 文件",
       "2026 年",
       "只看可下载文件",
