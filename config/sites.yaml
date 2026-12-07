@@ -52,15 +52,21 @@ sites:
       - https://www.teach.ustc.edu.cn/
       - https://www.teach.ustc.edu.cn/download/all
       - https://www.teach.ustc.edu.cn/category/notice
+      - https://www.teach.ustc.edu.cn/category/notice/notice-teaching
+      - https://www.teach.ustc.edu.cn/category/notice/notice-exam
+      - https://www.teach.ustc.edu.cn/category/notice/notice-exchange
+      - https://www.teach.ustc.edu.cn/category/service/svc-student
       - https://www.teach.ustc.edu.cn/category/document/doc-administration
+      - https://www.teach.ustc.edu.cn/category/education/edu-creative
+      - https://www.teach.ustc.edu.cn/service/svc-student/20496.html
     allowed_hosts:
       - www.teach.ustc.edu.cn
       - teach.ustc.edu.cn
     opportunity_relevant: true
     priority: 1
-    max_pages: 90
-    max_files: 80
-    delay_sec: 0.25
+    max_pages: 220
+    max_files: 180
+    delay_sec: 1.0
 
   - id: finance
     name: 中科大财务处
@@ -86,8 +92,8 @@ sites:
       - stuhome.ustc.edu.cn
     opportunity_relevant: true
     priority: 1
-    max_pages: 90
-    max_files: 80
+    max_pages: 180
+    max_files: 140
     delay_sec: 0.25
 
   - id: yz
@@ -330,7 +336,7 @@ sites:
       - https://lib.ustc.edu.cn/
     allowed_hosts:
       - lib.ustc.edu.cn
-    opportunity_relevant: true
+    opportunity_relevant: false
     priority: 1
     max_pages: 90
     max_files: 80
@@ -362,3 +368,609 @@ sites:
     max_pages: 30
     max_files: 25
     delay_sec: 0.35
+
+  # === 本科生院、公共教学、四大实验与 3D 打印工创中心（16 站） ===
+  - id: ugs
+    name: 中科大本科生院
+    dept_type: admin
+    seed_urls:
+      - https://ugs.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - ugs.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 150
+    max_files: 120
+    delay_sec: 0.25
+
+  - id: sie
+    name: 中科大理实学院与创新创业学院
+    dept_type: admin
+    seed_urls:
+      - https://sie.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - sie.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 70
+    max_files: 50
+    delay_sec: 0.25
+
+  - id: xyzd
+    name: 中科大学生学业指导中心
+    dept_type: support
+    seed_urls:
+      - https://xyzd.ustc.edu.cn/
+      - https://xyzd.ustc.edu.cn/notice
+      - https://xyzd.ustc.edu.cn/rule
+      - https://xyzd.ustc.edu.cn/service
+      - https://xyzd.ustc.edu.cn/QA
+      - https://xyzd.ustc.edu.cn/center
+      - https://xyzd.ustc.edu.cn/expert
+    allowed_hosts:
+      - xyzd.ustc.edu.cn
+    opportunity_relevant: true
+    render_js: true
+    render_js_budget_ms: 6000
+    priority: 1
+    max_pages: 40
+    max_files: 30
+    delay_sec: 0.6
+
+  - id: dgs
+    name: 中科大公共教学部
+    dept_type: admin
+    seed_urls:
+      - https://www.dgs.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - www.dgs.ustc.edu.cn
+      - dgs.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 70
+    max_files: 50
+    delay_sec: 0.25
+
+  - id: ge
+    name: 中科大通识教育中心
+    dept_type: support
+    seed_urls:
+      - https://ge.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - ge.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 70
+    max_files: 50
+    delay_sec: 0.25
+
+  - id: le
+    name: 中科大外语教学中心
+    dept_type: support
+    seed_urls:
+      - https://le.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - le.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 70
+    max_files: 50
+    delay_sec: 0.25
+
+  - id: tj
+    name: 中科大体育教学中心
+    dept_type: support
+    seed_urls:
+      - https://www.tj.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - www.tj.ustc.edu.cn
+      - tj.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 2
+    max_pages: 70
+    max_files: 50
+    delay_sec: 0.25
+
+  - id: arts
+    name: 中科大艺术教学中心
+    dept_type: support
+    seed_urls:
+      - https://arts.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - arts.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 70
+    max_files: 50
+    delay_sec: 0.25
+
+  - id: ipb
+    name: 中科大创新实践基地
+    dept_type: support
+    seed_urls:
+      - https://ipb.ustc.edu.cn/main.htm
+      - https://ipb.ustc.edu.cn/yygd/list.htm
+      - https://ipb.ustc.edu.cn/IPBw106/list.htm
+      - https://ipb.ustc.edu.cn/3Ddysys/list.htm
+    allowed_hosts:
+      - ipb.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 80
+    max_files: 50
+    delay_sec: 0.25
+
+  - id: epc_ietc
+    name: 中科大工程实践与创新创业教学中心
+    dept_type: support
+    seed_urls:
+      - https://epc-ietc.ustc.edu.cn/main.htm
+      - https://epc-ietc.ustc.edu.cn/3Ddycxds/list.htm
+    allowed_hosts:
+      - epc-ietc.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 70
+    max_files: 50
+    delay_sec: 0.25
+
+  - id: jxzy
+    name: 中科大物理实验教学中心
+    dept_type: support
+    seed_urls:
+      - https://jxzy.ustc.edu.cn/
+    allowed_hosts:
+      - jxzy.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 2
+    max_pages: 70
+    max_files: 50
+    delay_sec: 0.25
+
+  - id: cec
+    name: 中科大化学实验教学中心
+    dept_type: support
+    seed_urls:
+      - https://cec.ustc.edu.cn/
+    allowed_hosts:
+      - cec.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 2
+    max_pages: 60
+    max_files: 40
+    delay_sec: 0.3
+
+  - id: esetc
+    name: 中科大工程科学实验教学中心
+    dept_type: support
+    seed_urls:
+      - https://esetc.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - esetc.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 2
+    max_pages: 60
+    max_files: 40
+    delay_sec: 0.3
+
+  - id: etcis
+    name: 中科大信息与计算机实验教学中心
+    dept_type: support
+    seed_urls:
+      - https://etcis-web.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - etcis.ustc.edu.cn
+      - etcis-web.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 2
+    max_pages: 60
+    max_files: 40
+    delay_sec: 0.3
+
+  - id: epc
+    name: 中科大英语实践中心
+    dept_type: support
+    seed_urls:
+      - https://epc.ustc.edu.cn/
+    allowed_hosts:
+      - epc.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 3
+    max_pages: 50
+    max_files: 30
+    delay_sec: 0.3
+
+  # === 全校高频职能、生活与技术文档站（14 站） ===
+  - id: ustc
+    name: 中科大主页通知公告
+    dept_type: admin
+    seed_urls:
+      - https://www.ustc.edu.cn/tzgg.htm
+    allowed_hosts:
+      - www.ustc.edu.cn
+    allowed_path_prefixes:
+      - /tzgg
+      - /info/
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 100
+    max_files: 60
+    delay_sec: 0.25
+
+  - id: gradschool
+    name: 中科大研究生院
+    dept_type: admin
+    seed_urls:
+      - https://gradschool.ustc.edu.cn/
+    allowed_hosts:
+      - gradschool.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 180
+    max_files: 140
+    delay_sec: 0.25
+
+  - id: hospital
+    name: 中科大校医院
+    dept_type: support
+    seed_urls:
+      - https://hospital.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - hospital.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 2
+    max_pages: 60
+    max_files: 40
+    delay_sec: 0.3
+
+  - id: smile
+    name: 中科大心理健康教育与咨询中心
+    dept_type: support
+    seed_urls:
+      - https://smile.ustc.edu.cn/
+    allowed_hosts:
+      - smile.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 3
+    max_pages: 50
+    max_files: 30
+    delay_sec: 0.3
+
+  - id: labsafety
+    name: 中科大实验室安全办公室
+    dept_type: admin
+    seed_urls:
+      - https://labsafety.ustc.edu.cn/
+    allowed_hosts:
+      - labsafety.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 2
+    max_pages: 60
+    max_files: 40
+    delay_sec: 0.3
+
+  - id: arch
+    name: 中科大档案馆文博院
+    dept_type: support
+    seed_urls:
+      - https://arch.ustc.edu.cn/
+    allowed_hosts:
+      - arch.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 3
+    max_pages: 50
+    max_files: 30
+    delay_sec: 0.3
+
+  - id: rwb
+    name: 中科大党委人民武装部
+    dept_type: admin
+    seed_urls:
+      - https://rwb.ustc.edu.cn/
+    allowed_hosts:
+      - rwb.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 3
+    max_pages: 50
+    max_files: 30
+    delay_sec: 0.3
+
+  - id: cmet
+    name: 中科大现代教育技术中心
+    dept_type: support
+    seed_urls:
+      - https://www.cmet.ustc.edu.cn/
+    allowed_hosts:
+      - www.cmet.ustc.edu.cn
+      - cmet.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 3
+    max_pages: 50
+    max_files: 30
+    delay_sec: 0.3
+
+  - id: kyb
+    name: 中科大科研部
+    dept_type: admin
+    seed_urls:
+      - https://kyb.ustc.edu.cn/
+      - https://kyb.ustc.edu.cn/6049/list.htm
+    allowed_hosts:
+      - kyb.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 70
+    max_files: 50
+    delay_sec: 0.3
+
+  - id: ic
+    name: 中科大国际学院
+    dept_type: college
+    seed_urls:
+      - https://ic.ustc.edu.cn/
+    allowed_hosts:
+      - ic.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 60
+    max_files: 40
+    delay_sec: 0.3
+
+  - id: vlab_docs
+    name: 中科大 Vlab 实验中心文档
+    dept_type: support
+    seed_urls:
+      - https://vlab.ustc.edu.cn/docs/
+    allowed_hosts:
+      - vlab.ustc.edu.cn
+    allowed_path_prefixes:
+      - /docs
+    opportunity_relevant: false
+    priority: 1
+    max_pages: 150
+    max_files: 40
+    delay_sec: 0.25
+
+  - id: mirrors_help
+    name: 中科大开源软件镜像站帮助
+    dept_type: support
+    seed_urls:
+      - https://mirrors.ustc.edu.cn/help/
+    allowed_hosts:
+      - mirrors.ustc.edu.cn
+    allowed_path_prefixes:
+      - /help
+    opportunity_relevant: false
+    priority: 1
+    max_pages: 150
+    max_files: 40
+    delay_sec: 0.25
+
+  - id: lug
+    name: 中科大 Linux 用户协会 Wiki
+    dept_type: support
+    seed_urls:
+      - https://lug.ustc.edu.cn/wiki/
+    allowed_hosts:
+      - lug.ustc.edu.cn
+    allowed_path_prefixes:
+      - /wiki
+    opportunity_relevant: false
+    priority: 2
+    max_pages: 120
+    max_files: 40
+    delay_sec: 0.3
+
+  # === 其余本科招生主干学院补齐（12 站） ===
+  - id: physics
+    name: 中科大物理学院
+    dept_type: college
+    seed_urls:
+      - https://physics.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - physics.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 60
+    delay_sec: 0.25
+
+  - id: scms
+    name: 中科大化学与材料科学学院
+    dept_type: college
+    seed_urls:
+      - https://scms.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - scms.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 60
+    delay_sec: 0.25
+
+  - id: ses
+    name: 中科大工程科学学院
+    dept_type: college
+    seed_urls:
+      - https://ses.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - ses.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 60
+    delay_sec: 0.25
+
+  - id: ess
+    name: 中科大地球和空间科学学院
+    dept_type: college
+    seed_urls:
+      - https://ess.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - ess.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 80
+    max_files: 55
+    delay_sec: 0.25
+
+  - id: biox
+    name: 中科大生命科学学院
+    dept_type: college
+    seed_urls:
+      - https://biox.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - biox.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 1
+    max_pages: 90
+    max_files: 60
+    delay_sec: 0.25
+
+  - id: som
+    name: 中科大管理学院与科技商学院
+    dept_type: college
+    seed_urls:
+      - https://som.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - som.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 80
+    max_files: 55
+    delay_sec: 0.25
+
+  - id: sme
+    name: 中科大集成电路与微电子学院
+    dept_type: college
+    seed_urls:
+      - https://sme.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - sme.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 80
+    max_files: 55
+    delay_sec: 0.25
+
+  - id: snst
+    name: 中科大核科学技术学院
+    dept_type: college
+    seed_urls:
+      - https://www.snst.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - www.snst.ustc.edu.cn
+      - snst.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 80
+    max_files: 55
+    delay_sec: 0.25
+
+  - id: set
+    name: 中科大未来技术学院
+    dept_type: college
+    seed_urls:
+      - http://set.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - set.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 70
+    max_files: 50
+    delay_sec: 0.3
+
+  - id: hsss
+    name: 中科大人文与社会科学学院
+    dept_type: college
+    seed_urls:
+      - https://hsss.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - hsss.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 70
+    max_files: 50
+    delay_sec: 0.3
+
+  - id: soe
+    name: 中科大环境学院
+    dept_type: college
+    seed_urls:
+      - https://soe.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - soe.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 70
+    max_files: 50
+    delay_sec: 0.3
+
+  - id: marx
+    name: 中科大马克思主义学院
+    dept_type: college
+    seed_urls:
+      - https://marx.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - marx.ustc.edu.cn
+    opportunity_relevant: false
+    priority: 3
+    max_pages: 45
+    max_files: 30
+    delay_sec: 0.3
+
+  # === 国家级科研大平台（4 站） ===
+  - id: hfnl
+    name: 合肥微尺度物质科学国家研究中心
+    dept_type: research_inst
+    seed_urls:
+      - https://www.hfnl.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - www.hfnl.ustc.edu.cn
+      - hfnl.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 70
+    max_files: 45
+    delay_sec: 0.3
+
+  - id: nsrl
+    name: 国家同步辐射实验室
+    dept_type: research_inst
+    seed_urls:
+      - https://www.nsrl.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - www.nsrl.ustc.edu.cn
+      - nsrl.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 70
+    max_files: 45
+    delay_sec: 0.3
+
+  - id: sklfs
+    name: 火灾安全全国重点实验室
+    dept_type: research_inst
+    seed_urls:
+      - https://www.sklfs.ustc.edu.cn/main.htm
+    allowed_hosts:
+      - www.sklfs.ustc.edu.cn
+      - sklfs.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 70
+    max_files: 45
+    delay_sec: 0.3
+
+  - id: bigdata
+    name: 认知智能全国重点实验室
+    dept_type: research_inst
+    seed_urls:
+      - https://bigdata.ustc.edu.cn/
+    allowed_hosts:
+      - bigdata.ustc.edu.cn
+    opportunity_relevant: true
+    priority: 2
+    max_pages: 70
+    max_files: 45
+    delay_sec: 0.3

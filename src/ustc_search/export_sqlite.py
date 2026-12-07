@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 import sqlite3
 from collections import Counter, defaultdict
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from ustc_search.enrichment import (
     build_parent_attachment_graph,
@@ -16,26 +18,72 @@ from ustc_search.enrichment import (
     compute_related_and_newer_docs,
     extract_doc_year,
 )
+from ustc_search.parser import is_generic_attachment_title
 from ustc_search.tokenizer import tokenize_text
 
 # Column weights aligned with docs_fts(doc_id UNINDEXED, title_tok, body_tok).
 FTS_BM25_WEIGHTS_SQL = "0.0, 5.0, 1.0"
 
 
-def _load_dedup_docs(input_jsonl: Path, *, include_all: bool) -> list[dict]:
+def _decode_pct_title(title: str) -> str:
+    raw = (title or "").strip()
+    if raw and re.search(r"%[0-9a-fA-F]{2}", raw):
+        try:
+            decoded = unquote(raw).strip()
+            if decoded:
+                return decoded[:300]
+        except Exception:
+            pass
+    return raw
+
+
+def _normalize_export_title(title: str, url: str, doc_type: str) -> str:
+    cleaned = _decode_pct_title(title)
+    if (doc_type or "html") != "html" and is_generic_attachment_title(cleaned):
+        try:
+            seg = unquote(urlsplit(url or "").path.rsplit("/", 1)[-1]).strip()
+        except Exception:
+            seg = ""
+        if seg:
+            return seg[:300]
+    return cleaned
+
+
+def _sanitize_published_at(published_at: str | None, collected_at: str | None) -> str | None:
+    if not published_at:
+        return None
+    raw = str(published_at).strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+        return None
+    try:
+        pub_date = dt.date.fromisoformat(raw)
+        col_str = str(collected_at or "")[:10]
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", col_str):
+            if pub_date > dt.date.fromisoformat(col_str) + dt.timedelta(days=1):
+                return None
+        elif pub_date > dt.date.today() + dt.timedelta(days=1):
+            return None
+    except ValueError:
+        return None
+    return raw
+
+
+def _load_dedup_docs(input_jsonl: Path | list[Path], *, include_all: bool) -> list[dict]:
+    paths = [input_jsonl] if isinstance(input_jsonl, Path) else list(input_jsonl)
     records_by_url: dict[str, dict] = {}
-    with input_jsonl.open("r", encoding="utf-8") as fin:
-        for line in fin:
-            line = line.strip()
-            if not line:
-                continue
-            rec = json.loads(line)
-            if not include_all and not rec.get("opportunity_relevant", False):
-                continue
-            key = rec.get("canonical_url") or rec.get("doc_id")
-            prev = records_by_url.get(key)
-            if prev is None or rec.get("collected_at", "") >= prev.get("collected_at", ""):
-                records_by_url[key] = rec
+    for src_path in paths:
+        with src_path.open("r", encoding="utf-8") as fin:
+            for line in fin:
+                line = line.strip()
+                if not line:
+                    continue
+                rec = json.loads(line)
+                if not include_all and not rec.get("opportunity_relevant", False):
+                    continue
+                key = rec.get("canonical_url") or rec.get("doc_id")
+                prev = records_by_url.get(key)
+                if prev is None or rec.get("collected_at", "") >= prev.get("collected_at", ""):
+                    records_by_url[key] = rec
     return list(records_by_url.values())
 
 
@@ -50,6 +98,8 @@ def write_sqlite_index(
     docs: list[dict] = []
     for raw in raw_docs:
         d = dict(raw)
+        d["title"] = _normalize_export_title(d.get("title") or "", d.get("url") or "", d.get("doc_type") or "html")
+        d["published_at"] = _sanitize_published_at(d.get("published_at"), d.get("collected_at"))
         d["doc_kind"] = classify_doc_kind(
             d.get("title") or "",
             d.get("url") or "",
@@ -221,6 +271,8 @@ def export_sqlite_artifacts(
 
     by_site: dict[str, list[dict]] = defaultdict(list)
     for rec in docs:
+        rec = dict(rec)
+        rec["title"] = _normalize_export_title(rec.get("title") or "", rec.get("url") or "", rec.get("doc_type") or "html")
         by_site[rec["site_id"]].append(rec)
 
     catalog = {

@@ -30,7 +30,16 @@ _VALID_DOC_TYPE_RE = re.compile(r"^[a-z0-9]{1,12}$")
 
 _FORM_RE = re.compile(
     r"(申请表|登记表|汇总表|推荐表|审批表|承诺书|协议书|申报表|考核表|确认表|备案表|信息表|回执|"
-    r"委托书|模板|样表|请假条|清单|名单|application[\s_-]*form)",
+    r"委托书|模板|样表|请假条|清单|application[\s_-]*form)",
+    re.IGNORECASE,
+)
+_LIST_PUBLICITY_RE = re.compile(
+    r"(名单公示|候选人名单|获奖名单|获奖者名单|获得者名单|拟录取名单|名单总表|公示名单)",
+    re.IGNORECASE,
+)
+_NEWS_STORY_RE = re.compile(
+    r"(举办|圆满落幕|座谈会|交流会|研讨会|支部工作|专题讲座|宣讲会|沙龙|分享会|"
+    r"大赛|亮相|荣获|获奖|喜报|讲座|报告会|成果|开幕|闭幕|顺利举行|一等奖|二等奖|三等奖|特等奖)",
     re.IGNORECASE,
 )
 _CURRICULUM_RE = re.compile(
@@ -86,12 +95,20 @@ def classify_doc_kind(
         u.endswith("/list.htm") or u.endswith("/download/all") or u.rstrip("/").endswith("/download")
     )
 
+    if _LIST_PUBLICITY_RE.search(t):
+        return "notice"
+
     if not is_list_page and _FORM_RE.search(t):
         # Names/lists combined with explicit policy words stay policy unless xls/xlsx spreadsheet.
         if doc_type in ("xls", "xlsx") or not _POLICY_RE.search(t):
             return "form"
 
-    if _CURRICULUM_RE.search(t) or (doc_type == "html" and _CURRICULUM_RE.search(sec)):
+    if (_CURRICULUM_RE.search(t) and not (_NEWS_STORY_RE.search(t) and "培养方案" not in t)) or (
+        doc_type == "html"
+        and _CURRICULUM_RE.search(sec)
+        and not _NEWS_STORY_RE.search(t)
+        and not _NOTICE_RE.search(t)
+    ):
         return "curriculum"
 
     if _POLICY_RE.search(t):
@@ -106,9 +123,9 @@ def classify_doc_kind(
     if doc_type in ("doc", "docx", "xls", "xlsx") and any(k in t for k in ("表", "附件")):
         return "form"
 
-    # Light fallback using opening content lines when titles are generic.
+    # Light fallback using opening content lines when titles are generic; exclude HTML nav menus.
     head = (content_text or "")[:180]
-    if _CURRICULUM_RE.search(head):
+    if doc_type != "html" and not _NEWS_STORY_RE.search(t) and _CURRICULUM_RE.search(head):
         return "curriculum"
     if _POLICY_RE.search(head) and doc_type != "html":
         return "policy"
@@ -263,15 +280,19 @@ def build_term_weights_from_docs(docs: list[dict], top_terms: int = 40) -> dict[
 _NAVIGATION_PATH_RE = re.compile(
     r"(?:^|/)(?:main|index|default|home|list\d*|list[_-]\d+)"
     r"(?:\.(?:html?|aspx?|php|psp))?$|"
-    r"(?:^|/)(?:downloads?(?:/all)?|notices?|news|archives?|categories|faculty)/?$",
+    r"(?:^|/)(?:downloads?(?:/all)?|notices?|news|archives?|categories|faculty|column/\d+|category/[^/]+(?:/[^/]+)?)/?$",
     re.IGNORECASE,
 )
 _GENERIC_TITLES = {
     "首页", "主页", "通知公告", "新闻动态", "文档下载", "资料下载", "下载中心",
     "规章制度", "办事指南", "招生信息", "招生工作", "本科生", "研究生", "教授",
     "副教授", "学院简介", "学院动态", "部门介绍", "联系我们", "点击此处手动下载",
-    "立即下载", "下载", "提示信息",
+    "立即下载", "下载", "提示信息", "馆务公开", "服务指南", "图书馆志愿者",
+    "资源导航", "机构设置", "网站地图", "栏目列表",
+    "科研类通知", "综合新闻", "媒体聚焦", "学术动态", "院内要闻", "学院新闻",
+    "教务通知", "新闻公告",
 }
+_TITLE_SITE_SPLIT_RE = re.compile(r"\s*(?:\||—|–|-|:|：)\s*(?:中国科学技术大学|中国科大|中科大|ustc).*$", re.IGNORECASE)
 _WEBPLUS_DATE_RE = re.compile(r"/(\d{4})/(\d{2})(\d{2})/[^/]+/page\.html?$", re.IGNORECASE)
 
 
@@ -298,13 +319,16 @@ def is_navigation_doc(doc: dict) -> bool:
         return True
     if not path or _NAVIGATION_PATH_RE.search(path):
         return True
-    title = _version_family_title(doc.get("title") or "")
+    raw_title = doc.get("title") or ""
+    title = _version_family_title(raw_title)
+    title_main = _version_family_title(_TITLE_SITE_SPLIT_RE.sub("", raw_title))
     site_title = _version_family_title(doc.get("site_name") or "")
     # The corpus alternates between the university's full name and abbreviations.
     university_prefix = r"^(?:中国科学技术大学|中国科大|中科大|ustc)"
-    return title in _GENERIC_TITLES or re.sub(university_prefix, "", title) == re.sub(
-        university_prefix, "", site_title
-    )
+    if title in _GENERIC_TITLES or title_main in _GENERIC_TITLES:
+        return True
+    norm_site = re.sub(university_prefix, "", site_title)
+    return bool(norm_site) and re.sub(university_prefix, "", title) == norm_site
 
 
 _is_navigation_doc = is_navigation_doc

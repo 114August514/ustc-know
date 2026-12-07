@@ -20,11 +20,13 @@ data/logs/
 data/pids/
 data/files/
 data/previews/
+data/curated/
 web/.impeccable/
 data/exports/*.sqlite
 data/exports/*.sqlite-*
 data/exports/*.json
 data/corpus/*.jsonl
+data/corpus/*_report.json
 !data/corpus/smoke.jsonl
 
 # Generated design preview artifacts & screenshots

@@ -69,6 +69,21 @@ SKIP_EXTENSIONS = {
     ".swf",
     ".xml",
     ".rss",
+    ".exe",
+    ".dmg",
+    ".msi",
+    ".jar",
+    ".pkg",
+    ".deb",
+    ".rpm",
+    ".apk",
+    ".iso",
+    ".img",
+    ".ova",
+    ".bin",
+    ".xz",
+    ".bz2",
+    ".appimage",
 }
 
 DOC_EXTENSIONS: dict[str, DocType] = {
@@ -113,6 +128,52 @@ HIGH_VALUE_KEYWORDS = (
     "document",
     "attachment",
     "guide",
+)
+
+_GENERIC_ATTACHMENT_TITLES = {
+    "下载",
+    "download",
+    "点击下载",
+    "附件",
+    "pdf",
+    "doc",
+    "docx",
+    "xls",
+    "xlsx",
+    "ppt",
+    "pptx",
+    "zip",
+    "点击此处手动下载",
+    "立即下载",
+    "点此下载",
+    "本地下载",
+    "原文下载",
+    "下载附件",
+    "附件下载",
+    "点击查看",
+    "查看",
+    "download pdf",
+    "full text",
+}
+_GENERIC_DOWNLOAD_LABEL_RE = re.compile(r"^(?:点击|点此|立即).{0,6}下载$")
+_GENERIC_HTML_TITLE_RE = re.compile(
+    r"^(?:首页|主页|通知公告|新闻动态|文档下载|资料下载|下载中心|院内要闻|科研类通知|"
+    r"学院新闻|综合新闻|媒体聚焦|学术动态|学术活动|个人简介|教务通知|新闻公告|"
+    r"友情链接|联系我们|院长信箱|togglenavigation|english)$",
+    re.IGNORECASE,
+)
+_BREADCRUMB_TITLE_RE = re.compile(
+    r"当前位置\s*[:：]\s*(?:网站首页|首页|主页)\s*[/|>》]\s*([^\n/|>》]{2,30})"
+    r"(?:\s*[/|>》]\s*([^\n/|>》]{4,80}))?"
+)
+_HTML_TITLE_META_TAIL_RE = re.compile(
+    r"\s*(?:发布时间|发布日期|浏览次数|点击次数|点击数|阅读次数|来源|作者)\s*[:：].*$"
+)
+_UNIV_PREFIX_RE = re.compile(r"^(?:中国科学技术大学|中国科大|中科大|ustc)")
+_ARTICLE_TITLE_SELECTORS = (
+    "#articel-show-title, #article-show-title, .article-title, .arti_title, "
+    ".wp_article_title, .notice_title, .News-detail-title, .news-title, "
+    ".detail-title, .center_titlea, .content-title, .title-box h1, .title-box h2"
 )
 
 
@@ -167,11 +228,31 @@ def canonicalize_url(raw_url: str) -> str | None:
 
     scheme = parts.scheme.lower()
     netloc = parts.hostname.lower() if parts.hostname else ""
-    if parts.port and not ((scheme == "http" and parts.port == 80) or (scheme == "https" and parts.port == 443)):
-        netloc = f"{netloc}:{parts.port}"
+    try:
+        port = parts.port
+    except ValueError:
+        return None
+    if not netloc:
+        return None
+    if port and not ((scheme == "http" and port == 80) or (scheme == "https" and port == 443)):
+        netloc = f"{netloc}:{port}"
     path = parts.path or "/"
     query = urlencode(filtered_qs, doseq=True)
     return urlunsplit((scheme, netloc, path, query, ""))
+
+
+def _maybe_unquote_pct(text: str) -> str:
+    if not text:
+        return ""
+    cleaned = text.strip()
+    if re.search(r"%[0-9a-fA-F]{2}", cleaned):
+        try:
+            decoded = unquote(cleaned)
+            if decoded.strip():
+                return decoded.strip()
+        except Exception:
+            pass
+    return cleaned
 
 
 def _extract_filename_from_cd(content_disposition: str | None) -> str:
@@ -179,10 +260,10 @@ def _extract_filename_from_cd(content_disposition: str | None) -> str:
         return ""
     m_star = re.search(r"filename\*\s*=\s*(?:UTF-8''|utf-8'')?([^;\r\n]+)", content_disposition)
     if m_star:
-        return unquote(m_star.group(1).strip().strip('"'))
+        return _maybe_unquote_pct(m_star.group(1).strip().strip('"'))
     m = re.search(r'filename\s*=\s*"?([^";\r\n]+)"?', content_disposition, re.I)
     if m:
-        return m.group(1).strip()
+        return _maybe_unquote_pct(m.group(1).strip())
     return ""
 
 
@@ -224,12 +305,16 @@ def detect_doc_type(
 
 def extract_publish_date(text: str, url: str) -> str | None:
     """Extract YYYY-MM-DD publish date from WebPlus URLs or page header metadata."""
+    max_date = dt.date.today() + dt.timedelta(days=1)
+
     # Pattern 1: WebPlus URL like /2026/0409/c15436a726133/page.htm
     m_url = re.search(r"/(20\d{2})/(\d{2})(\d{2})/", url)
     if m_url:
         y, m, d = int(m_url.group(1)), int(m_url.group(2)), int(m_url.group(3))
         try:
-            return dt.date(y, m, d).isoformat()
+            cand = dt.date(y, m, d)
+            if cand <= max_date:
+                return cand.isoformat()
         except ValueError:
             pass
 
@@ -238,7 +323,9 @@ def extract_publish_date(text: str, url: str) -> str | None:
     if m_url2:
         y, m, d = int(m_url2.group(1)), int(m_url2.group(2)), int(m_url2.group(3))
         try:
-            return dt.date(y, m, d).isoformat()
+            cand = dt.date(y, m, d)
+            if cand <= max_date:
+                return cand.isoformat()
         except ValueError:
             pass
 
@@ -250,9 +337,11 @@ def extract_publish_date(text: str, url: str) -> str | None:
     ):
         for match in re.finditer(pat, head):
             y, m, d = int(match.group(1)), int(match.group(2)), int(match.group(3))
-            if 2005 <= y <= 2030:
+            if 2005 <= y <= max_date.year:
                 try:
-                    return dt.date(y, m, d).isoformat()
+                    cand = dt.date(y, m, d)
+                    if cand <= max_date:
+                        return cand.isoformat()
                 except ValueError:
                     continue
     return None
@@ -332,6 +421,84 @@ def classify_link(url: str, anchor_text: str) -> tuple[int, bool, str | None]:
     return score, False, section_hint
 
 
+def is_generic_attachment_title(text: str | None) -> bool:
+    """Return True when an attachment anchor text is only a generic download/format label."""
+    raw = re.sub(r"^[\[\(（\s]+|[\]\)）\s]+$", "", (text or "").strip())
+    if not raw:
+        return True
+    folded = re.sub(r"\s+", " ", raw).casefold()
+    if folded in _GENERIC_ATTACHMENT_TITLES:
+        return True
+    return bool(_GENERIC_DOWNLOAD_LABEL_RE.match(folded))
+
+
+def _norm_title_token(text: str) -> str:
+    cleaned = re.sub(r"\s+", "", (text or "").strip()).casefold()
+    cleaned = re.sub(r"^[\-|—–:：/]+|[\-|—–:：/]+$", "", cleaned)
+    return _UNIV_PREFIX_RE.sub("", cleaned)
+
+
+def _is_generic_or_site_title(candidate: str, site_name: str) -> bool:
+    norm = _norm_title_token(candidate)
+    if not norm or _GENERIC_HTML_TITLE_RE.match(norm):
+        return True
+    norm_site = _norm_title_token(site_name)
+    return bool(norm_site) and norm == norm_site
+
+
+def _clean_article_heading(raw: str) -> str:
+    text = re.sub(r"\s+", " ", (raw or "").strip())
+    text = _HTML_TITLE_META_TAIL_RE.sub("", text).strip()
+    return text
+
+
+def _extract_best_html_title(
+    soup: BeautifulSoup,
+    title_tag: str,
+    site_name: str,
+    canonical: str,
+    content_text: str = "",
+) -> str:
+    """Prefer specific in-page article headings when <title> only names the site or section."""
+    clean_tag = re.sub(r"\s+", " ", (title_tag or "").strip())
+    if clean_tag and not _is_generic_or_site_title(clean_tag, site_name):
+        return clean_tag
+
+    def _accept(cand: str) -> str | None:
+        c = _clean_article_heading(cand)
+        if not (4 <= len(c) <= 140):
+            return None
+        if re.match(r"^[一二三四五六七八九十]+、", c):
+            return None
+        if _is_generic_or_site_title(c, site_name):
+            return None
+        return c
+
+    candidate_tags = [
+        *soup.select(_ARTICLE_TITLE_SELECTORS),
+        *soup.find_all("h1"),
+        *soup.find_all(["h2", "h3", "h4"]),
+    ]
+    for tag in candidate_tags:
+        if tag.find_parent(["nav", "footer", "script", "style"]):
+            continue
+        picked = _accept(tag.get_text(" ", strip=True))
+        if picked:
+            return picked
+
+    if content_text:
+        m_crumb = _BREADCRUMB_TITLE_RE.search(content_text[:600])
+        if m_crumb:
+            seg1 = _clean_article_heading(m_crumb.group(1) or "")
+            seg2 = _clean_article_heading(m_crumb.group(2) or "")
+            if seg2 and len(seg2) >= 6 and not _is_generic_or_site_title(seg2, site_name):
+                return seg2[:140]
+            if seg1 and clean_tag and not _is_generic_or_site_title(seg1, site_name) or (seg1 and clean_tag):
+                return f"{seg1} - {clean_tag}"[:140]
+
+    return clean_tag or canonical
+
+
 def parse_html(
     url: str,
     html_bytes: bytes,
@@ -350,9 +517,7 @@ def parse_html(
     soup = BeautifulSoup(html_text, "lxml")
 
     title_tag = soup.title.get_text(" ", strip=True) if soup.title else ""
-    h1_tag = soup.find("h1")
-    h1_text = h1_tag.get_text(" ", strip=True) if h1_tag else ""
-    title = title_tag or h1_text or canonical
+    link_hint_title = re.sub(r"\s+", " ", title_tag.strip()) or canonical
 
     discovered: list[DiscoveredLink] = []
     seen_links: set[str] = set()
@@ -367,7 +532,7 @@ def parse_html(
                 if target and target not in seen_links:
                     seen_links.add(target)
                     discovered.append(
-                        DiscoveredLink(url=target, text=title, priority=110, is_file_hint=is_attachment_url(target), section_hint=section_hint)
+                        DiscoveredLink(url=target, text=link_hint_title, priority=110, is_file_hint=is_attachment_url(target), section_hint=section_hint)
                     )
 
     # Collect <a href> and Sudy/WebPlus file attachment attributes before stripping nav
@@ -385,7 +550,11 @@ def parse_html(
                     candidates.append((str(val), tag.get_text(" ", strip=True)))
 
         for href, anchor_text in candidates:
-            abs_url = canonicalize_url(urljoin(canonical, href))
+            try:
+                joined_url = urljoin(canonical, href)
+            except ValueError:
+                continue
+            abs_url = canonicalize_url(joined_url)
             if not abs_url or abs_url == canonical or abs_url in seen_links or _should_skip_url(abs_url):
                 continue
             seen_links.add(abs_url)
@@ -403,11 +572,40 @@ def parse_html(
     # Extract clean main text without scripts/nav/footer chrome
     for junk in soup(["script", "style", "noscript", "iframe", "svg"]):
         junk.decompose()
-    for chrome in soup.find_all(["nav", "footer", "aside"]):
-        chrome.decompose()
+    for chrome in list(soup.find_all(["nav", "footer"])):
+        if chrome.attrs is not None:
+            chrome.decompose()
+    body_text_len = len(soup.get_text(" ", strip=True))
+    wide_aside_tokens = {
+        "col-md-8",
+        "col-md-9",
+        "col-md-10",
+        "col-lg-8",
+        "col-lg-9",
+        "col-lg-10",
+        "main",
+        "content",
+    }
+    for aside in list(soup.find_all("aside")):
+        if aside.attrs is None:
+            continue
+        cls_tokens = {str(c).lower() for c in (aside.get("class") or [])}
+        aside_len = len(aside.get_text(" ", strip=True))
+        if cls_tokens & wide_aside_tokens:
+            continue
+        if body_text_len > 0 and (aside_len / body_text_len) >= 0.45:
+            continue
+        aside.decompose()
 
     raw_text = soup.get_text("\n")
     content_text = clean_whitespace(raw_text)
+    title = _extract_best_html_title(
+        soup,
+        title_tag,
+        site_cfg.get("name", ""),
+        canonical,
+        content_text=content_text,
+    )
     if len(content_text) > MAX_TEXT_CHARS:
         content_text = content_text[:MAX_TEXT_CHARS]
         truncated = True
@@ -460,12 +658,13 @@ def parse_html(
 
 def _guess_attachment_title(url: str, link_text: str, content_disposition: str | None) -> str:
     cd_name = _extract_filename_from_cd(content_disposition)
-    if link_text and len(link_text.strip()) >= 3 and link_text.strip().lower() not in {"下载", "download", "点击下载", "附件"}:
-        return link_text.strip()[:250]
+    clean_link = _maybe_unquote_pct(link_text)
+    if clean_link and len(clean_link) >= 3 and not is_generic_attachment_title(clean_link):
+        return clean_link[:250]
     if cd_name:
         return cd_name[:250]
-    seg = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
-    return (seg or link_text or url)[:250]
+    seg = _maybe_unquote_pct(urlsplit(url).path.rsplit("/", 1)[-1])
+    return (seg or clean_link or url)[:250]
 
 
 def parse_binary_document(

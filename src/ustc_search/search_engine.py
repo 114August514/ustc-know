@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import re
@@ -37,6 +38,36 @@ DEFAULT_SQLITE_PATH = PROJECT_ROOT / "data" / "exports" / "ustc_full_index.sqlit
 DEFAULT_SITES_YAML = PROJECT_ROOT / "config" / "sites.yaml"
 
 _DOC_ID_RE = re.compile(r"^[a-f0-9]{16}$")
+_PROCUREMENT_RE = re.compile(
+    r"(?:单一来源采购|采购公示|招标公告|招标文件|中标公示|中标公告|废标公告|采购方案|"
+    r"磋商公告|询价公告|询价函|回收处置|比选公告|供应商确认表|竞争性谈判|物流承运服务招标)"
+)
+_EXTRA_SITE_META: dict[str, tuple[str, str, bool, list[str]]] = {
+    "catalog": ("中科大培养方案目录", "admin", True, ["https://catalog.ustc.edu.cn/"]),
+    "rstar": ("中科大科研信息系统公开公告", "admin", True, ["https://rstar.ustc.edu.cn/"]),
+    "xgyth": ("中科大学工一体化平台（校内认证）", "admin", True, ["https://xgyth.ustc.edu.cn/"]),
+    "i_ustc": ("中科大智慧门户公告（校内认证）", "admin", True, ["https://i.ustc.edu.cn/"]),
+}
+_AWARD_NEWS_RE = re.compile(r"(?:荣获|喜报|一等奖|二等奖|三等奖|特等奖|亮相|圆满落幕|闭幕|顺利举行)")
+_ACTIONABLE_NOTICE_RE = re.compile(r"(?:通知|报名|申报|征集|选拔|招募|评选|截止|提交)")
+_FEED_TITLE_SITE_SUFFIX_RE = re.compile(
+    r"\s*(?:\||—|–|-|:|：)\s*(?:中国科学技术大学|中国科大|中科大|ustc)[^|—–\-:：]{0,30}$",
+    re.IGNORECASE,
+)
+
+
+def _is_procurement_doc(title: str) -> bool:
+    return bool(_PROCUREMENT_RE.search(title or ""))
+
+
+def _is_non_actionable_award_news(title: str) -> bool:
+    t = title or ""
+    return bool(_AWARD_NEWS_RE.search(t) and not _ACTIONABLE_NOTICE_RE.search(t))
+
+
+def _dedup_feed_title_key(title: str) -> str:
+    base = _FEED_TITLE_SITE_SUFFIX_RE.sub("", (title or "").strip())
+    return re.sub(r"[\W_]+", "", base.casefold())
 
 FEED_TOPICS: dict[str, dict[str, Any]] = {
     "all": {"label": "全校最新动态", "query": "通知 截止 报名 申请 办法"},
@@ -235,6 +266,8 @@ def _filter_and_rank_hits(
     """Apply uniform metadata filters, exact/form bonuses, snippets, and ordering across backends."""
     matched_pairs: list[tuple[dict, str]] = []
     raw_lower = raw_query.lower()
+    wants_year = bool(re.search(r"(?<!\d)20\d{2}(?!\d)", raw_query))
+    ref_year = dt.date.today().year
     wants_file = any(
         k in raw_lower for k in ("下载", "附件", "表格", "申请表", "管理办法", "细则", "操作手册", "pdf", "doc")
     )
@@ -263,8 +296,24 @@ def _filter_and_rank_hits(
         if item["url"].endswith("/list.htm") and item["title"].strip() in {"所有公告", "通知公告", "文档下载", "资料下载"}:
             bonus -= 0.80
 
+        recency_bonus = 0.0
+        if sort_by == "relevance" and year is None and not wants_year:
+            doc_year = item.get("doc_year")
+            if isinstance(doc_year, int):
+                age = ref_year - doc_year
+                if age <= 0:
+                    recency_bonus = 0.35
+                elif age == 1:
+                    recency_bonus = 0.20
+                elif age == 2:
+                    recency_bonus = 0.08
+                elif age >= 6:
+                    recency_bonus = -min(0.45, 0.08 * (age - 3))
+        bonus += recency_bonus
+
         detail = dict(cand.get("score_detail") or {})
         detail["bonus"] = round(bonus, 4)
+        detail["recency_bonus"] = round(recency_bonus, 4)
         item["score"] = round(float(cand["score"]) + bonus, 4)
         item["score_detail"] = detail
         item["matched_terms"] = cand["matched_terms"]
@@ -381,8 +430,10 @@ class HBaseSearchEngine:
         site_counts = stats.get("site_counts") or {}
         built_at = stats.get("built_at") or ""
         sources: list[dict] = []
+        configured_ids: set[str] = set()
         for cfg in load_sites_config():
             sid = cfg["id"]
+            configured_ids.add(sid)
             sources.append(
                 {
                     "site_id": sid,
@@ -391,6 +442,25 @@ class HBaseSearchEngine:
                     "opportunity_relevant": bool(cfg.get("opportunity_relevant", True)),
                     "priority": int(cfg.get("priority", 2)),
                     "seed_urls": list(cfg.get("seed_urls") or []),
+                    "total_docs": int(site_counts.get(sid, 0)),
+                    "attachment_docs": None,
+                    "latest_collected_at": built_at,
+                }
+            )
+        extra_ids = sorted(
+            (sid for sid in site_counts if sid not in configured_ids and int(site_counts.get(sid, 0)) > 0),
+            key=lambda sid: (-int(site_counts.get(sid, 0)), sid),
+        )
+        for sid in extra_ids:
+            meta = _EXTRA_SITE_META.get(sid)
+            sources.append(
+                {
+                    "site_id": sid,
+                    "site_name": meta[0] if meta else sid,
+                    "dept_type": meta[1] if meta else "admin",
+                    "opportunity_relevant": meta[2] if meta else True,
+                    "priority": 1,
+                    "seed_urls": list(meta[3]) if meta else [],
                     "total_docs": int(site_counts.get(sid, 0)),
                     "attachment_docs": None,
                     "latest_collected_at": built_at,
@@ -491,13 +561,24 @@ class HBaseSearchEngine:
             limit=max(limit * 4, 80),
         )
         filtered: list[dict] = []
+        seen_titles: set[str] = set()
         for hit in search_res.get("hits", []):
             if is_navigation_doc(hit):
+                continue
+            title = hit.get("title") or ""
+            if topic in {"opportunity", "deadlines", "forms", "all"} and _is_procurement_doc(title):
+                continue
+            if topic == "deadlines" and _is_non_actionable_award_news(title):
                 continue
             if topic_cfg.get("require_deadline") and not hit.get("has_deadline"):
                 continue
             if topic_cfg.get("require_form") and not hit.get("has_form"):
                 continue
+            tkey = _dedup_feed_title_key(title)
+            if tkey:
+                if tkey in seen_titles:
+                    continue
+                seen_titles.add(tkey)
             filtered.append(hit)
         return {
             "backend": "hbase",
@@ -662,7 +743,11 @@ class SQLiteSearchEngine:
                     SELECT site_id,
                            COUNT(*) AS total_docs,
                            SUM(CASE WHEN doc_type <> 'html' THEN 1 ELSE 0 END) AS attachment_docs,
-                           MAX(collected_at) AS latest_collected_at
+                           MAX(collected_at) AS latest_collected_at,
+                           MAX(site_name) AS site_name,
+                           MAX(dept_type) AS dept_type,
+                           MAX(opportunity_relevant) AS opportunity_relevant,
+                           MIN(url) AS sample_url
                     FROM docs
                     GROUP BY site_id
                     """
@@ -672,13 +757,19 @@ class SQLiteSearchEngine:
                         "total_docs": int(r["total_docs"]),
                         "attachment_docs": int(r["attachment_docs"] or 0),
                         "latest_collected_at": r["latest_collected_at"] or "",
+                        "site_name": r["site_name"] or r["site_id"],
+                        "dept_type": r["dept_type"] or "admin",
+                        "opportunity_relevant": bool(r["opportunity_relevant"]),
+                        "sample_url": r["sample_url"] or "",
                     }
             finally:
                 conn.close()
 
         sources: list[dict] = []
+        configured_ids: set[str] = set()
         for cfg in load_sites_config():
             sid = cfg["id"]
+            configured_ids.add(sid)
             info = per_site.get(sid, {})
             sources.append(
                 {
@@ -691,6 +782,25 @@ class SQLiteSearchEngine:
                     "total_docs": info.get("total_docs", 0),
                     "attachment_docs": info.get("attachment_docs", 0),
                     "latest_collected_at": info.get("latest_collected_at", ""),
+                }
+            )
+        extra_items = sorted(
+            ((sid, info) for sid, info in per_site.items() if sid not in configured_ids),
+            key=lambda kv: (-kv[1]["total_docs"], kv[0]),
+        )
+        for sid, info in extra_items:
+            meta = _EXTRA_SITE_META.get(sid)
+            sources.append(
+                {
+                    "site_id": sid,
+                    "site_name": info["site_name"] or (meta[0] if meta else sid),
+                    "dept_type": info["dept_type"] or (meta[1] if meta else "admin"),
+                    "opportunity_relevant": info["opportunity_relevant"],
+                    "priority": 1,
+                    "seed_urls": list(meta[3]) if meta else ([info["sample_url"]] if info["sample_url"] else []),
+                    "total_docs": info["total_docs"],
+                    "attachment_docs": info["attachment_docs"],
+                    "latest_collected_at": info["latest_collected_at"],
                 }
             )
         return sources
@@ -840,6 +950,11 @@ class SQLiteSearchEngine:
             }
             if is_navigation_doc(raw_item_probe):
                 continue
+            title = raw_item_probe["title"] or ""
+            if topic in {"opportunity", "deadlines", "forms", "all"} and _is_procurement_doc(title):
+                continue
+            if topic == "deadlines" and _is_non_actionable_award_news(title):
+                continue
             if not _passes_common_filters(
                 raw_item_probe,
                 site_id=site_id,
@@ -896,8 +1011,18 @@ class SQLiteSearchEngine:
             matched.append((sort_key, row))
 
         matched.sort(key=lambda entry: entry[0], reverse=True)
+        unique_rows: list[Any] = []
+        seen_titles: set[str] = set()
+        for _, row in matched:
+            tkey = _dedup_feed_title_key(row["title"] or "")
+            if tkey:
+                if tkey in seen_titles:
+                    continue
+                seen_titles.add(tkey)
+            unique_rows.append(row)
+
         hits: list[dict] = []
-        for _, row in matched[:limit]:
+        for row in unique_rows[:limit]:
             item = self._row_to_doc(row, include_body=False)
             body_text = row["content_text"] or ""
             item.update(extract_doc_signals(item, body_text))
@@ -908,7 +1033,7 @@ class SQLiteSearchEngine:
             "backend": "sqlite",
             "topic": topic,
             "topic_label": topic_cfg["label"],
-            "total_candidates": len(matched),
+            "total_candidates": len(unique_rows),
             "hits": hits,
         }
 
