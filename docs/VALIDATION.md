@@ -33,15 +33,17 @@ cd ..
 
 ```text
 data/
-  exports/ustc_full_index.sqlite          # 直接运行搜索所需
-  corpus/expanded_20261124.jsonl          # 重建 SQLite 时所需
+  exports/ustc_full_index.sqlite          # 直接运行搜索所需（8,169 篇全量索引）
+  corpus/full_20261207.jsonl              # 重建 SQLite 时所需
   files/<site_id>/<doc_id>.<ext>          # 可选，原件预览与下载
+  previews/<site_id>/<doc_id>.pdf         # 可选，Office 预渲染 PDF 预览（免 LibreOffice）
 ```
 
-附件包 `ustc_files_20261124.tar.gz` 的顶层目录是 `files/`。在仓库根目录先确保 `data/` 存在，再解压：
+附件包 `ustc_files_20261207.tar.gz` 与预览包 `ustc_previews_20261207.tar.gz` 的顶层目录分别是 `files/` 与 `previews/`。在仓库根目录先确保 `data/` 存在，再解压：
 
 ```bash
-tar -xzf /path/to/ustc_files_20261124.tar.gz -C data
+tar -xzf /path/to/ustc_files_20261207.tar.gz -C data
+tar -xzf /path/to/ustc_previews_20261207.tar.gz -C data
 ```
 
 PowerShell 同样可以调用 Windows 自带的 `tar`；将 `/path/to/...` 替换为实际文件路径，并为含空格的路径加引号。只放 SQLite 也能验证检索和文档正文；检查 PDF 预览、原件下载时需要附件缓存。扫描件的正文缺失不应误判为搜索服务故障。
@@ -55,7 +57,7 @@ PowerShell 同样可以调用 Windows 自带的 `tar`；将 `/path/to/...` 替�
 以下命令适用于 PowerShell 和 Bash，生成两个索引及 curated 目录摘要：
 
 ```bash
-uv run --no-sync python -m ustc_search.export_sqlite --input data/corpus/expanded_20261124.jsonl --sqlite-out data/exports/ustc_curated_index.sqlite --summary-out data/exports/catalog_summary.json --full-sqlite-out data/exports/ustc_full_index.sqlite
+uv run --no-sync python -m ustc_search.export_sqlite --input data/corpus/full_20261207.jsonl --sqlite-out data/exports/ustc_curated_index.sqlite --summary-out data/exports/curated_catalog.json --full-sqlite-out data/exports/ustc_full_index.sqlite
 ```
 
 - `--sqlite-out` 默认保留 `opportunity_relevant=true` 的文档，适合精选来源。
@@ -64,7 +66,7 @@ uv run --no-sync python -m ustc_search.export_sqlite --input data/corpus/expande
 - `--skip-full-sqlite` 仅生成 `--sqlite-out` 和摘要，不写 full 索引。只重建精选库时可执行：
 
 ```bash
-uv run --no-sync python -m ustc_search.export_sqlite --input data/corpus/expanded_20261124.jsonl --sqlite-out data/exports/ustc_curated_index.sqlite --summary-out data/exports/catalog_summary.json --skip-full-sqlite
+uv run --no-sync python -m ustc_search.export_sqlite --input data/corpus/full_20261207.jsonl --sqlite-out data/exports/ustc_curated_index.sqlite --summary-out data/exports/curated_catalog.json --skip-full-sqlite
 ```
 
 导出日志分别给出 `total_docs`、`full_total_docs` 和输出路径。对照输入快照核对数量；不要把精选库数量与全量库数量混用。

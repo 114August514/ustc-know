@@ -25,6 +25,7 @@ from ustc_search.enrichment import (
 )
 from ustc_search.export_sqlite import FTS_BM25_WEIGHTS_SQL
 from ustc_search.hbase_client import DEFAULT_HBASE_REST_URL, HBaseRestClient
+from ustc_search.ingest_extras import EXTRA_SITE_META
 from ustc_search.schema import make_row_key
 from ustc_search.synthesizer import (
     extract_deadline_snippets,
@@ -42,12 +43,6 @@ _PROCUREMENT_RE = re.compile(
     r"(?:单一来源采购|采购公示|招标公告|招标文件|中标公示|中标公告|废标公告|采购方案|"
     r"磋商公告|询价公告|询价函|回收处置|比选公告|供应商确认表|竞争性谈判|物流承运服务招标)"
 )
-_EXTRA_SITE_META: dict[str, tuple[str, str, bool, list[str]]] = {
-    "catalog": ("中科大培养方案目录", "admin", True, ["https://catalog.ustc.edu.cn/"]),
-    "rstar": ("中科大科研信息系统公开公告", "admin", True, ["https://rstar.ustc.edu.cn/"]),
-    "xgyth": ("中科大学工一体化平台（校内认证）", "admin", True, ["https://xgyth.ustc.edu.cn/"]),
-    "i_ustc": ("中科大智慧门户公告（校内认证）", "admin", True, ["https://i.ustc.edu.cn/"]),
-}
 _AWARD_NEWS_RE = re.compile(r"(?:荣获|喜报|一等奖|二等奖|三等奖|特等奖|亮相|圆满落幕|闭幕|顺利举行)")
 _ACTIONABLE_NOTICE_RE = re.compile(r"(?:通知|报名|申报|征集|选拔|招募|评选|截止|提交)")
 _FEED_TITLE_SITE_SUFFIX_RE = re.compile(
@@ -452,15 +447,15 @@ class HBaseSearchEngine:
             key=lambda sid: (-int(site_counts.get(sid, 0)), sid),
         )
         for sid in extra_ids:
-            meta = _EXTRA_SITE_META.get(sid)
+            meta = EXTRA_SITE_META.get(sid)
             sources.append(
                 {
                     "site_id": sid,
-                    "site_name": meta[0] if meta else sid,
-                    "dept_type": meta[1] if meta else "admin",
-                    "opportunity_relevant": meta[2] if meta else True,
+                    "site_name": meta["site_name"] if meta else sid,
+                    "dept_type": meta["dept_type"] if meta else "admin",
+                    "opportunity_relevant": bool(meta["opportunity_relevant"]) if meta else True,
                     "priority": 1,
-                    "seed_urls": list(meta[3]) if meta else [],
+                    "seed_urls": list(meta["seed_urls"]) if meta else [],
                     "total_docs": int(site_counts.get(sid, 0)),
                     "attachment_docs": None,
                     "latest_collected_at": built_at,
@@ -789,15 +784,15 @@ class SQLiteSearchEngine:
             key=lambda kv: (-kv[1]["total_docs"], kv[0]),
         )
         for sid, info in extra_items:
-            meta = _EXTRA_SITE_META.get(sid)
+            meta = EXTRA_SITE_META.get(sid)
             sources.append(
                 {
                     "site_id": sid,
-                    "site_name": info["site_name"] or (meta[0] if meta else sid),
-                    "dept_type": info["dept_type"] or (meta[1] if meta else "admin"),
+                    "site_name": info["site_name"] or (meta["site_name"] if meta else sid),
+                    "dept_type": info["dept_type"] or (meta["dept_type"] if meta else "admin"),
                     "opportunity_relevant": info["opportunity_relevant"],
                     "priority": 1,
-                    "seed_urls": list(meta[3]) if meta else ([info["sample_url"]] if info["sample_url"] else []),
+                    "seed_urls": list(meta["seed_urls"]) if meta else ([info["sample_url"]] if info["sample_url"] else []),
                     "total_docs": info["total_docs"],
                     "attachment_docs": info["attachment_docs"],
                     "latest_collected_at": info["latest_collected_at"],

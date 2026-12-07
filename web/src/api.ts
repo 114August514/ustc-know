@@ -13,6 +13,8 @@ import type {
   SynthesisResponse,
 } from "./types";
 
+export const APP_NAME = "科大知道";
+
 export const FEED_TOPIC_OPTIONS: Array<{
   key: FeedTopic;
   label: string;

@@ -28,6 +28,33 @@ CURATED_PII_EXCLUDE_RE = re.compile(
 XGYTH_ACCESS_NOTE = "来源为校内学工一体化平台（查看原件与下载附件需中科大统一身份认证登录）"
 I_USTC_ACCESS_NOTE = "来源为中科大智慧门户（查看原文需中科大统一身份认证登录）"
 
+EXTRA_SITE_META: dict[str, dict[str, Any]] = {
+    "catalog": {
+        "site_name": "中科大本科培养方案与课程目录",
+        "dept_type": "admin",
+        "opportunity_relevant": True,
+        "seed_urls": ["https://catalog.ustc.edu.cn/plan"],
+    },
+    "rstar": {
+        "site_name": "中科大本科科研实践平台",
+        "dept_type": "admin",
+        "opportunity_relevant": True,
+        "seed_urls": ["https://rstar.ustc.edu.cn/front/information"],
+    },
+    "xgyth": {
+        "site_name": "中科大学工一体化平台",
+        "dept_type": "admin",
+        "opportunity_relevant": True,
+        "seed_urls": ["https://xgyth.ustc.edu.cn/usp/home/infoNoticeRead.aspx"],
+    },
+    "i_ustc": {
+        "site_name": "中科大智慧门户通知公告",
+        "dept_type": "admin",
+        "opportunity_relevant": True,
+        "seed_urls": ["https://i.ustc.edu.cn/page/site/noticeAnnouncement"],
+    },
+}
+
 
 def _strip_html(raw_html: str | None) -> str:
     if not raw_html:
@@ -157,7 +184,8 @@ def ingest_catalog_programs(
         targets = targets[:limit]
 
     site_id = "catalog"
-    site_name = "中科大本科培养方案与课程目录"
+    meta = EXTRA_SITE_META[site_id]
+    site_name = meta["site_name"]
     records: list[DocumentRecord] = []
 
     def _fetch_one(item: tuple[str, str, dict[str, Any]]) -> DocumentRecord | None:
@@ -189,10 +217,10 @@ def ingest_catalog_programs(
             row_key=make_row_key(site_id, did),
             url=url,
             canonical_url=canonical,
-            parent_page_url="https://catalog.ustc.edu.cn/plan",
+            parent_page_url=meta["seed_urls"][0],
             site_id=site_id,
             site_name=site_name,
-            dept_type="admin",
+            dept_type=meta["dept_type"],
             section="培养方案",
             doc_type="html",
             title=title[:300],
@@ -203,7 +231,7 @@ def ingest_catalog_programs(
             file_size=len(text.encode("utf-8")),
             parse_status="complete",
             parse_note=None,
-            opportunity_relevant=True,
+            opportunity_relevant=bool(meta["opportunity_relevant"]),
         )
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
@@ -237,7 +265,8 @@ def ingest_rstar_public(out_path: Path) -> list[DocumentRecord]:
     """Fetch public notices, resources, and research projects from rstar.ustc.edu.cn."""
     headers = {"User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9"}
     site_id = "rstar"
-    site_name = "中科大本科科研实践平台"
+    meta = EXTRA_SITE_META[site_id]
+    site_name = meta["site_name"]
     records: list[DocumentRecord] = []
     seen_urls: set[str] = set()
 
@@ -280,10 +309,10 @@ def ingest_rstar_public(out_path: Path) -> list[DocumentRecord]:
                         row_key=make_row_key(site_id, did),
                         url=url,
                         canonical_url=canonical,
-                        parent_page_url="https://rstar.ustc.edu.cn/front/information",
+                        parent_page_url=meta["seed_urls"][0],
                         site_id=site_id,
                         site_name=site_name,
-                        dept_type="admin",
+                        dept_type=meta["dept_type"],
                         section=sec_name,
                         doc_type="html",
                         title=title[:300],
@@ -294,7 +323,7 @@ def ingest_rstar_public(out_path: Path) -> list[DocumentRecord]:
                         file_size=len(content_text.encode("utf-8")),
                         parse_status="complete",
                         parse_note=None,
-                        opportunity_relevant=True,
+                        opportunity_relevant=bool(meta["opportunity_relevant"]),
                     )
                 )
 
@@ -330,7 +359,7 @@ def ingest_rstar_public(out_path: Path) -> list[DocumentRecord]:
                         parent_page_url="https://rstar.ustc.edu.cn/front/resources",
                         site_id=site_id,
                         site_name=site_name,
-                        dept_type="admin",
+                        dept_type=meta["dept_type"],
                         section=sec_name,
                         doc_type="html",
                         title=title[:300],
@@ -341,7 +370,7 @@ def ingest_rstar_public(out_path: Path) -> list[DocumentRecord]:
                         file_size=len(content_text.encode("utf-8")),
                         parse_status="complete",
                         parse_note=None,
-                        opportunity_relevant=True,
+                        opportunity_relevant=bool(meta["opportunity_relevant"]),
                     )
                 )
 
@@ -427,27 +456,29 @@ def ingest_curated_auth_batches(curated_dir: Path, out_path: Path) -> list[Docum
     records: list[DocumentRecord] = []
     xgyth_file = curated_dir / "xgyth_curated.json"
     if xgyth_file.is_file():
+        xgyth_meta = EXTRA_SITE_META["xgyth"]
         items = json.loads(xgyth_file.read_text(encoding="utf-8"))
         records.extend(
             _convert_curated_entries(
                 items,
                 site_id="xgyth",
-                site_name="中科大学工一体化平台",
+                site_name=xgyth_meta["site_name"],
                 access_note=XGYTH_ACCESS_NOTE,
-                default_parent_url="https://xgyth.ustc.edu.cn/usp/home/infoNoticeRead.aspx",
+                default_parent_url=xgyth_meta["seed_urls"][0],
             )
         )
 
     i_ustc_file = curated_dir / "i_ustc_curated.json"
     if i_ustc_file.is_file():
+        i_ustc_meta = EXTRA_SITE_META["i_ustc"]
         items = json.loads(i_ustc_file.read_text(encoding="utf-8"))
         records.extend(
             _convert_curated_entries(
                 items,
                 site_id="i_ustc",
-                site_name="中科大智慧门户通知公告",
+                site_name=i_ustc_meta["site_name"],
                 access_note=I_USTC_ACCESS_NOTE,
-                default_parent_url="https://i.ustc.edu.cn/page/site/noticeAnnouncement",
+                default_parent_url=i_ustc_meta["seed_urls"][0],
             )
         )
 

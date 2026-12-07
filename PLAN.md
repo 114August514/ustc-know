@@ -22,11 +22,12 @@
 - [x] **M4 检索质量评估与离线 SQLite 索引导出**（2026-11-24 完成）
   - 增强 `score_candidates`（返回 `score_detail` 分项明细 + 标题短语/附件加权），完成 18 条真实校内 Query 评测（平均 245.6 ms、Top-5 附件占比 21/90 = 23.3%、`opportunity_only=true` 对 3 条去噪有效，`report/artifacts/search_eval.md`）
   - 导出零 HBase 依赖的离线 SQLite FTS5 索引：`ustc_curated_index.sqlite`（21 个核心站点、675 篇文档，SQLite FTS5 多组中文查询验证通过）与 `catalog_summary.json`
-- [ ] **M4.5 产品形态升级：筛选结论、秘塔式搜索与单文件辅助解读**（详见 [PRODUCT_PLAN.md](PRODUCT_PLAN.md)）
-  - P0：新增 `/api/feed` 与搜索结构化标记（`报`/`表`/`有新版`），支持免关键词筛选直出结论及搜索默认并行出结论与信源
-  - P1：新增 `/api/doc/{key}/analyze` 与 `/api/doc/{key}/ask`，在右侧阅读器落地「本文速读卡」、条款跳转与单文档局部追问
-  - P2：完成后端 `pytest`、前端护栏与浏览器实测验收，将新产品故事线纳入答辩展示
-- [ ] **M5 实验报告、汇报材料与交付打包**
+- [x] **M4.5 产品形态升级：筛选结论、秘塔式搜索、单文件辅助解读与 74 源数据扩充**（2026-12-06 ~ 2026-12-07 完成，详见 [PRODUCT_PLAN.md](PRODUCT_PLAN.md)）
+  - P0：新增 `/api/feed` 与搜索结构化标记（`报`/`表`/`有新版`），支持免关键词筛选直出结论及搜索默认并行出结论与信源（#3 / PR #8）
+  - P1：新增 `/api/doc/{key}/analyze` 与 `/api/doc/{key}/ask`，在 Google M3（Lit + `@material/web`）阅读器落地「本文速读卡」、条款跳转与单文档局部追问（#4 / #5 / #6 / PR #9 / PR #11）
+  - 数据扩充与清洗：扩充至 74 个来源、8,169 篇去重文档（精选 6,754 篇），接入 `catalog` / `rstar`、`render_js` 无头 SPA 渲染与标题/Feed 去噪排序修复（#13 / PR #12）
+- [ ] **M5 实验报告、集群复跑、汇报材料与交付打包**（Issue #7，截止 2026-12-20）
+  - 基于 `full_20261207.jsonl`（74 来源 / 8,169 篇）重跑 Kafka / HDFS / MapReduce / PySpark / HBase / Hive 流水线，刷新 `report/artifacts/` 与 `report/figures/` 图表及三步演示截图
   - 撰写实验报告（成员分工、技术路线、HBase 表设计、功能截图、核心代码、总结心得）
   - 制作课程设计汇报 PPT / 演示录屏
   - 按 `学号_姓名_exp.zip` 规范清理运行时缓存与临时日志后打包验收
