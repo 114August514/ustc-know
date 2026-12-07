@@ -185,6 +185,27 @@ export function formatSnapshotDate(builtAt: string | null | undefined): string {
   return match ? match[1] : "";
 }
 
+/** Strip private-use icon glyphs and repeated navigation breadcrumb runs from snippets. */
+export function cleanSnippet(text: string | null | undefined): string {
+  if (!text) return "";
+  let cleaned = text.replace(/[\uE000-\uF8FF]/g, " ").replace(/\s+/g, " ").trim();
+  cleaned = cleaned.replace(
+    /(?:(?:当前位置|您当前的位置|首页|新闻中心|通知公告|新闻动态|学院新闻|公告通知|最新动态|学术动态|设为首页|加入收藏)\s*[:：>》|/·-]?\s*){2,}/g,
+    " ",
+  );
+  return cleaned.replace(/\s+/g, " ").trim();
+}
+
+/** Map raw backend/transport errors into calm, actionable user copy without stack jargon. */
+export function formatUserError(msg: string | null | undefined): string {
+  const raw = (msg || "").trim();
+  if (!raw) return "服务暂时没有响应，请稍后重试。";
+  if (/Neither HBase REST nor SQLite FTS5|503|Service Unavailable|Failed to fetch/i.test(raw)) {
+    return "检索索引暂未就绪，请稍后重试，或点击「收录站点 → 常用系统」直达校内官网。";
+  }
+  return raw;
+}
+
 /** Return the next limit to request, or null when the current page is already complete or capped. */
 export function nextResultLimit(currentLimit: number, received: number): number | null {
   if (received < currentLimit || currentLimit >= RESULT_LIMIT_MAX) return null;

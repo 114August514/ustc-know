@@ -51,7 +51,7 @@ export class UstcPdfViewer extends LitElement {
       padding: 6px 10px;
       background: var(--md-sys-color-surface);
       border-bottom: 1px solid var(--md-sys-color-outline-variant);
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
     }
@@ -65,10 +65,17 @@ export class UstcPdfViewer extends LitElement {
       border-radius: var(--md-sys-shape-corner-small);
       background: var(--md-sys-color-surface-container-low);
       color: var(--md-sys-color-primary);
-      padding: 4px 8px;
-      font-size: 0.75rem;
+      min-height: 28px;
+      padding: 4px 10px;
+      font-size: var(--md-sys-typescale-label-medium-size);
       font-weight: 500;
       cursor: pointer;
+    }
+    @media (pointer: coarse) {
+      .tool-btn {
+        min-height: 36px;
+        padding: 6px 12px;
+      }
     }
     .tool-btn:hover:not(:disabled) {
       background: var(--md-sys-color-surface-container-high);
@@ -88,7 +95,7 @@ export class UstcPdfViewer extends LitElement {
       padding: 12px 12px 20px;
     }
     .stage[data-zoom="75"] .page { width: 75%; }
-    .stage[data-zoom="100"] .page { width: 100%; }
+    .stage[data-zoom="100"] .page { width: 100%; max-width: 860px; }
     .stage[data-zoom="125"] .page { width: 125%; }
     .stage[data-zoom="150"] .page { width: 150%; }
     .stage[data-zoom="200"] .page { width: 200%; }
@@ -116,7 +123,7 @@ export class UstcPdfViewer extends LitElement {
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-on-surface-variant);
       padding: 12px 14px;
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       line-height: 1.55;
       display: flex;
       flex-wrap: wrap;
@@ -162,10 +169,14 @@ export class UstcPdfViewer extends LitElement {
     if (this.active && this.status === "ready" && (changed.has("active") || changed.has("zoom"))) this.onStageResize();
   }
 
-  private teardown(): void {
-    this.renderGen += 1;
+  private cancelAllRenders(): void {
     for (const task of this.renderTasks.values()) task.cancel();
     this.renderTasks.clear();
+  }
+
+  private teardown(): void {
+    this.renderGen += 1;
+    this.cancelAllRenders();
     this.pageObserver?.disconnect();
     this.pageObserver = null;
     this.resizeObserver?.disconnect();
@@ -209,19 +220,16 @@ export class UstcPdfViewer extends LitElement {
         return;
       }
       this.doc = doc;
+      const firstPage = await doc.getPage(1);
+      if (token !== this.loadToken) return;
+      const firstViewport = firstPage.getViewport({ scale: 1 });
+      const baseWidth = Math.max(1, Math.round(firstViewport.width));
+      const baseHeight = Math.max(1, Math.round(firstViewport.height));
+      firstPage.cleanup();
       const slots: PageSlot[] = [];
       for (let number = 1; number <= doc.numPages; number += 1) {
-        const page = await doc.getPage(number);
-        if (token !== this.loadToken) return;
-        const viewport = page.getViewport({ scale: 1 });
-        slots.push({
-          number,
-          baseWidth: Math.max(1, Math.round(viewport.width)),
-          baseHeight: Math.max(1, Math.round(viewport.height)),
-        });
-        page.cleanup();
+        slots.push({ number, baseWidth, baseHeight });
       }
-      if (token !== this.loadToken) return;
       this.pages = slots;
       this.status = "ready";
     } catch (err) {
@@ -267,6 +275,7 @@ export class UstcPdfViewer extends LitElement {
     if (width < 2 || width === this.lastStageWidth) return;
     this.lastStageWidth = width;
     this.renderGen += 1;
+    this.cancelAllRenders();
     this.clearReady();
     this.paintVisible();
   }
@@ -298,6 +307,7 @@ export class UstcPdfViewer extends LitElement {
     const targetWidth = Math.floor(cssWidth * ratio);
     if (canvas.dataset.ready === "1" && canvas.width === targetWidth) return;
     const gen = this.renderGen;
+    let task: RenderTask | null = null;
     try {
       const page = await doc.getPage(pageNumber);
       if (gen !== this.renderGen || this.doc !== doc) return;
@@ -307,19 +317,21 @@ export class UstcPdfViewer extends LitElement {
       if (!context) return;
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
-      const task = page.render({ canvasContext: context, viewport });
+      task = page.render({ canvasContext: context, viewport });
       this.renderTasks.get(pageNumber)?.cancel();
       this.renderTasks.set(pageNumber, task);
       await task.promise;
       if (gen === this.renderGen) canvas.dataset.ready = "1";
     } catch (err) {
       const name = err instanceof Error ? err.name : "";
-      if (name !== "RenderingCancelledException" && gen === this.renderGen) {
+      if (name !== "RenderingCancelledException" && gen === this.renderGen && pageNumber === 1) {
         this.status = "error";
         this.errorMessage = describePreviewError(err);
       }
     } finally {
-      this.renderTasks.delete(pageNumber);
+      if (task && this.renderTasks.get(pageNumber) === task) {
+        this.renderTasks.delete(pageNumber);
+      }
     }
   }
 
@@ -327,9 +339,23 @@ export class UstcPdfViewer extends LitElement {
     if (next === this.zoom) return;
     this.zoom = next;
     this.renderGen += 1;
+    this.cancelAllRenders();
     this.clearReady();
     void this.updateComplete.then(() => this.paintVisible());
   }
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    if (e.key === "+" || e.key === "=") {
+      e.preventDefault();
+      this.shiftZoom(1);
+    } else if (e.key === "-") {
+      e.preventDefault();
+      this.shiftZoom(-1);
+    } else if (e.key === "0") {
+      e.preventDefault();
+      this.setZoom(100);
+    }
+  };
 
   private shiftZoom(direction: -1 | 1): void {
     const index = ZOOM_STEPS.indexOf(this.zoom);
@@ -342,7 +368,7 @@ export class UstcPdfViewer extends LitElement {
       return html`
         <div class="status-wrap" aria-busy="true">
           <md-linear-progress indeterminate aria-label="正在打开预览"></md-linear-progress>
-          <div class="banner">正在准备预览，页面较多时会先显示前面几页。</div>
+          <div class="banner">正在载入原件…</div>
         </div>
       `;
     }
@@ -363,11 +389,12 @@ export class UstcPdfViewer extends LitElement {
       <div class="toolbar">
         <span>第 ${this.currentPage} / ${this.pages.length} 页</span>
         <div class="toolbar-group">
-          <button type="button" class="tool-btn" ?disabled=${zoomIndex <= 0} @click=${() => this.shiftZoom(-1)}>缩小</button>
-          <button type="button" class="tool-btn" ?disabled=${this.zoom === 100} @click=${() => this.setZoom(100)}>适合宽度</button>
+          <button type="button" class="tool-btn" aria-label="缩小" ?disabled=${zoomIndex <= 0} @click=${() => this.shiftZoom(-1)}>缩小</button>
+          <button type="button" class="tool-btn" title="恢复适合宽度" ?disabled=${this.zoom === 100} @click=${() => this.setZoom(100)}>${this.zoom}%</button>
           <button
             type="button"
             class="tool-btn"
+            aria-label="放大"
             ?disabled=${zoomIndex >= ZOOM_STEPS.length - 1}
             @click=${() => this.shiftZoom(1)}
           >
@@ -375,7 +402,7 @@ export class UstcPdfViewer extends LitElement {
           </button>
         </div>
       </div>
-      <div class="stage" data-zoom=${String(this.zoom)}>
+      <div class="stage" tabindex="0" aria-label="PDF 预览区域" @keydown=${this.onKeyDown} data-zoom=${String(this.zoom)}>
         ${repeat(
           this.pages,
           (page) => page.number,

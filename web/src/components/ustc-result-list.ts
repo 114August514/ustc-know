@@ -8,7 +8,7 @@ import "@material/web/progress/linear-progress.js";
 import { DOC_KIND_LABELS, formatDocType } from "../api";
 import { renderHighlighted } from "../lib/highlight";
 import { iconAttach, iconClock, iconDownload } from "../lib/icons";
-import { describeDeadline } from "../lib/view-model";
+import { cleanSnippet, describeDeadline, formatUserError } from "../lib/view-model";
 import type { DocumentItem } from "../types";
 
 const PARSE_STATUS_TEXT: Record<string, string> = {
@@ -42,7 +42,7 @@ export class UstcResultList extends LitElement {
       justify-content: space-between;
       gap: 8px 12px;
       margin-bottom: 10px;
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
     }
@@ -74,7 +74,7 @@ export class UstcResultList extends LitElement {
       border: 1px solid var(--md-sys-color-outline-variant);
       padding: 10px 14px;
       margin-bottom: 10px;
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       line-height: 1.5;
       color: var(--md-sys-color-on-surface-variant);
     }
@@ -111,7 +111,7 @@ export class UstcResultList extends LitElement {
       background: var(--md-sys-color-surface-container-low);
       padding: 20px;
       text-align: center;
-      font-size: 0.875rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       color: var(--md-sys-color-on-surface-variant);
     }
     .state-box.error {
@@ -126,7 +126,7 @@ export class UstcResultList extends LitElement {
     }
     .state-box h2 {
       margin: 0 0 6px;
-      font-size: 1rem;
+      font-size: var(--md-sys-typescale-title-medium-size);
       color: var(--md-sys-color-on-surface);
     }
     ul.serp {
@@ -173,7 +173,7 @@ export class UstcResultList extends LitElement {
       flex-wrap: wrap;
       align-items: center;
       gap: 4px 10px;
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       color: var(--md-sys-color-on-surface-variant);
       margin-bottom: 4px;
       font-variant-numeric: tabular-nums;
@@ -187,12 +187,12 @@ export class UstcResultList extends LitElement {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 20px;
-      height: 20px;
+      width: 22px;
+      height: 22px;
       border-radius: var(--md-sys-shape-corner-full);
       background: var(--md-sys-color-surface-container-high);
       color: var(--md-sys-color-primary);
-      font-size: 0.6875rem;
+      font-size: var(--md-sys-typescale-label-medium-size);
       font-weight: 700;
       flex-shrink: 0;
     }
@@ -221,7 +221,7 @@ export class UstcResultList extends LitElement {
       padding: 0;
       margin: 0;
       text-align: left;
-      font-size: 1.09375rem;
+      font-size: var(--md-sys-typescale-title-large-size);
       font-weight: 500;
       line-height: 1.4;
       color: var(--md-sys-color-primary);
@@ -241,10 +241,10 @@ export class UstcResultList extends LitElement {
     .signal-tag {
       display: inline-flex;
       align-items: center;
-      height: 20px;
+      height: 22px;
       padding: 0 7px;
       border-radius: var(--md-sys-shape-corner-small);
-      font-size: 0.6875rem;
+      font-size: var(--md-sys-typescale-label-medium-size);
       font-weight: 600;
       flex-shrink: 0;
     }
@@ -262,7 +262,7 @@ export class UstcResultList extends LitElement {
       padding: 0;
       cursor: pointer;
       color: var(--md-sys-color-primary);
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-label-medium-size);
       font-weight: 600;
     }
     .newer-btn:hover {
@@ -283,7 +283,7 @@ export class UstcResultList extends LitElement {
       gap: 6px;
       min-width: 0;
       max-width: 100%;
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       font-weight: 500;
       color: var(--md-sys-color-on-surface);
       font-variant-numeric: tabular-nums;
@@ -308,7 +308,7 @@ export class UstcResultList extends LitElement {
     }
     .access-note {
       margin: 6px 0 0;
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       line-height: 1.5;
       color: var(--md-sys-color-on-surface-variant);
     }
@@ -319,7 +319,7 @@ export class UstcResultList extends LitElement {
       justify-content: center;
       gap: 10px;
       margin-top: 8px;
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       color: var(--md-sys-color-on-surface-variant);
     }
     md-linear-progress {
@@ -335,7 +335,7 @@ export class UstcResultList extends LitElement {
     }
     .snippet {
       margin: 6px 0 0;
-      font-size: 0.875rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       line-height: 1.6;
       color: var(--md-sys-color-on-surface-variant);
       display: -webkit-box;
@@ -353,11 +353,12 @@ export class UstcResultList extends LitElement {
       display: inline-flex;
       align-items: center;
       gap: 6px;
+      min-height: 28px;
       max-width: 100%;
       background: var(--md-sys-color-surface-container);
       border-radius: var(--md-sys-shape-corner-small);
-      padding: 4px 10px;
-      font-size: 0.75rem;
+      padding: 2px 10px;
+      font-size: var(--md-sys-typescale-label-medium-size);
     }
     .att-chip.link-btn {
       border: none;
@@ -372,7 +373,8 @@ export class UstcResultList extends LitElement {
     .att-btn {
       background: none;
       border: none;
-      padding: 0;
+      min-height: 28px;
+      padding: 2px 0;
       cursor: pointer;
       color: var(--md-sys-color-primary);
       min-width: 0;
@@ -388,13 +390,27 @@ export class UstcResultList extends LitElement {
     }
     .att-ext {
       color: var(--md-sys-color-on-surface-variant);
-      font-size: 0.6875rem;
+      font-size: var(--md-sys-typescale-label-medium-size);
       flex-shrink: 0;
     }
     .att-dl {
       display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 28px;
+      min-height: 28px;
       color: var(--md-sys-color-on-surface-variant);
       text-decoration: none;
+    }
+    @media (pointer: coarse) {
+      .att-chip,
+      .att-btn,
+      .att-dl {
+        min-height: 36px;
+      }
+      .att-dl {
+        min-width: 36px;
+      }
     }
     .att-dl:hover {
       color: var(--md-sys-color-primary);
@@ -550,15 +566,15 @@ export class UstcResultList extends LitElement {
         ? html`
             <div class="state-box error" role="alert">
               <div>
-                <div><strong>搜索服务没有响应</strong></div>
-                <div>${this.error}</div>
+                <div><strong>搜索服务暂未就绪</strong></div>
+                <div>${formatUserError(this.error)}</div>
               </div>
-              <md-outlined-button
+              <md-filled-tonal-button
                 @click=${() =>
                   this.dispatchEvent(new CustomEvent("retry-search", { bubbles: true, composed: true }))}
               >
                 重试
-              </md-outlined-button>
+              </md-filled-tonal-button>
             </div>
           `
         : nothing}
@@ -698,13 +714,13 @@ export class UstcResultList extends LitElement {
                           : nothing}
 
                         ${hit.snippet
-                          ? html`<p class="snippet">${renderHighlighted(hit.snippet, this.terms)}</p>`
+                          ? html`<p class="snippet">${renderHighlighted(cleanSnippet(hit.snippet), this.terms)}</p>`
                           : nothing}
 
                         ${children.length > 0
                           ? html`
                               <div class="attachments" role="group" aria-label="页面附带文件">
-                                ${children.slice(0, 4).map(
+                                ${children.slice(0, 3).map(
                                   (att) => html`
                                     <div class="att-chip">
                                       ${iconAttach()}
@@ -736,7 +752,7 @@ export class UstcResultList extends LitElement {
                                     </div>
                                   `,
                                 )}
-                                ${children.length > 4
+                                ${children.length > 3
                                   ? html`
                                       <button
                                         type="button"
@@ -750,7 +766,7 @@ export class UstcResultList extends LitElement {
                                             }),
                                           )}
                                       >
-                                        +${children.length - 4} 份文件
+                                        +${children.length - 3} 份文件
                                       </button>
                                     `
                                   : nothing}

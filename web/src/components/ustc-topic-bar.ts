@@ -8,7 +8,7 @@ import "@material/web/chips/filter-chip.js";
 import "@material/web/tabs/primary-tab.js";
 import "@material/web/tabs/tabs.js";
 import { DEPT_TYPE_LABELS, DOC_KIND_LABELS, FEED_TOPIC_OPTIONS } from "../api";
-import { iconChevronRight, iconTune } from "../lib/icons";
+import { iconChevronLeft, iconChevronRight, iconTune } from "../lib/icons";
 import { DEPT_TYPE_ORDER } from "../lib/view-model";
 import type { CorpusStats, FeedTopic, SearchFilters, SourceItem } from "../types";
 
@@ -54,16 +54,22 @@ export class UstcTopicBar extends LitElement {
     .tabs-fade {
       position: absolute;
       top: 0;
-      right: 28px;
-      width: 28px;
+      width: 24px;
       height: 100%;
       pointer-events: none;
+    }
+    .tabs-fade.right {
+      right: 34px;
       background: linear-gradient(90deg, transparent, var(--md-sys-color-surface));
+    }
+    .tabs-fade.left {
+      left: 34px;
+      background: linear-gradient(270deg, transparent, var(--md-sys-color-surface));
     }
     .tabs-more {
       flex-shrink: 0;
-      width: 28px;
-      height: 28px;
+      width: 32px;
+      height: 32px;
       border: none;
       border-radius: var(--md-sys-shape-corner-full);
       background: var(--md-sys-color-surface-container-low);
@@ -72,6 +78,18 @@ export class UstcTopicBar extends LitElement {
       align-items: center;
       justify-content: center;
       cursor: pointer;
+    }
+    @media (pointer: coarse) {
+      .tabs-more {
+        width: 36px;
+        height: 36px;
+      }
+      .tabs-fade.right {
+        right: 38px;
+      }
+      .tabs-fade.left {
+        left: 38px;
+      }
     }
     .tabs-more:hover {
       background: var(--md-sys-color-surface-container-high);
@@ -86,7 +104,7 @@ export class UstcTopicBar extends LitElement {
     md-tabs {
       --md-primary-tab-container-color: transparent;
       --md-primary-tab-container-height: 44px;
-      --md-primary-tab-label-text-size: 0.875rem;
+      --md-primary-tab-label-text-size: var(--md-sys-typescale-label-large-size);
       --md-primary-tab-active-label-text-color: var(--md-sys-color-primary);
       --md-primary-tab-inactive-label-text-color: var(--md-sys-color-on-surface-variant);
       --md-primary-tab-active-indicator-color: var(--md-sys-color-primary);
@@ -135,7 +153,7 @@ export class UstcTopicBar extends LitElement {
       border: 1px solid var(--md-sys-color-outline-variant);
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-on-surface);
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       transition: border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
     select {
@@ -174,7 +192,7 @@ export class UstcTopicBar extends LitElement {
       border-radius: var(--md-sys-shape-corner-full);
       background: var(--md-sys-color-primary-container);
       color: var(--md-sys-color-on-primary-container);
-      font-size: 0.6875rem;
+      font-size: var(--md-sys-typescale-label-medium-size);
       font-weight: 600;
       font-variant-numeric: tabular-nums;
     }
@@ -189,39 +207,52 @@ export class UstcTopicBar extends LitElement {
   @property({ type: Boolean }) docOpen = false;
 
   @state() private toolsOpen = false;
+  @state() private tabsCanScrollLeft = false;
   @state() private tabsCanScrollRight = false;
 
   private tabsResize?: ResizeObserver;
+  private tabHintFrame = 0;
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this.tabsResize?.disconnect();
+    if (this.tabHintFrame) cancelAnimationFrame(this.tabHintFrame);
   }
 
   firstUpdated(): void {
     const wrap = this.renderRoot.querySelector(".tabs-wrap");
     if (wrap instanceof HTMLElement) {
-      this.tabsResize = new ResizeObserver(() => this.updateTabHint());
+      this.tabsResize = new ResizeObserver(() => this.scheduleTabHint());
       this.tabsResize.observe(wrap);
     }
-    this.updateTabHint();
+    this.scheduleTabHint();
   }
 
   updated(changed: Map<string, unknown>): void {
     if (changed.has("docOpen") && this.docOpen && this.toolsOpen) this.toolsOpen = false;
-    this.updateTabHint();
+    this.scheduleTabHint();
+  }
+
+  private scheduleTabHint(): void {
+    if (this.tabHintFrame) return;
+    this.tabHintFrame = requestAnimationFrame(() => {
+      this.tabHintFrame = 0;
+      this.updateTabHint();
+    });
   }
 
   private updateTabHint(): void {
     const wrap = this.renderRoot.querySelector(".tabs-wrap");
     if (!(wrap instanceof HTMLElement)) return;
-    const canScroll = wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 4;
-    if (canScroll !== this.tabsCanScrollRight) this.tabsCanScrollRight = canScroll;
+    const canLeft = wrap.scrollLeft > 4;
+    const canRight = wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 4;
+    if (canLeft !== this.tabsCanScrollLeft) this.tabsCanScrollLeft = canLeft;
+    if (canRight !== this.tabsCanScrollRight) this.tabsCanScrollRight = canRight;
   }
 
-  private scrollTabsForward(): void {
+  private scrollTabsBy(delta: number): void {
     const wrap = this.renderRoot.querySelector(".tabs-wrap");
-    if (wrap instanceof HTMLElement) wrap.scrollBy({ left: 160, behavior: "smooth" });
+    if (wrap instanceof HTMLElement) wrap.scrollBy({ left: delta, behavior: "smooth" });
   }
 
   private groupedSources(): Array<{ label: string; sites: SourceItem[] }> {
@@ -300,7 +331,15 @@ export class UstcTopicBar extends LitElement {
     return html`
       <div class="bar-inner">
         <div class="tabs-scroller">
-          <div class="tabs-wrap" @scroll=${this.updateTabHint}>
+          ${this.tabsCanScrollLeft
+            ? html`
+                <button type="button" class="tabs-more" aria-label="向左查看专题" @click=${() => this.scrollTabsBy(-160)}>
+                  ${iconChevronLeft()}
+                </button>
+                <span class="tabs-fade left" aria-hidden="true"></span>
+              `
+            : nothing}
+          <div class="tabs-wrap" @scroll=${this.scheduleTabHint}>
             <md-tabs
               aria-label="专题场景切换"
               .activeTabIndex=${selectedIndex}
@@ -313,8 +352,8 @@ export class UstcTopicBar extends LitElement {
           </div>
           ${this.tabsCanScrollRight
             ? html`
-                <span class="tabs-fade" aria-hidden="true"></span>
-                <button type="button" class="tabs-more" aria-label="向右查看更多专题" @click=${this.scrollTabsForward}>
+                <span class="tabs-fade right" aria-hidden="true"></span>
+                <button type="button" class="tabs-more" aria-label="向右查看更多专题" @click=${() => this.scrollTabsBy(160)}>
                   ${iconChevronRight()}
                 </button>
               `
@@ -390,11 +429,18 @@ export class UstcTopicBar extends LitElement {
                   <input
                     type="number"
                     min="2000"
-                    max="2030"
+                    max="2035"
                     placeholder="年份 2026"
                     aria-label="按发布年份筛选"
                     .value=${this.filters.year}
-                    @change=${(e: Event) => this.emitFilter("year", (e.target as HTMLInputElement).value)}
+                    @change=${(e: Event) => {
+                      const raw = (e.target as HTMLInputElement).value.trim();
+                      if (!raw || (/^\d{4}$/.test(raw) && Number(raw) >= 2000 && Number(raw) <= 2035)) {
+                        this.emitFilter("year", raw);
+                      } else {
+                        (e.target as HTMLInputElement).value = this.filters.year;
+                      }
+                    }}
                   />
                 </div>
 

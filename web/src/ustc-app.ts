@@ -151,7 +151,7 @@ export class UstcApp extends LitElement {
     }
     .brand-hero h1 {
       margin: 0;
-      font-size: 1.75rem;
+      font-size: var(--md-sys-typescale-headline-small-size);
       font-weight: 600;
       letter-spacing: 0;
       line-height: 1.25;
@@ -168,7 +168,7 @@ export class UstcApp extends LitElement {
       flex-wrap: wrap;
       justify-content: center;
       --md-assist-chip-container-height: 32px;
-      --md-assist-chip-label-text-size: 0.8125rem;
+      --md-assist-chip-label-text-size: var(--md-sys-typescale-body-medium-size);
       --md-assist-chip-outline-color: var(--md-sys-color-outline-variant);
     }
     .recent-row {
@@ -177,18 +177,24 @@ export class UstcApp extends LitElement {
       align-items: center;
       justify-content: center;
       gap: 6px;
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       color: var(--md-sys-color-on-surface-variant);
     }
     .recent-btn,
     .recent-clear {
-      height: 28px;
+      min-height: 28px;
       padding: 0 10px;
       border-radius: var(--md-sys-shape-corner-full);
       border: none;
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-label-medium-size);
       cursor: pointer;
       transition: background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
+    }
+    @media (pointer: coarse) {
+      .recent-btn,
+      .recent-clear {
+        min-height: 36px;
+      }
     }
     .recent-btn {
       background: var(--md-sys-color-surface-container-low);
@@ -215,21 +221,15 @@ export class UstcApp extends LitElement {
     .hero-footer {
       padding: 16px;
       text-align: center;
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
-    }
-    .snapshot {
-      font-variant-numeric: tabular-nums;
-      color: var(--md-sys-color-on-surface-variant);
-      font-size: 0.75rem;
-      white-space: nowrap;
     }
     .shared-note {
       border-radius: var(--md-sys-shape-corner-large);
       background: var(--md-sys-color-surface-container-low);
       padding: 16px;
-      font-size: 0.875rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       color: var(--md-sys-color-on-surface-variant);
     }
     .workspace-shell {
@@ -260,7 +260,7 @@ export class UstcApp extends LitElement {
       border-radius: var(--md-sys-shape-corner-small);
       cursor: pointer;
       color: var(--md-sys-color-on-surface);
-      font-size: 0.9375rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       font-weight: 600;
       flex-shrink: 0;
       transition: background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
@@ -283,10 +283,12 @@ export class UstcApp extends LitElement {
     .topbar-right {
       margin-left: auto;
       flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
     @media (max-width: 720px) {
       .logo-text,
-      .snapshot,
       .topbar-right .sources-label {
         display: none;
       }
@@ -331,6 +333,9 @@ export class UstcApp extends LitElement {
         padding: 14px 12px 28px;
       }
       .results-scroll.mobile-hidden {
+        display: none;
+      }
+      .workspace-shell.has-inspector header.topbar {
         display: none;
       }
     }
@@ -379,6 +384,14 @@ export class UstcApp extends LitElement {
 
   private suspendHistory = false;
   private historyMode: "push" | "replace" | "skip" = "replace";
+  private lastDialogTrigger: HTMLElement | null = null;
+
+  private openSourcesDialog(e?: Event): void {
+    const active = this.renderRoot instanceof ShadowRoot ? this.renderRoot.activeElement : document.activeElement;
+    const target = (e?.currentTarget as HTMLElement | null) || (active as HTMLElement | null);
+    this.lastDialogTrigger = target;
+    this.sourcesOpen = true;
+  }
 
   private searchAbort?: AbortController;
   private synthAbort?: AbortController;
@@ -394,6 +407,7 @@ export class UstcApp extends LitElement {
     this.suspendHistory = true;
     super.connectedCallback();
     window.addEventListener("keydown", this.onGlobalKeydown);
+    window.addEventListener("keyup", this.onGlobalKeyup);
     window.addEventListener("popstate", this.onPopState);
     void this.bootstrap();
   }
@@ -401,6 +415,7 @@ export class UstcApp extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener("keydown", this.onGlobalKeydown);
+    window.removeEventListener("keyup", this.onGlobalKeyup);
     window.removeEventListener("popstate", this.onPopState);
     this.searchAbort?.abort();
     this.synthAbort?.abort();
@@ -450,7 +465,7 @@ export class UstcApp extends LitElement {
   private async bootstrap(): Promise<void> {
     const initial = readViewLocation(window.location.search);
     const metadata = this.refreshMetadata(this.filters.backend);
-    if (initial.q || initial.topic || initial.doc) {
+    if (initial.q || initial.topic || initial.doc || initial.site || initial.docKind || initial.year) {
       await this.restoreLocation(initial);
     }
     this.suspendHistory = false;
@@ -463,7 +478,10 @@ export class UstcApp extends LitElement {
   };
 
   private async restoreLocation(loc: ViewLocation): Promise<void> {
-    const canonical = !loc.q && !loc.topic && loc.doc ? { ...loc, topic: "all" as const } : loc;
+    const canonical =
+      !loc.q && !loc.topic && (loc.doc || loc.site || loc.docKind || loc.year)
+        ? { ...loc, topic: "all" as const }
+        : loc;
     const current = this.currentLocation();
     const sameList =
       Boolean(canonical.q || canonical.topic) &&
@@ -875,7 +893,6 @@ export class UstcApp extends LitElement {
 
     if (e.key === "/") {
       e.preventDefault();
-      this.searchBoxEl?.focusInput(true);
       return;
     }
 
@@ -901,6 +918,22 @@ export class UstcApp extends LitElement {
     }
   };
 
+  private onGlobalKeyup = (e: KeyboardEvent): void => {
+    if (e.key !== "/" || this.sourcesOpen) return;
+    const path = e.composedPath();
+    const inInput = path.some(
+      (node) =>
+        node instanceof HTMLElement &&
+        (node.tagName === "INPUT" ||
+          node.tagName === "TEXTAREA" ||
+          node.tagName === "SELECT" ||
+          node.isContentEditable),
+    );
+    if (inInput) return;
+    e.preventDefault();
+    this.searchBoxEl?.focusInput(true);
+  };
+
   private get snapshotLabel(): string {
     return formatSnapshotDate(this.stats?.built_at);
   }
@@ -919,7 +952,7 @@ export class UstcApp extends LitElement {
     const hits = this.visibleHits();
     if (this.searching || this.loadingMore || this.searchError || hits.length === 0) return null;
     if (nextResultLimit(this.resultLimit, hits.length) === null && hits.length >= this.resultLimit && this.resultLimit >= 50) {
-      return "已显示前 50 份。接口单次最多返回 50 份。";
+      return "已显示前 50 份，可加条件缩小范围";
     }
     return null;
   }
@@ -966,6 +999,9 @@ export class UstcApp extends LitElement {
         }}
         @close-dialog=${() => {
           this.sourcesOpen = false;
+          const trigger = this.lastDialogTrigger;
+          this.lastDialogTrigger = null;
+          queueMicrotask(() => trigger?.focus());
         }}
       ></ustc-sources-dialog>
     `;
@@ -975,9 +1011,8 @@ export class UstcApp extends LitElement {
         <div class="hero-shell">
           <div class="hero-top">
             <md-text-button
-              @click=${() => {
-                this.sourcesOpen = true;
-              }}
+              aria-label=${this.sources.length > 0 ? `收录站点（${this.sources.length} 个）` : "收录站点与常用系统"}
+              @click=${(e: Event) => this.openSourcesDialog(e)}
             >
               <span class="btn-icon">${iconDatabase()}</span>
               <span>${this.sources.length > 0 ? `收录站点 ${this.sources.length}` : "收录站点"}</span>
@@ -1056,7 +1091,7 @@ export class UstcApp extends LitElement {
           </main>
 
           <footer class="hero-footer">
-            覆盖教务处、研究生院、学工在线及各院系共 ${this.sources.length > 0 ? this.sources.length : "多个"} 个校内信息源${this.snapshotLabel ? `，数据快照 ${this.snapshotLabel}` : ""}，仅供校内信息查询与核对原文
+            ${this.sources.length > 0 ? `${this.sources.length} 个校内信息源` : "校内信息源"}${this.snapshotLabel ? ` · 快照 ${this.snapshotLabel}` : ""}
           </footer>
         </div>
         ${sourcesDialog}
@@ -1073,7 +1108,7 @@ export class UstcApp extends LitElement {
     const hasSynthesis = Boolean(this.synthData || this.synthLoading || this.synthError);
 
     return html`
-      <div class="workspace-shell">
+      <div class="workspace-shell ${hasInspector ? "has-inspector" : ""}">
         <header class="topbar">
           <div class="topbar-inner">
             <button
@@ -1103,11 +1138,9 @@ export class UstcApp extends LitElement {
             </div>
 
             <div class="topbar-right">
-              ${this.snapshotLabel ? html`<span class="snapshot">快照 ${this.snapshotLabel}</span>` : nothing}
               <md-text-button
-                @click=${() => {
-                  this.sourcesOpen = true;
-                }}
+                aria-label=${this.sources.length > 0 ? `收录站点（${this.sources.length} 个）` : "收录站点与常用系统"}
+                @click=${(e: Event) => this.openSourcesDialog(e)}
               >
                 <span class="btn-icon">${iconDatabase()}</span>
                 <span class="sources-label">收录站点</span>
@@ -1124,9 +1157,7 @@ export class UstcApp extends LitElement {
             .sources=${this.sources}
             .activeFilterCount=${activeFilterCount}
             ?docOpen=${hasInspector}
-            @open-sources=${() => {
-              this.sourcesOpen = true;
-            }}
+            @open-sources=${(e: Event) => this.openSourcesDialog(e)}
             @select-topic=${(e: CustomEvent<{ topic: FeedTopic }>) => {
               const nextF =
                 this.activeTopic === null && this.filters.sort_by === "relevance"
@@ -1160,44 +1191,48 @@ export class UstcApp extends LitElement {
                         : `${this.activeQuery} 的检索结果`}
                     </h1>
 
-                    <ustc-overview-card
-                      .data=${this.synthData}
-                      ?loading=${this.synthLoading}
-                      .error=${this.synthError}
-                      heading=${this.activeTopic
-                        ? `专题结论：${topicLabel}`
-                        : "检索结论"}
-                      ?llmConfigured=${Boolean(this.health?.llm_configured)}
-                      .activeCitationIndex=${this.activeCitation?.index ?? null}
-                      @select-citation=${(e: CustomEvent<{ citation: SynthesisCitation }>) => {
-                        const cit = e.detail.citation;
-                        this.activeCitation = cit;
-                        this.focusMode = false;
-                        if (this.selectedDoc && this.selectedDoc.doc_id === cit.doc_id) {
-                          this.inspectorTab = "text";
-                        } else {
-                          void this.openDocumentById(cit.doc_id, "text", cit, false);
-                        }
-                      }}
-                      @open-doc-id=${(
-                        e: CustomEvent<{ docId: string; preferredTab?: "text" | "pdf" | "relations" }>,
-                      ) => void this.openDocumentById(e.detail.docId, e.detail.preferredTab ?? "text", null, false)}
-                      @retry-llm=${() =>
-                        void this.triggerManualSynthesis(
-                          "llm",
-                          this.checkedIds.length > 0 ? this.checkedIds : undefined,
-                        )}
-                      @retry-synthesis=${() =>
-                        void this.triggerManualSynthesis(
-                          "extractive",
-                          this.checkedIds.length > 0 ? this.checkedIds : undefined,
-                        )}
-                      @close-panel=${() => {
-                        this.synthData = null;
-                        this.synthError = null;
-                        this.activeCitation = null;
-                      }}
-                    ></ustc-overview-card>
+                    ${!this.searchError
+                      ? html`
+                          <ustc-overview-card
+                            .data=${this.synthData}
+                            ?loading=${this.synthLoading}
+                            .error=${this.synthError}
+                            heading=${this.activeTopic
+                              ? `专题结论：${topicLabel}`
+                              : "检索结论"}
+                            ?llmConfigured=${Boolean(this.health?.llm_configured)}
+                            .activeCitationIndex=${this.activeCitation?.index ?? null}
+                            @select-citation=${(e: CustomEvent<{ citation: SynthesisCitation }>) => {
+                              const cit = e.detail.citation;
+                              this.activeCitation = cit;
+                              this.focusMode = false;
+                              if (this.selectedDoc && this.selectedDoc.doc_id === cit.doc_id) {
+                                this.inspectorTab = "text";
+                              } else {
+                                void this.openDocumentById(cit.doc_id, "text", cit, false);
+                              }
+                            }}
+                            @open-doc-id=${(
+                              e: CustomEvent<{ docId: string; preferredTab?: "text" | "pdf" | "relations" }>,
+                            ) => void this.openDocumentById(e.detail.docId, e.detail.preferredTab ?? "text", null, false)}
+                            @retry-llm=${() =>
+                              void this.triggerManualSynthesis(
+                                "llm",
+                                this.checkedIds.length > 0 ? this.checkedIds : undefined,
+                              )}
+                            @retry-synthesis=${() =>
+                              void this.triggerManualSynthesis(
+                                "extractive",
+                                this.checkedIds.length > 0 ? this.checkedIds : undefined,
+                              )}
+                            @close-panel=${() => {
+                              this.synthData = null;
+                              this.synthError = null;
+                              this.activeCitation = null;
+                            }}
+                          ></ustc-overview-card>
+                        `
+                      : nothing}
 
                     <ustc-result-list
                       query=${this.activeQuery}

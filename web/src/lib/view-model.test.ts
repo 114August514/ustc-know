@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   CAMPUS_SYSTEM_GROUPS,
+  cleanSnippet,
   dedupeRelations,
   describeDeadline,
   formatSnapshotDate,
+  formatUserError,
   nextResultLimit,
   readViewLocation,
   RESULT_LIMIT_MAX,
@@ -31,6 +33,25 @@ describe("view location", () => {
     expect(parsed.topic).toBeNull();
     expect(parsed.year).toBe("");
     expect(writeViewLocation(parsed)).toBe("");
+  });
+
+  test("preserves site-only filter links without search terms", () => {
+    const parsed = readViewLocation("?site=physics&year=2026");
+    expect(parsed.site).toBe("physics");
+    expect(parsed.year).toBe("2026");
+    expect(writeViewLocation(parsed)).toBe("?site=physics&year=2026");
+  });
+});
+
+describe("snippet and error copy", () => {
+  test("strips PUA glyphs and repeated navigation prefixes from snippets", () => {
+    expect(cleanSnippet("关于奖学金评选的通知 通知公告 通知公告 首页 通知公告 \uE660 2026年奖学金评选通知\uE675")).toBe(
+      "关于奖学金评选的通知 2026年奖学金评选通知",
+    );
+  });
+
+  test("translates backend unavailable errors into student-friendly Chinese guidance", () => {
+    expect(formatUserError("Neither HBase REST nor SQLite FTS5 index is available")).toContain("常用系统");
   });
 });
 

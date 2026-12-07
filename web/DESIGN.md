@@ -39,13 +39,17 @@ Last updated: 2026-12-07
 - **界面字体（Sans）**：`--ustc-font-sans`（`Arial, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Sarasa Gothic SC", sans-serif`），绑定到 `--md-ref-typeface-plain` / `--md-ref-typeface-brand`。
 - **公文阅读字体（Serif）**：`--ustc-font-serif`（`"Times New Roman", "Songti SC", SimSun, "Noto Serif CJK SC", serif`），仅用于右侧阅读器标题、整理正文、原始文本及结论卡引用正文，凸显公文原件感。
 - **等宽字体（Mono）**：`--ustc-font-mono`，仅用于邮箱/电话/批次 ID 等工程与联系信息。
-- **字号阶梯与数字对齐**：
-  - Hero 主标题：`1.625rem` (`font-weight: 600`)
-  - 阅读器文档标题：`font-serif`，`1.125rem` (`font-weight: 700`, `line-height: 1.4`)
-  - 搜索结果主标题：`1.09375rem` (`17.5px`, `font-weight: 500`, `line-height: 1.4`)
-  - 阅读器公文正文：`font-serif`，`1rem` (`16px`, `line-height: 1.9`, `max-width: 38em`)
-  - 摘要与追问答案：`0.875rem`–`0.9375rem` (`line-height: 1.6`–`1.75`)
-  - 来源路径、元信息、按钮标签：`0.75rem`–`0.8125rem`；所有数量、年份、日期、百分比均启用 `font-variant-numeric: tabular-nums`。
+- **字号阶梯（M3 Type Scale，中文场景以 12px 为底线）**：全部组件禁止手写字号数字，统一引用 [src/theme.css](src/theme.css) 的 `--md-sys-typescale-*`（由 `check-ui-guardrails.mjs` 校验）与无单位 `line-height`：
+  - `--md-sys-typescale-headline-small-size` (`1.5rem` / `24px`)：Hero 品牌标题（`font-weight: 600`）
+  - `--md-sys-typescale-title-large-size` (`1.125rem` / `18px`)：阅读器文档标题（`font-serif`, `font-weight: 700`）、弹框标题
+  - `--md-sys-typescale-title-medium-size` (`1rem` / `16px`)：搜索结果主标题、主分区小标题
+  - `--md-sys-typescale-title-small-size` (`0.875rem` / `14px`)：次级标题、系统分组名
+  - `--md-sys-typescale-body-large-size` (`1rem` / `16px`)：阅读器公文正文（`font-serif`, `line-height: 1.9`, `max-width: 38em`）、搜索输入框
+  - `--md-sys-typescale-body-medium-size` (`0.875rem` / `14px`)：结果摘要、概览引文与追问答案（`line-height: 1.6`–`1.75`）
+  - `--md-sys-typescale-label-large-size` (`0.875rem` / `14px`)：主按钮、Tab 标签
+  - `--md-sys-typescale-body-small-size` / `--md-sys-typescale-label-medium-size` (`0.75rem` / `12px`)：来源路径、日期、徽章与紧凑按钮（全站最小字号底线，禁止 `11px`）
+  - 所有数量、年份、日期、百分比统一启用 `font-variant-numeric: tabular-nums`。
+- **状态层令牌**：悬停 `--md-sys-state-hover-opacity` (`0.08`)、聚焦 `--md-sys-state-focus-opacity` (`0.12`)、按下 `--md-sys-state-pressed-opacity` (`0.12`)。
 
 ## 4. Spacing & Grid
 
@@ -70,12 +74,12 @@ Last updated: 2026-12-07
 
 ## 5. Layout & Composition
 
-- **首页（Hero）**：右上角仅留「收录站点」入口；中部垂直居中展示水平锁排的 `/ustc-emblem.png` 校徽 + `科大知道`、48px 高度 `<ustc-search-box variant="hero">`、1 行高频直达 4 场景 `<md-assist-chip>`（`近期截止` / `申请表` / `制度办法` / `全部动态`）及紧凑型最近搜索胶囊（带 `清空`）；底部说明收录的校内信息源数量与数据快照日期。搜索框聚焦时使用浅层 `--ustc-shadow-search` 与主色描边，不再叠加重阴影。
+- **首页（Hero）**：右上角仅留「收录站点」入口；中部垂直居中展示水平锁排的 `/ustc-emblem.png` 校徽 + `科大知道`、48px 高度 `<ustc-search-box variant="hero">`、1 行高频直达 4 场景 `<md-assist-chip>`（`近期截止` / `申请表` / `制度办法` / `全部动态`）及紧凑型最近搜索胶囊（带 `清空`）；底部仅用一行紧凑文字标注信息源数与快照日期。搜索框聚焦时使用浅层 `--ustc-shadow-search` 与主色描边，不再叠加重阴影。
 - **工作区顶栏 + 场景 Tab（`<ustc-topic-bar>`）**：
-  - 第一层：固定 `topbar`（校徽返回首页 + 44px 胶囊搜索框 + `收录站点`）。
+  - 第一层：固定 `topbar`（校徽返回首页 + 44px 胶囊搜索框 + `收录站点`；不再常驻数据快照文字；搜索框仅在右侧保留单个搜索按钮，去掉重复左侧放大镜）。移动端打开文档阅读器时收起顶栏与 Tab，为原件释放完整视口。
   - 第二层：紧贴顶栏的 `<md-tabs>`（关闭内部分隔线，由外层提供唯一全宽细线；搜索态第 0 项为 `搜索结果`，紧随全部 7 个校内场景 Tab，USTC 蓝滑块指示）；右侧「筛选工具」按需展开二级抽屉（院系、文档类别、文件格式、年份、快捷 `<md-filter-chip>`）。
 - **结论 + 信源流（秘塔式并行双区）**：
-  - 结果区上方先放置无边框柔和蓝底 `<ustc-overview-card>`（Google AI Overview 形态），默认展示最多 3 条**按 `doc_id` 去重**的原文引证，底部提供 `展开其余 N 条` 按钮；下部附时间节点、联系方式、可下载申请表与新版提醒。
+  - 结果区上方先放置无边框柔和蓝底 `<ustc-overview-card>`（Google AI Overview 形态），默认展示最多 2 条**按 `doc_id` 去重并顺编序号**的原文引证，底部提供 `展开其余 N 条` 按钮；时间节点、联系方式、可下载申请表与新版提醒收敛进默认折叠的 `<details>`，保证桌面与移动端首屏能直达下方搜索结果。
   - 下方 `<ustc-result-list>` 依次呈现：工具栏计数（区分「符合筛选的 N 份」与「找到约 M 份结果」）→ 部分检索词未命中提示条（`以下结果均未包含：…`）→ 极简结果流（`站点头像 + 站点 › 栏目 + 类型 + 日期`，通过水平间距自然分隔而非冗余 `·` 符号；色调表面选中态 → 蓝色大标题 + `报`/`表`/`有新版` → 首条截止日期提示 → 2 行摘要 → 浅灰附件胶囊）。
 - **右侧阅读器（`<ustc-doc-inspector>`）**：
   - 顶部标题、元信息（含 `access_note` 登录或来源限制）、`<md-tabs>`（关闭内部分隔线并与容器底框平齐；有原件或预转 PDF 预览时：`PDF 原件`/`原件预览` + `提取文本`；无本地二进制原件时：`正文`；另含去重后的 `附件与相关 (N)`）、`下载原件` 与 `查看官网`。
@@ -116,15 +120,20 @@ Last updated: 2026-12-07
   - 启用筛选：`符合筛选的 {hits.length} 份` + 补充 `共约 {total} 份候选`；
   - 无日期：统一写 **日期未注明**（发布日期写 **发布于 YYYY-MM-DD**）；
   - 类型名称全中文：**网页、PDF、Word、Excel、PPT、压缩包**；
-  - 报错文案三要素：发生了什么（如 `搜索服务没有响应`）+ 原样错误详情 + 下一步操作（`重试` / 切换官网），不说“抱歉”或含糊道歉语；按钮与链接末尾不加冗余 `→`。
+- **Google Search 极简文案与去小字原则**：
+  - 主画布只保留直接辅助学生下一步决策的信号：来源站点、发布日期、截止状态、`access_note` 访问限制、原件/下载链接。
+  - 系统自证型信息（数据快照日期、接口单次返回上限、相似度算法小数、键盘教学如“按 Enter 搜索”）不放在主画布或输入框占位语中，统一删减或收进 `<ustc-sources-dialog>`。
+  - 搜索框占位语保持短句（`搜索通知、制度或申请表`），保证 390px 移动端不截断；
+  - 报错文案三要素：发生了什么（中文可读）+ 不透传底层英文堆栈 + 下一步操作（主 `重试` 统一用 `<md-filled-tonal-button>` / 切换官网），主检索失败时不叠放重复错误卡。
 
 ## 9. Anti-patterns
 
-以下做法明确禁止，其中 1–4 由 `web/scripts/check-ui-guardrails.mjs` 自动拦截：
+以下做法明确禁止，其中 1–5 由 `web/scripts/check-ui-guardrails.mjs` 自动拦截：
 
 1. **禁止第二个 CSS 文件**：`web/src/` 下只允许存在 `src/theme.css`。
 2. **禁止在 `.ts` 里写死色值**：不得出现 `#hex`、`rgb()`、`rgba()`、`hsl()`、`hsla()`。
 3. **禁止回流旧框架**：禁止导入 `react`、`react-dom`、`lucide-react`、`cmdk`、`radix-ui`、`tailwindcss` 等遗留包或新增 `.tsx` 文件。
 4. **禁止内联 HTML `style="..."`**：全部样式必须在 Lit `static styles` 中通过 `--md-sys-color-*` 与 `--ustc-*` 变量表达。
-5. **禁止外部字体/图标 CDN**：不依赖 `fonts.googleapis.com` 拉取 Material Symbols 字体，所有图标内联于 [src/lib/icons.ts](src/lib/icons.ts) 以保证校内网与离线测试可用。
-6. **禁止模板化装饰与虚假信号**：不使用渐变背景卡片、彩色多色标签边框、emoji 图标、标题上方 ALL-CAPS eyebrow 标签、对扫描件编造正文结论、或在阅读器打开时隐藏左侧来源上下文的强阻断视觉（桌面端保持双栏共存）。
+5. **禁止手写字号数字**：`src/**/*.ts` 中 `font-size` 必须引用 `--md-sys-typescale-*` 或 `inherit`，禁止任何 `<12px` 字号。
+6. **禁止外部字体/图标 CDN**：不依赖 `fonts.googleapis.com` 拉取 Material Symbols 字体，所有图标内联于 [src/lib/icons.ts](src/lib/icons.ts) 以保证校内网与离线测试可用。
+7. **禁止模板化装饰与虚假信号**：不使用渐变背景卡片、彩色多色标签边框、emoji 图标、标题上方 ALL-CAPS eyebrow 标签、对扫描件编造正文结论、或在阅读器打开时隐藏左侧来源上下文的强阻断视觉（桌面端保持双栏共存）。

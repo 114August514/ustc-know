@@ -1,9 +1,11 @@
 import { LitElement, css, html, nothing } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
+import { customElement, property, query, state } from "lit/decorators.js";
+import type { MdDialog } from "@material/web/dialog/dialog.js";
 import type { MdTabs } from "@material/web/tabs/tabs.js";
 import "@material/web/button/outlined-button.js";
 import "@material/web/button/text-button.js";
 import "@material/web/dialog/dialog.js";
+import "@material/web/iconbutton/icon-button.js";
 import "@material/web/tabs/primary-tab.js";
 import "@material/web/tabs/tabs.js";
 import { DEPT_TYPE_LABELS } from "../api";
@@ -24,11 +26,38 @@ export class UstcSourcesDialog extends LitElement {
       max-width: 760px;
       width: min(94vw, 760px);
     }
+    .dialog-headline {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+    }
+    .dialog-title {
+      margin: 0;
+      font-size: var(--md-sys-typescale-title-large-size);
+      font-weight: 600;
+      line-height: 1.35;
+    }
+    .close-icon {
+      flex-shrink: 0;
+      --md-icon-button-icon-size: 20px;
+      color: var(--md-sys-color-on-surface-variant);
+    }
     .content-wrap {
       display: grid;
       gap: 12px;
       padding-top: 4px;
       min-width: 0;
+    }
+    .tabs-scroll {
+      overflow-x: auto;
+      max-width: 100%;
+      border-bottom: 1px solid var(--md-sys-color-outline-variant);
+      scrollbar-width: none;
+    }
+    .tabs-scroll::-webkit-scrollbar {
+      display: none;
     }
     md-tabs {
       --md-primary-tab-container-color: transparent;
@@ -37,11 +66,10 @@ export class UstcSourcesDialog extends LitElement {
       --md-primary-tab-active-indicator-color: var(--md-sys-color-primary);
       --md-divider-thickness: 0px;
       --md-divider-color: transparent;
-      border-bottom: 1px solid var(--md-sys-color-outline-variant);
-      max-width: 100%;
+      min-width: max-content;
     }
     .snapshot {
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
     }
@@ -54,12 +82,13 @@ export class UstcSourcesDialog extends LitElement {
     }
     .dept-chip {
       flex: 0 0 auto;
+      min-height: 30px;
       border: 1px solid var(--md-sys-color-outline-variant);
       border-radius: var(--md-sys-shape-corner-full);
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-on-surface-variant);
-      padding: 4px 10px;
-      font-size: 0.75rem;
+      padding: 4px 12px;
+      font-size: var(--md-sys-typescale-label-medium-size);
       cursor: pointer;
     }
     .dept-chip[aria-pressed="true"] {
@@ -88,7 +117,7 @@ export class UstcSourcesDialog extends LitElement {
       background: var(--md-sys-color-surface-container-low);
       color: var(--md-sys-color-on-surface);
       padding: 6px 38px 6px 14px;
-      font-size: 0.875rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
     }
     .filter-input::-webkit-search-cancel-button {
       -webkit-appearance: none;
@@ -149,7 +178,7 @@ export class UstcSourcesDialog extends LitElement {
       display: inline-flex;
       flex-wrap: wrap;
       gap: 4px 10px;
-      font-size: 0.75rem;
+      font-size: var(--md-sys-typescale-body-small-size);
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
     }
@@ -159,12 +188,13 @@ export class UstcSourcesDialog extends LitElement {
       gap: 6px;
     }
     .text-action {
+      min-height: 30px;
       border: none;
       border-radius: var(--md-sys-shape-corner-full);
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-primary);
-      padding: 5px 10px;
-      font-size: 0.75rem;
+      padding: 5px 12px;
+      font-size: var(--md-sys-typescale-label-medium-size);
       font-weight: 600;
       text-decoration: none;
       cursor: pointer;
@@ -172,12 +202,18 @@ export class UstcSourcesDialog extends LitElement {
       align-items: center;
       gap: 4px;
     }
+    @media (pointer: coarse) {
+      .dept-chip,
+      .text-action {
+        min-height: 36px;
+      }
+    }
     .text-action:hover {
       background: var(--md-sys-color-surface-container-high);
     }
     .group-label {
       margin: 4px 0 0;
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-title-small-size);
       font-weight: 600;
     }
     .system-list {
@@ -186,7 +222,7 @@ export class UstcSourcesDialog extends LitElement {
     }
     .note {
       margin: 0;
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       line-height: 1.55;
       color: var(--md-sys-color-on-surface-variant);
     }
@@ -198,13 +234,13 @@ export class UstcSourcesDialog extends LitElement {
       display: grid;
       gap: 10px;
       justify-items: center;
-      font-size: 0.875rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       color: var(--md-sys-color-on-surface-variant);
     }
     .status-grid {
       display: grid;
       gap: 10px;
-      font-size: 0.875rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
     }
     .status-card {
       border-radius: var(--md-sys-shape-corner-medium);
@@ -223,7 +259,7 @@ export class UstcSourcesDialog extends LitElement {
       background: var(--md-sys-color-surface);
       color: var(--md-sys-color-on-surface);
       padding: 6px 12px;
-      font-size: 0.8125rem;
+      font-size: var(--md-sys-typescale-body-medium-size);
       max-width: 100%;
       cursor: pointer;
     }
@@ -249,6 +285,16 @@ export class UstcSourcesDialog extends LitElement {
   @state() private filterText = "";
   @state() private deptFilter = "";
 
+  @query("md-dialog") private dialogEl?: MdDialog;
+
+  private requestClose(): void {
+    if (this.dialogEl && typeof this.dialogEl.close === "function") {
+      void this.dialogEl.close();
+    } else {
+      this.emitClose();
+    }
+  }
+
   private emitClose(): void {
     this.dispatchEvent(new CustomEvent("close-dialog", { bubbles: true, composed: true }));
   }
@@ -261,7 +307,7 @@ export class UstcSourcesDialog extends LitElement {
         composed: true,
       }),
     );
-    this.emitClose();
+    this.requestClose();
   }
 
   private get selectedTabIndex(): number {
@@ -289,23 +335,30 @@ export class UstcSourcesDialog extends LitElement {
     ];
 
     return html`
-      <md-dialog ?open=${this.open} @closed=${this.emitClose}>
-        <div slot="headline">
-          ${this.sources.length > 0 ? `收录范围（${this.sources.length} 个校内信息源）` : "收录范围与检索底座"}
+      <md-dialog aria-labelledby="sources-dialog-title" ?open=${this.open} @closed=${this.emitClose}>
+        <div slot="headline" class="dialog-headline">
+          <h2 id="sources-dialog-title" class="dialog-title">
+            ${this.sources.length > 0 ? `收录范围（${this.sources.length} 个校内信息源）` : "收录范围与检索底座"}
+          </h2>
+          <md-icon-button class="close-icon" aria-label="关闭弹窗" @click=${this.requestClose}>
+            ${iconClose()}
+          </md-icon-button>
         </div>
         <div slot="content" class="content-wrap">
           ${snapshot ? html`<div class="snapshot">数据快照 ${snapshot}</div>` : nothing}
-          <md-tabs
-            .activeTabIndex=${this.selectedTabIndex}
-            @change=${(e: Event) => {
-              const idx = (e.currentTarget as MdTabs).activeTabIndex;
-              this.tab = idx === 1 ? "systems" : idx === 2 ? "advanced" : "sources";
-            }}
-          >
-            <md-primary-tab>校内站点目录</md-primary-tab>
-            <md-primary-tab>常用系统</md-primary-tab>
-            <md-primary-tab>引擎与后端状态</md-primary-tab>
-          </md-tabs>
+          <div class="tabs-scroll">
+            <md-tabs
+              .activeTabIndex=${this.selectedTabIndex}
+              @change=${(e: Event) => {
+                const idx = (e.currentTarget as MdTabs).activeTabIndex;
+                this.tab = idx === 1 ? "systems" : idx === 2 ? "advanced" : "sources";
+              }}
+            >
+              <md-primary-tab>校内站点目录</md-primary-tab>
+              <md-primary-tab>常用系统</md-primary-tab>
+              <md-primary-tab>引擎状态</md-primary-tab>
+            </md-tabs>
+          </div>
 
           ${this.tab === "sources"
             ? html`
@@ -476,7 +529,7 @@ export class UstcSourcesDialog extends LitElement {
                 `}
         </div>
         <div slot="actions">
-          <md-text-button @click=${this.emitClose}>关闭</md-text-button>
+          <md-text-button @click=${this.requestClose}>关闭</md-text-button>
         </div>
       </md-dialog>
     `;
