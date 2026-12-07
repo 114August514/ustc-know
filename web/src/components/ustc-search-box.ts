@@ -38,17 +38,16 @@ export class UstcSearchBox extends LitElement {
     }
     :host([variant="topbar"]) form {
       min-height: 44px;
-      padding: 2px 6px 2px 14px;
-      background: var(--md-sys-color-surface-container-low);
-      border-color: transparent;
-    }
-    form:hover {
+      padding: 2px 6px 2px 16px;
+      background: var(--md-sys-color-surface);
+      border-color: var(--md-sys-color-outline-variant);
       box-shadow: var(--ustc-shadow-search);
     }
+    form:hover,
     form:focus-within {
       background: var(--md-sys-color-surface);
-      border-color: var(--md-sys-color-primary);
-      box-shadow: var(--ustc-shadow-search);
+      border-color: transparent;
+      box-shadow: var(--ustc-shadow-search-hover);
     }
     .leading {
       display: inline-flex;

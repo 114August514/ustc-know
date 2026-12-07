@@ -80,8 +80,9 @@
   --md-primary-tab-active-pressed-state-layer-opacity: 0;
 
   /* Google Search / Sheet Elevation & Semantic Tokens */
-  --ustc-shadow-search: 0 1px 6px rgba(32, 33, 36, 0.14);
-  --ustc-shadow-search-hover: 0 2px 10px rgba(32, 33, 36, 0.2);
+  --ustc-shadow-search: 0 1px 6px rgba(32, 33, 36, 0.16);
+  --ustc-shadow-search-hover: 0 2px 8px rgba(32, 33, 36, 0.22);
+  --ustc-shadow-menu: 0 2px 10px rgba(32, 33, 36, 0.18);
   --ustc-shadow-sheet: 0 1px 3px rgba(32, 33, 36, 0.08);
   --ustc-scrim: rgba(32, 33, 36, 0.28);
   --ustc-hover-tint: rgba(1, 77, 161, 0.06);

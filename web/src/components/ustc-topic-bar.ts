@@ -1,18 +1,14 @@
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import type { MdFilterChip } from "@material/web/chips/filter-chip.js";
 import type { MdTabs } from "@material/web/tabs/tabs.js";
-import "@material/web/button/text-button.js";
-import "@material/web/chips/chip-set.js";
-import "@material/web/chips/filter-chip.js";
-import "@material/web/menu/menu.js";
-import "@material/web/menu/menu-item.js";
 import "@material/web/tabs/primary-tab.js";
 import "@material/web/tabs/tabs.js";
 import { DEPT_TYPE_LABELS, DOC_KIND_LABELS } from "../api";
-import { iconChevronLeft, iconChevronRight, iconTune } from "../lib/icons";
+import { iconCheck, iconChevronLeft, iconChevronRight } from "../lib/icons";
 import { DEPT_TYPE_ORDER } from "../lib/view-model";
 import type { CorpusStats, SearchFilters, SourceItem } from "../types";
+
+const PRESET_YEARS = ["2026", "2025", "2024", "2023", "2022"] as const;
 
 @customElement("ustc-topic-bar")
 export class UstcTopicBar extends LitElement {
@@ -24,6 +20,8 @@ export class UstcTopicBar extends LitElement {
     }
     :host {
       display: block;
+      position: relative;
+      z-index: 20;
       width: 100%;
       background: var(--md-sys-color-surface);
       border-bottom: 1px solid var(--md-sys-color-outline-variant);
@@ -40,12 +38,12 @@ export class UstcTopicBar extends LitElement {
       justify-content: space-between;
       gap: 12px;
     }
-    @media (min-width: 1024px) {
+    @media (min-width: 900px) {
       .bar-inner {
         margin: 0 0 0 max(0px, calc((100vw - 1280px) / 2));
-        width: min(100%, 1280px);
-        padding-left: 166px;
-        padding-right: 24px;
+        width: min(100%, 900px);
+        padding-left: 146px;
+        padding-right: 20px;
       }
     }
     .tabs-scroller {
@@ -130,16 +128,45 @@ export class UstcTopicBar extends LitElement {
     }
     .tools-btn {
       flex-shrink: 0;
-      --md-text-button-label-text-color: var(--md-sys-color-on-surface-variant);
-      --md-text-button-container-height: 34px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-height: 30px;
+      padding: 0 10px;
+      border: 1px solid transparent;
+      border-radius: var(--md-sys-shape-corner-extra-small);
+      background: transparent;
+      color: var(--md-sys-color-on-surface-variant);
+      font-size: var(--md-sys-typescale-label-large-size);
+      font-weight: 400;
+      cursor: pointer;
+      transition:
+        background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard),
+        border-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard),
+        color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+    }
+    .tools-btn:hover {
+      background: var(--md-sys-color-surface-container-low);
+      border-color: var(--md-sys-color-outline-variant);
+      color: var(--md-sys-color-on-surface);
     }
     .tools-btn.active {
-      --md-text-button-label-text-color: var(--md-sys-color-primary);
+      background: var(--md-sys-color-surface-container-low);
+      border-color: var(--md-sys-color-outline-variant);
+      color: var(--md-sys-color-primary);
+      font-weight: 500;
+    }
+    .tools-btn:focus-visible,
+    .filter-trigger:focus-visible,
+    .tool-toggle:focus-visible,
+    .tool-clear:focus-visible,
+    .gs-menu-item:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 2px;
     }
     .tools-drawer {
-      background: var(--md-sys-color-surface-container-low);
-      border-top: 1px solid var(--md-sys-color-outline-variant);
-      padding: 10px 12px;
+      background: var(--md-sys-color-surface);
+      padding: 2px 12px 8px;
     }
     .tools-inner {
       max-width: 1280px;
@@ -147,57 +174,58 @@ export class UstcTopicBar extends LitElement {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 10px 14px;
+      gap: 4px 12px;
     }
-    @media (min-width: 1024px) {
+    @media (min-width: 900px) {
       .tools-drawer {
-        padding: 10px 0;
+        padding: 2px 0 8px;
       }
       .tools-inner {
         margin: 0 0 0 max(0px, calc((100vw - 1280px) / 2));
-        width: min(100%, 1280px);
-        padding-left: 180px;
-        padding-right: 24px;
+        width: min(100%, 900px);
+        padding-left: 152px;
+        padding-right: 20px;
       }
     }
     .select-group {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 8px;
+      gap: 4px 10px;
     }
     .menu-wrap {
       position: relative;
       display: inline-flex;
     }
     .filter-trigger,
-    .year-input {
-      min-height: 34px;
-      line-height: 1.35;
-      border-radius: var(--md-sys-shape-corner-small);
-      border: 1px solid var(--md-sys-color-outline-variant);
-      background: var(--md-sys-color-surface);
-      color: var(--md-sys-color-on-surface);
-      font-size: var(--md-sys-typescale-body-medium-size);
-      transition:
-        border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard),
-        background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
-    }
-    .filter-trigger {
+    .tool-toggle,
+    .tool-clear {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 6px 12px;
-      max-width: 220px;
+      gap: 4px;
+      min-height: 28px;
+      padding: 2px 8px;
+      border: none;
+      border-radius: var(--md-sys-shape-corner-extra-small);
+      background: transparent;
+      color: var(--md-sys-color-on-surface-variant);
+      font-size: var(--md-sys-typescale-body-medium-size);
+      font-weight: 400;
       cursor: pointer;
+      max-width: 220px;
+      transition:
+        background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard),
+        color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
     }
-    .filter-trigger:hover {
-      background: var(--md-sys-color-surface-container-high);
+    .filter-trigger:hover,
+    .tool-toggle:hover,
+    .tool-clear:hover {
+      background: var(--md-sys-color-surface-container-low);
+      color: var(--md-sys-color-on-surface);
     }
-    .filter-trigger.active {
-      background: var(--md-sys-color-primary-container);
-      border-color: transparent;
-      color: var(--md-sys-color-on-primary-container);
+    .filter-trigger.active,
+    .tool-toggle.active {
+      color: var(--md-sys-color-primary);
       font-weight: 500;
     }
     .trigger-label {
@@ -208,40 +236,79 @@ export class UstcTopicBar extends LitElement {
     .trigger-caret {
       flex-shrink: 0;
       font-size: var(--md-sys-typescale-label-medium-size);
-      color: var(--md-sys-color-on-surface-variant);
+      opacity: 0.72;
     }
-    .filter-trigger.active .trigger-caret {
-      color: inherit;
+    .gs-menu {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      z-index: 40;
+      min-width: 148px;
+      margin: 0;
+      padding: 4px 0;
+      list-style: none;
+      border-radius: var(--md-sys-shape-corner-small);
+      background: var(--md-sys-color-surface);
+      box-shadow: var(--ustc-shadow-menu);
+      border: 1px solid var(--md-sys-color-outline-variant);
+    }
+    .gs-menu-item {
+      width: 100%;
+      min-height: 32px;
+      padding: 4px 16px 4px 10px;
+      border: none;
+      background: transparent;
+      color: var(--md-sys-color-on-surface);
+      font-size: var(--md-sys-typescale-body-medium-size);
+      text-align: left;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .gs-menu-item:hover {
+      background: var(--md-sys-color-surface-container-low);
+    }
+    .gs-menu-item[aria-checked="true"] {
+      color: var(--md-sys-color-primary);
+      font-weight: 500;
+    }
+    .gs-check {
+      width: 14px;
+      height: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: var(--md-sys-color-primary);
+    }
+    .gs-menu-divider {
+      height: 1px;
+      margin: 4px 0;
+      background: var(--md-sys-color-outline-variant);
+    }
+    .gs-year-row {
+      padding: 6px 12px 4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
     .year-input {
-      width: 112px;
-      padding: 6px 12px;
+      width: 92px;
+      min-height: 28px;
+      padding: 2px 8px;
+      border-radius: var(--md-sys-shape-corner-extra-small);
+      border: 1px solid var(--md-sys-color-outline-variant);
+      background: var(--md-sys-color-surface);
+      color: var(--md-sys-color-on-surface);
+      font-size: var(--md-sys-typescale-body-small-size);
       font-variant-numeric: tabular-nums;
     }
-    .filter-trigger:focus-visible,
     .year-input:focus-visible {
       outline: none;
       border-color: var(--md-sys-color-primary);
       box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
-    }
-    md-menu {
-      --md-menu-container-color: var(--md-sys-color-surface);
-      --md-menu-container-shape: var(--md-sys-shape-corner-medium);
-      --md-menu-item-selected-container-color: var(--md-sys-color-primary-container);
-      --md-menu-item-selected-label-text-color: var(--md-sys-color-on-primary-container);
-      --md-menu-item-one-line-container-height: 40px;
-      --md-menu-item-label-text-size: var(--md-sys-typescale-body-medium-size);
-      min-width: 140px;
-    }
-    md-chip-set {
-      --md-filter-chip-container-height: 32px;
-      --md-filter-chip-selected-container-color: var(--md-sys-color-primary-container);
-      --md-filter-chip-selected-label-text-color: var(--md-sys-color-on-primary-container);
-    }
-    .btn-icon {
-      display: inline-flex;
-      margin-right: 4px;
-      vertical-align: middle;
     }
     .count-pill {
       display: inline-flex;
@@ -250,13 +317,21 @@ export class UstcTopicBar extends LitElement {
       min-width: 18px;
       height: 18px;
       padding: 0 5px;
-      margin-left: 5px;
       border-radius: var(--md-sys-shape-corner-full);
       background: var(--md-sys-color-primary-container);
       color: var(--md-sys-color-on-primary-container);
       font-size: var(--md-sys-typescale-label-medium-size);
       font-weight: 600;
       font-variant-numeric: tabular-nums;
+    }
+    @media (pointer: coarse) {
+      .tools-btn,
+      .filter-trigger,
+      .tool-toggle,
+      .tool-clear,
+      .gs-menu-item {
+        min-height: 36px;
+      }
     }
   `;
 
@@ -267,15 +342,37 @@ export class UstcTopicBar extends LitElement {
   @property({ type: Boolean }) docOpen = false;
 
   @state() private toolsOpen = false;
-  @state() private openMenu: "kind" | "type" | null = null;
+  @state() private openMenu: "kind" | "type" | "year" | null = null;
   @state() private tabsCanScrollLeft = false;
   @state() private tabsCanScrollRight = false;
 
   private tabsResize?: ResizeObserver;
   private tabHintFrame = 0;
 
+  private onDocumentPointerDown = (e: Event): void => {
+    if (!this.openMenu) return;
+    if (!e.composedPath().includes(this)) {
+      this.openMenu = null;
+    }
+  };
+
+  private onDocumentKeyDown = (e: KeyboardEvent): void => {
+    if (e.key === "Escape" && this.openMenu) {
+      e.stopPropagation();
+      this.openMenu = null;
+    }
+  };
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    window.addEventListener("pointerdown", this.onDocumentPointerDown);
+    window.addEventListener("keydown", this.onDocumentKeyDown, true);
+  }
+
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    window.removeEventListener("pointerdown", this.onDocumentPointerDown);
+    window.removeEventListener("keydown", this.onDocumentKeyDown, true);
     this.tabsResize?.disconnect();
     if (this.tabHintFrame) cancelAnimationFrame(this.tabHintFrame);
   }
@@ -372,11 +469,6 @@ export class UstcTopicBar extends LitElement {
     );
   }
 
-  private handleChipClick(e: Event, key: "attachments_only"): void {
-    const chip = e.currentTarget as MdFilterChip;
-    this.emitFilter(key, chip.selected);
-  }
-
   render() {
     const entries = this.getTabEntries();
     const selectedIndex = this.getSelectedIndex();
@@ -420,19 +512,20 @@ export class UstcTopicBar extends LitElement {
             : nothing}
         </div>
 
-        <md-text-button
+        <button
+          type="button"
           class="tools-btn ${this.toolsOpen || this.activeFilterCount > 0 ? "active" : ""}"
           aria-expanded=${String(this.toolsOpen)}
           @click=${() => {
             this.toolsOpen = !this.toolsOpen;
+            if (!this.toolsOpen) this.openMenu = null;
           }}
         >
-          <span class="btn-icon">${iconTune()}</span>
-          <span>筛选工具</span>
+          <span>工具</span>
           ${this.activeFilterCount > 0
             ? html`<span class="count-pill">${this.activeFilterCount}</span>`
             : nothing}
-        </md-text-button>
+        </button>
       </div>
 
       ${this.toolsOpen
@@ -456,7 +549,6 @@ export class UstcTopicBar extends LitElement {
 
                   <div class="menu-wrap">
                     <button
-                      id="kind-menu-anchor"
                       type="button"
                       class="filter-trigger ${this.filters.doc_kind ? "active" : ""}"
                       aria-label="按文档类别筛选"
@@ -471,44 +563,52 @@ export class UstcTopicBar extends LitElement {
                       </span>
                       <span class="trigger-caret" aria-hidden="true">▾</span>
                     </button>
-                    <md-menu
-                      anchor="kind-menu-anchor"
-                      positioning="popover"
-                      ?open=${this.openMenu === "kind"}
-                      @closed=${() => {
-                        if (this.openMenu === "kind") this.openMenu = null;
-                      }}
-                    >
-                      <md-menu-item
-                        ?selected=${this.filters.doc_kind === ""}
-                        @click=${() => {
-                          this.openMenu = null;
-                          this.emitFilter("doc_kind", "");
-                        }}
-                      >
-                        <div slot="headline">全部类别</div>
-                      </md-menu-item>
-                      ${Object.entries(DOC_KIND_LABELS)
-                        .filter(([k]) => k !== "general")
-                        .map(
-                          ([k, label]) => html`
-                            <md-menu-item
-                              ?selected=${this.filters.doc_kind === k}
-                              @click=${() => {
-                                this.openMenu = null;
-                                this.emitFilter("doc_kind", k);
-                              }}
-                            >
-                              <div slot="headline">${label}</div>
-                            </md-menu-item>
-                          `,
-                        )}
-                    </md-menu>
+                    ${this.openMenu === "kind"
+                      ? html`
+                          <ul class="gs-menu" role="menu" aria-label="文档类别">
+                            <li>
+                              <button
+                                type="button"
+                                class="gs-menu-item"
+                                role="menuitemradio"
+                                aria-checked=${String(this.filters.doc_kind === "")}
+                                @click=${() => {
+                                  this.openMenu = null;
+                                  this.emitFilter("doc_kind", "");
+                                }}
+                              >
+                                <span class="gs-check" aria-hidden="true">${this.filters.doc_kind === "" ? iconCheck() : nothing}</span>
+                                <span>全部类别</span>
+                              </button>
+                            </li>
+                            ${Object.entries(DOC_KIND_LABELS)
+                              .filter(([k]) => k !== "general")
+                              .map(
+                                ([k, label]) => html`
+                                  <li>
+                                    <button
+                                      type="button"
+                                      class="gs-menu-item"
+                                      role="menuitemradio"
+                                      aria-checked=${String(this.filters.doc_kind === k)}
+                                      @click=${() => {
+                                        this.openMenu = null;
+                                        this.emitFilter("doc_kind", k);
+                                      }}
+                                    >
+                                      <span class="gs-check" aria-hidden="true">${this.filters.doc_kind === k ? iconCheck() : nothing}</span>
+                                      <span>${label}</span>
+                                    </button>
+                                  </li>
+                                `,
+                              )}
+                          </ul>
+                        `
+                      : nothing}
                   </div>
 
                   <div class="menu-wrap">
                     <button
-                      id="type-menu-anchor"
                       type="button"
                       class="filter-trigger ${this.filters.doc_type ? "active" : ""}"
                       aria-label="按文件格式筛选"
@@ -521,66 +621,143 @@ export class UstcTopicBar extends LitElement {
                       <span class="trigger-label">${this.selectedDocTypeLabel()}</span>
                       <span class="trigger-caret" aria-hidden="true">▾</span>
                     </button>
-                    <md-menu
-                      anchor="type-menu-anchor"
-                      positioning="popover"
-                      ?open=${this.openMenu === "type"}
-                      @closed=${() => {
-                        if (this.openMenu === "type") this.openMenu = null;
-                      }}
-                    >
-                      ${docTypeOptions.map(
-                        (opt) => html`
-                          <md-menu-item
-                            ?selected=${this.filters.doc_type === opt.value}
-                            @click=${() => {
-                              this.openMenu = null;
-                              this.emitFilter("doc_type", opt.value);
-                            }}
-                          >
-                            <div slot="headline">${opt.label}</div>
-                          </md-menu-item>
-                        `,
-                      )}
-                    </md-menu>
+                    ${this.openMenu === "type"
+                      ? html`
+                          <ul class="gs-menu" role="menu" aria-label="文件格式">
+                            ${docTypeOptions.map(
+                              (opt) => html`
+                                <li>
+                                  <button
+                                    type="button"
+                                    class="gs-menu-item"
+                                    role="menuitemradio"
+                                    aria-checked=${String(this.filters.doc_type === opt.value)}
+                                    @click=${() => {
+                                      this.openMenu = null;
+                                      this.emitFilter("doc_type", opt.value);
+                                    }}
+                                  >
+                                    <span class="gs-check" aria-hidden="true">${this.filters.doc_type === opt.value ? iconCheck() : nothing}</span>
+                                    <span>${opt.label}</span>
+                                  </button>
+                                </li>
+                              `,
+                            )}
+                          </ul>
+                        `
+                      : nothing}
                   </div>
 
-                  <input
-                    class="year-input"
-                    type="text"
-                    inputmode="numeric"
-                    maxlength="4"
-                    pattern="[0-9]{4}"
-                    placeholder="年份 2026"
-                    aria-label="按发布年份筛选"
-                    .value=${this.filters.year}
-                    @change=${(e: Event) => {
-                      const raw = (e.target as HTMLInputElement).value.trim();
-                      if (!raw || (/^\d{4}$/.test(raw) && Number(raw) >= 2000 && Number(raw) <= 2035)) {
-                        this.emitFilter("year", raw);
-                      } else {
-                        (e.target as HTMLInputElement).value = this.filters.year;
-                      }
-                    }}
-                  />
+                  <div class="menu-wrap">
+                    <button
+                      type="button"
+                      class="filter-trigger ${this.filters.year ? "active" : ""}"
+                      aria-label="按发布年份筛选"
+                      aria-haspopup="menu"
+                      aria-expanded=${String(this.openMenu === "year")}
+                      @click=${() => {
+                        this.openMenu = this.openMenu === "year" ? null : "year";
+                      }}
+                    >
+                      <span class="trigger-label">${this.filters.year ? `${this.filters.year} 年` : "不限年份"}</span>
+                      <span class="trigger-caret" aria-hidden="true">▾</span>
+                    </button>
+                    ${this.openMenu === "year"
+                      ? html`
+                          <ul class="gs-menu" role="menu" aria-label="发布年份">
+                            <li>
+                              <button
+                                type="button"
+                                class="gs-menu-item"
+                                role="menuitemradio"
+                                aria-checked=${String(!this.filters.year)}
+                                @click=${() => {
+                                  this.openMenu = null;
+                                  this.emitFilter("year", "");
+                                }}
+                              >
+                                <span class="gs-check" aria-hidden="true">${!this.filters.year ? iconCheck() : nothing}</span>
+                                <span>不限年份</span>
+                              </button>
+                            </li>
+                            ${PRESET_YEARS.map(
+                              (yr) => html`
+                                <li>
+                                  <button
+                                    type="button"
+                                    class="gs-menu-item"
+                                    role="menuitemradio"
+                                    aria-checked=${String(this.filters.year === yr)}
+                                    @click=${() => {
+                                      this.openMenu = null;
+                                      this.emitFilter("year", yr);
+                                    }}
+                                  >
+                                    <span class="gs-check" aria-hidden="true">${this.filters.year === yr ? iconCheck() : nothing}</span>
+                                    <span>${yr} 年</span>
+                                  </button>
+                                </li>
+                              `,
+                            )}
+                            <li class="gs-menu-divider" role="separator"></li>
+                            <li class="gs-year-row">
+                              <input
+                                class="year-input"
+                                type="text"
+                                inputmode="numeric"
+                                maxlength="4"
+                                pattern="[0-9]{4}"
+                                placeholder="自定义年份"
+                                aria-label="输入自定义年份"
+                                .value=${this.filters.year}
+                                @keydown=${(e: KeyboardEvent) => {
+                                  if (e.key === "Enter") {
+                                    const raw = (e.target as HTMLInputElement).value.trim();
+                                    if (!raw || (/^\d{4}$/.test(raw) && Number(raw) >= 2000 && Number(raw) <= 2035)) {
+                                      this.openMenu = null;
+                                      this.emitFilter("year", raw);
+                                    }
+                                  }
+                                }}
+                                @change=${(e: Event) => {
+                                  const raw = (e.target as HTMLInputElement).value.trim();
+                                  if (!raw || (/^\d{4}$/.test(raw) && Number(raw) >= 2000 && Number(raw) <= 2035)) {
+                                    this.openMenu = null;
+                                    this.emitFilter("year", raw);
+                                  } else {
+                                    (e.target as HTMLInputElement).value = this.filters.year;
+                                  }
+                                }}
+                              />
+                            </li>
+                          </ul>
+                        `
+                      : nothing}
+                  </div>
                 </div>
 
-                <md-chip-set aria-label="快捷筛选条件">
-                  <md-filter-chip
-                    label="只看可下载文件"
-                    ?selected=${this.filters.attachments_only}
-                    @click=${(e: Event) => this.handleChipClick(e, "attachments_only")}
-                  ></md-filter-chip>
-                </md-chip-set>
+                <button
+                  type="button"
+                  class="tool-toggle ${this.filters.attachments_only ? "active" : ""}"
+                  aria-pressed=${String(this.filters.attachments_only)}
+                  @click=${() => this.emitFilter("attachments_only", !this.filters.attachments_only)}
+                >
+                  ${this.filters.attachments_only ? iconCheck() : nothing}
+                  <span>只看可下载文件</span>
+                </button>
 
                 ${this.activeFilterCount > 0
                   ? html`
-                      <md-text-button
-                        @click=${() =>
-                          this.dispatchEvent(new CustomEvent("clear-filters", { bubbles: true, composed: true }))}
+                      <button
+                        type="button"
+                        class="tool-clear"
+                        @click=${() => {
+                          this.openMenu = null;
+                          this.dispatchEvent(new CustomEvent("clear-filters", { bubbles: true, composed: true }));
+                        }}
                       >
-                        清除筛选
-                      </md-text-button>
+                        清除
+                      </button>
                     `
                   : nothing}
               </div>

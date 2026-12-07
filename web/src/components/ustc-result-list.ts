@@ -294,7 +294,7 @@ export class UstcResultList extends LitElement {
     }
     li.serp-item {
       border-radius: var(--md-sys-shape-corner-large);
-      padding: 14px 16px;
+      padding: 12px 14px;
       cursor: pointer;
       min-width: 0;
       max-width: 100%;
@@ -302,9 +302,6 @@ export class UstcResultList extends LitElement {
       transition:
         background-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard),
         box-shadow var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
-    }
-    li.serp-item:hover {
-      background: var(--md-sys-color-surface-container-low);
     }
     li.serp-item.selected {
       background: var(--md-sys-color-surface-container);

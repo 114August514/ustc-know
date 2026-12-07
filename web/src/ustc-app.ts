@@ -304,6 +304,8 @@ export class UstcApp extends LitElement {
     }
     header.topbar {
       flex-shrink: 0;
+      position: relative;
+      z-index: 20;
       background: var(--md-sys-color-surface);
     }
     .topbar-inner {
@@ -314,13 +316,13 @@ export class UstcApp extends LitElement {
       align-items: center;
       gap: 14px;
     }
-    @media (min-width: 1024px) {
+    @media (min-width: 900px) {
       .topbar-inner {
         margin: 0 0 0 max(0px, calc((100vw - 1280px) / 2));
         width: min(100%, 1280px);
-        padding: 10px 24px;
+        padding: 10px 20px;
         display: grid;
-        grid-template-columns: 140px minmax(0, 680px) minmax(0, 1fr);
+        grid-template-columns: 124px minmax(0, 680px) minmax(0, 1fr);
         align-items: center;
         gap: 16px;
       }
@@ -406,7 +408,7 @@ export class UstcApp extends LitElement {
       grid-template-columns: minmax(0, 1fr);
       gap: 16px;
     }
-    @media (min-width: 1024px) {
+    @media (min-width: 900px) {
       main.workspace-body:not(.split) .results-scroll {
         padding: 18px 0 36px;
       }
@@ -414,8 +416,8 @@ export class UstcApp extends LitElement {
         max-width: 1280px;
         margin: 0 0 0 max(0px, calc((100vw - 1280px) / 2));
         width: min(100%, 1280px);
-        padding-left: 180px;
-        padding-right: 24px;
+        padding-left: 160px;
+        padding-right: 20px;
       }
       main.workspace-body:not(.split) .results-column {
         margin: 0;
