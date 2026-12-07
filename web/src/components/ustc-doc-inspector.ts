@@ -367,9 +367,9 @@ export class UstcDocInspector extends LitElement {
       transition: border-color var(--md-sys-motion-duration-short3) var(--md-sys-motion-easing-standard);
     }
     .ask-input:focus-visible {
-      outline: 2px solid var(--md-sys-color-primary);
-      outline-offset: 1px;
+      outline: none;
       border-color: var(--md-sys-color-primary);
+      box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
     }
     .ask-answer {
       border-radius: var(--md-sys-shape-corner-medium);

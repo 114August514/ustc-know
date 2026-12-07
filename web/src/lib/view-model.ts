@@ -1,4 +1,4 @@
-import { DEPT_TYPE_LABELS, DOC_KIND_LABELS } from "../api";
+import { DOC_KIND_LABELS } from "../api";
 import type { FeedTopic, SearchFilters, SourceItem } from "../types";
 
 /** First page size. The search and feed APIs reject limits above 50. */
@@ -119,19 +119,15 @@ const DOC_TYPE_FILTER_LABELS: Record<string, string> = {
   html: "校内网页",
 };
 
-/** Summarize active search filters as removable chips shown above the result list. */
+/** Summarize active drawer filters as removable chips shown above the result list. */
 export function buildActiveFilterChips(
   filters: SearchFilters,
   sources: SourceItem[],
-  activeTopic: FeedTopic | null,
 ): ActiveFilterChip[] {
   const chips: ActiveFilterChip[] = [];
   if (filters.site_id) {
     const siteName = sources.find((s) => s.site_id === filters.site_id)?.site_name || filters.site_id;
     chips.push({ key: "site_id", label: siteName });
-  }
-  if (filters.dept_type && activeTopic !== null) {
-    chips.push({ key: "dept_type", label: DEPT_TYPE_LABELS[filters.dept_type] || filters.dept_type });
   }
   if (filters.doc_kind) {
     chips.push({ key: "doc_kind", label: DOC_KIND_LABELS[filters.doc_kind] || filters.doc_kind });
@@ -144,9 +140,6 @@ export function buildActiveFilterChips(
   }
   if (filters.attachments_only) {
     chips.push({ key: "attachments_only", label: "只看可下载文件" });
-  }
-  if (filters.opportunity_only) {
-    chips.push({ key: "opportunity_only", label: "聚焦学习科研" });
   }
   return chips;
 }

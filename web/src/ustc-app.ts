@@ -1136,11 +1136,9 @@ export class UstcApp extends LitElement {
   private getActiveFilterCount(): number {
     return (
       (this.filters.site_id ? 1 : 0) +
-      (this.filters.dept_type && this.activeTopic !== null ? 1 : 0) +
       (this.filters.doc_type ? 1 : 0) +
       (this.filters.doc_kind ? 1 : 0) +
       (this.filters.year.trim() ? 1 : 0) +
-      (this.filters.opportunity_only ? 1 : 0) +
       (this.filters.attachments_only ? 1 : 0)
     );
   }
@@ -1296,7 +1294,7 @@ export class UstcApp extends LitElement {
     const activeTerms = this.activeTopic ? [] : this.searchData?.terms || [];
     const topicLabel = this.activeTopic ? this.feedData?.topic_label || "专题浏览" : null;
     const hasSynthesis = Boolean(this.synthData || this.synthLoading || this.synthError);
-    const activeFilterChips = buildActiveFilterChips(this.filters, this.sources, this.activeTopic);
+    const activeFilterChips = buildActiveFilterChips(this.filters, this.sources);
     const matchedSystems = !this.activeTopic && this.activeQuery ? matchCampusSystems(this.activeQuery, 3) : [];
 
     return html`
@@ -1341,8 +1339,6 @@ export class UstcApp extends LitElement {
           </div>
 
           <ustc-topic-bar
-            activeQuery=${this.activeQuery}
-            .activeTopic=${this.activeTopic}
             .filters=${this.filters}
             .stats=${this.stats}
             .sources=${this.sources}
@@ -1351,14 +1347,6 @@ export class UstcApp extends LitElement {
             @open-sources=${(e: Event) => this.openSourcesDialog("sources", e)}
             @select-dept-type=${(e: CustomEvent<{ deptType: string }>) =>
               this.handleSelectDeptType(e.detail.deptType)}
-            @select-topic=${(e: CustomEvent<{ topic: FeedTopic }>) => {
-              const nextF =
-                this.activeTopic === null && this.filters.sort_by === "relevance"
-                  ? { ...this.filters, sort_by: "newest" as const }
-                  : this.filters;
-              if (nextF !== this.filters) this.filters = nextF;
-              void this.executeFeed(e.detail.topic, nextF, "extractive", false);
-            }}
             @update-filter=${(
               e: CustomEvent<{ key: keyof SearchFilters; value: SearchFilters[keyof SearchFilters] }>,
             ) => this.handleUpdateFilter(e.detail.key, e.detail.value)}
@@ -1445,6 +1433,7 @@ export class UstcApp extends LitElement {
 
                     <ustc-result-list
                       query=${this.activeQuery}
+                      .activeTopic=${this.activeTopic}
                       .topicLabel=${topicLabel}
                       .terms=${activeTerms}
                       .totalCandidates=${activeTotal}
@@ -1459,6 +1448,14 @@ export class UstcApp extends LitElement {
                       ?selectMode=${this.selectMode}
                       .selectedDocId=${this.pendingNavDocId || this.selectedDoc?.doc_id || null}
                       .checkedIds=${this.checkedIds}
+                      @select-topic=${(e: CustomEvent<{ topic: FeedTopic }>) => {
+                        const nextF =
+                          this.activeTopic === null && this.filters.sort_by === "relevance"
+                            ? { ...this.filters, sort_by: "newest" as const }
+                            : this.filters;
+                        if (nextF !== this.filters) this.filters = nextF;
+                        void this.executeFeed(e.detail.topic, nextF, "extractive", false);
+                      }}
                       @toggle-sort=${() =>
                         this.handleUpdateFilter("sort_by", this.filters.sort_by === "newest" ? "relevance" : "newest")}
                       @remove-filter=${(e: CustomEvent<{ key: ActiveFilterChip["key"] }>) =>

@@ -73,7 +73,7 @@ describe("campus systems onebox and filter chips", () => {
     expect(matchCampusSystems("a")).toEqual([]);
   });
 
-  test("builds removable filter chips and hides dept_type chip when shown as search source tab", () => {
+  test("builds removable drawer filter chips without duplicating topbar source tabs", () => {
     const filters = {
       site_id: "physics",
       dept_type: "college",
@@ -88,15 +88,8 @@ describe("campus systems onebox and filter chips", () => {
     const sources = [
       { site_id: "physics", site_name: "中科大物理学院", dept_type: "college", total_docs: 93, seed_urls: [] },
     ];
-    expect(buildActiveFilterChips(filters, sources, null).map((c) => c.label)).toEqual([
+    expect(buildActiveFilterChips(filters, sources).map((c) => c.label)).toEqual([
       "中科大物理学院",
-      "PDF 文件",
-      "2026 年",
-      "只看可下载文件",
-    ]);
-    expect(buildActiveFilterChips(filters, sources, "all").map((c) => c.label)).toEqual([
-      "中科大物理学院",
-      "学院 / 学系",
       "PDF 文件",
       "2026 年",
       "只看可下载文件",

@@ -5,11 +5,11 @@ import "@material/web/button/outlined-button.js";
 import "@material/web/button/text-button.js";
 import "@material/web/checkbox/checkbox.js";
 import "@material/web/progress/linear-progress.js";
-import { DEPT_TYPE_LABELS, DOC_KIND_LABELS, formatDocType } from "../api";
+import { DEPT_TYPE_LABELS, DOC_KIND_LABELS, FEED_TOPIC_OPTIONS, formatDocType } from "../api";
 import { renderHighlighted } from "../lib/highlight";
 import { iconAttach, iconClock, iconClose, iconDownload } from "../lib/icons";
 import { cleanSnippet, describeDeadline, formatUserError, type ActiveFilterChip } from "../lib/view-model";
-import type { DocumentItem } from "../types";
+import type { DocumentItem, FeedTopic } from "../types";
 
 const PARSE_STATUS_TEXT: Record<string, string> = {
   unreadable_scan: "扫描版",
@@ -49,8 +49,24 @@ export class UstcResultList extends LitElement {
     .toolbar-summary {
       display: flex;
       flex-wrap: wrap;
-      align-items: baseline;
-      gap: 4px 10px;
+      align-items: center;
+      gap: 6px 10px;
+    }
+    .topic-select {
+      min-height: 32px;
+      padding: 4px 10px;
+      border-radius: var(--md-sys-shape-corner-small);
+      border: 1px solid var(--md-sys-color-outline-variant);
+      background: var(--md-sys-color-surface);
+      color: var(--md-sys-color-on-surface);
+      font-size: var(--md-sys-typescale-body-medium-size);
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .topic-select:focus-visible {
+      outline: none;
+      border-color: var(--md-sys-color-primary);
+      box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
     }
     .toolbar strong {
       color: var(--md-sys-color-on-surface);
@@ -542,6 +558,7 @@ export class UstcResultList extends LitElement {
   `;
 
   @property({ type: String }) query = "";
+  @property({ type: String }) activeTopic: FeedTopic | null = null;
   @property({ type: String }) topicLabel: string | null = null;
   @property({ type: Array }) terms: string[] = [];
   @property({ type: Number }) totalCandidates = 0;
@@ -599,18 +616,37 @@ export class UstcResultList extends LitElement {
     return html`
       <div class="toolbar">
         <div class="toolbar-summary">
+          ${this.activeTopic
+            ? html`
+                <select
+                  class="topic-select"
+                  aria-label="切换浏览专题"
+                  .value=${this.activeTopic}
+                  @change=${(e: Event) =>
+                    this.dispatchEvent(
+                      new CustomEvent("select-topic", {
+                        detail: { topic: (e.target as HTMLSelectElement).value as FeedTopic },
+                        bubbles: true,
+                        composed: true,
+                      }),
+                    )}
+                >
+                  ${FEED_TOPIC_OPTIONS.map(
+                    (opt) =>
+                      html`<option value=${opt.key} ?selected=${this.activeTopic === opt.key}>
+                        ${opt.shortLabel}
+                      </option>`,
+                  )}
+                </select>
+              `
+            : nothing}
           ${!this.loading && !this.error && this.totalCandidates > 0
             ? this.hasActiveFilters
               ? html`
                   <strong>符合筛选的 ${this.hits.length} 份</strong>
-                  <span>
-                    ${this.topicLabel
-                      ? `${this.topicLabel}共约 ${this.totalCandidates.toLocaleString()} 份`
-                      : `共约 ${this.totalCandidates.toLocaleString()} 份候选`}
-                  </span>
+                  <span>共约 ${this.totalCandidates.toLocaleString()} 份候选</span>
                 `
               : html`
-                  ${this.topicLabel ? html`<span>${this.topicLabel}</span>` : nothing}
                   <span>找到约 ${this.totalCandidates.toLocaleString()} 份结果</span>
                   ${this.totalCandidates > this.hits.length
                     ? html`<span>显示前 ${this.hits.length} 份</span>`
@@ -756,9 +792,9 @@ export class UstcResultList extends LitElement {
               <h2>没有找到符合条件的文档</h2>
               <p>
                 ${this.hasActiveFilters
-                  ? "放宽筛选条件，或换个更短的词再试。"
+                  ? "放宽筛选条件，或切换上方来源分类再试。"
                   : this.topicLabel
-                    ? "当前专题下暂无文档，可切换其他专题查看。"
+                    ? "当前专题与来源下暂无文档，可切换来源或专题查看。"
                     : "换个更短的词再试，或切换上方来源分类。"}
               </p>
               ${this.hasActiveFilters

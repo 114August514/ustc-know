@@ -67,11 +67,6 @@ export class UstcSourcesDialog extends LitElement {
       --md-divider-color: transparent;
       min-width: max-content;
     }
-    .snapshot {
-      font-size: var(--md-sys-typescale-body-small-size);
-      color: var(--md-sys-color-on-surface-variant);
-      font-variant-numeric: tabular-nums;
-    }
     .dept-chips {
       display: flex;
       flex-wrap: wrap;
@@ -96,10 +91,14 @@ export class UstcSourcesDialog extends LitElement {
     }
     .dept-chip:focus-visible,
     .filter-clear:focus-visible,
-    .text-action:focus-visible,
-    select:focus-visible {
+    .text-action:focus-visible {
       outline: 2px solid var(--md-sys-color-primary);
       outline-offset: 2px;
+    }
+    select:focus-visible {
+      outline: none;
+      border-color: var(--md-sys-color-primary);
+      box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
     }
     .filter-wrap {
       position: relative;
@@ -124,8 +123,8 @@ export class UstcSourcesDialog extends LitElement {
     .filter-input:focus-visible {
       background: var(--md-sys-color-surface);
       border-color: var(--md-sys-color-primary);
-      outline: 2px solid var(--md-sys-color-primary);
-      outline-offset: 1px;
+      box-shadow: inset 0 0 0 1px var(--md-sys-color-primary);
+      outline: none;
     }
     .filter-clear {
       position: absolute;
@@ -385,7 +384,6 @@ export class UstcSourcesDialog extends LitElement {
           </md-icon-button>
         </div>
         <div slot="content" class="content-wrap">
-          ${snapshot && this.tab !== "systems" ? html`<div class="snapshot">数据快照 ${snapshot}</div>` : nothing}
           <div class="tabs-scroll">
             <md-tabs
               .activeTabIndex=${this.selectedTabIndex}
