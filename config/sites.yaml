@@ -66,7 +66,7 @@ sites:
     priority: 1
     max_pages: 220
     max_files: 180
-    delay_sec: 0.25
+    delay_sec: 1.0
 
   - id: finance
     name: 中科大财务处
@@ -381,19 +381,6 @@ sites:
     priority: 1
     max_pages: 150
     max_files: 120
-    delay_sec: 0.25
-
-  - id: cxcy
-    name: 中科大创新创业学院
-    dept_type: admin
-    seed_urls:
-      - https://cxcy.ustc.edu.cn/
-    allowed_hosts:
-      - cxcy.ustc.edu.cn
-    opportunity_relevant: true
-    priority: 1
-    max_pages: 90
-    max_files: 60
     delay_sec: 0.25
 
   - id: sie
@@ -772,19 +759,6 @@ sites:
     priority: 2
     max_pages: 120
     max_files: 40
-    delay_sec: 0.3
-
-  - id: pxe
-    name: 中科大网络启动装机服务
-    dept_type: support
-    seed_urls:
-      - https://pxe.ustc.edu.cn/
-    allowed_hosts:
-      - pxe.ustc.edu.cn
-    opportunity_relevant: false
-    priority: 3
-    max_pages: 30
-    max_files: 20
     delay_sec: 0.3
 
   # === 其余本科招生主干学院补齐（12 站） ===
