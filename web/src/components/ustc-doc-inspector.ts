@@ -230,6 +230,12 @@ export class UstcDocInspector extends LitElement {
       justify-content: space-between;
       gap: 8px;
     }
+    .banner-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
     .banner-note.primary {
       background: var(--md-sys-color-primary-container);
       color: var(--md-sys-color-on-primary-container);
@@ -1546,9 +1552,22 @@ export class UstcDocInspector extends LitElement {
                               ? html`
                                   <div class="banner-note primary" role="status">
                                     <span>已定位原文段落：<strong>${activeHighlight.label}</strong></span>
-                                    <button type="button" class="link-btn" @click=${() => this.clearActiveAnchor(true)}>
-                                      清除定位
-                                    </button>
+                                    <span class="banner-actions">
+                                      ${canPreviewPdf
+                                        ? html`
+                                            <button
+                                              type="button"
+                                              class="link-btn"
+                                              @click=${() => this.emitTabChange("pdf")}
+                                            >
+                                              回原件
+                                            </button>
+                                          `
+                                        : nothing}
+                                      <button type="button" class="link-btn" @click=${() => this.clearActiveAnchor(true)}>
+                                        清除定位
+                                      </button>
+                                    </span>
                                   </div>
                                 `
                               : nothing}

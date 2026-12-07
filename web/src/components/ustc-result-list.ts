@@ -7,8 +7,8 @@ import "@material/web/checkbox/checkbox.js";
 import "@material/web/progress/linear-progress.js";
 import { DOC_KIND_LABELS, formatDocType } from "../api";
 import { renderHighlighted } from "../lib/highlight";
-import { iconAttach, iconClock, iconDownload } from "../lib/icons";
-import { cleanSnippet, describeDeadline, formatUserError } from "../lib/view-model";
+import { iconAttach, iconClock, iconClose, iconDownload } from "../lib/icons";
+import { cleanSnippet, describeDeadline, formatUserError, type ActiveFilterChip } from "../lib/view-model";
 import type { DocumentItem } from "../types";
 
 const PARSE_STATUS_TEXT: Record<string, string> = {
@@ -61,6 +61,77 @@ export class UstcResultList extends LitElement {
       flex-wrap: wrap;
       align-items: center;
       gap: 6px;
+    }
+    .active-filters {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .active-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-height: 28px;
+      padding: 2px 10px;
+      border: none;
+      border-radius: var(--md-sys-shape-corner-full);
+      background: var(--md-sys-color-primary-container);
+      color: var(--md-sys-color-on-primary-container);
+      font-size: var(--md-sys-typescale-label-medium-size);
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+    }
+    .active-chip:hover {
+      background: var(--md-sys-color-secondary-container);
+    }
+    .active-chip svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+    }
+    .clear-chips-btn {
+      border: none;
+      background: none;
+      min-height: 28px;
+      padding: 2px 8px;
+      border-radius: var(--md-sys-shape-corner-small);
+      color: var(--md-sys-color-on-surface-variant);
+      font-size: var(--md-sys-typescale-label-medium-size);
+      cursor: pointer;
+    }
+    .clear-chips-btn:hover {
+      color: var(--md-sys-color-primary);
+      background: var(--md-sys-color-surface-container-low);
+    }
+    .site-filter-btn {
+      border: none;
+      background: none;
+      padding: 0;
+      margin: 0;
+      font-size: inherit;
+      font-weight: 500;
+      color: var(--md-sys-color-on-surface);
+      cursor: pointer;
+      border-radius: var(--md-sys-shape-corner-extra-small);
+    }
+    .site-filter-btn:hover {
+      color: var(--md-sys-color-primary);
+      text-decoration: underline;
+    }
+    .active-chip:focus-visible,
+    .clear-chips-btn:focus-visible,
+    .site-filter-btn:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 2px;
+    }
+    @media (pointer: coarse) {
+      .active-chip,
+      .clear-chips-btn {
+        min-height: 36px;
+      }
     }
     mark {
       background-color: var(--ustc-mark-bg);
@@ -435,6 +506,7 @@ export class UstcResultList extends LitElement {
   @property({ type: String }) error: string | null = null;
   @property({ type: Boolean }) hasSynthesis = false;
   @property({ type: Boolean }) hasActiveFilters = false;
+  @property({ type: Array }) activeFilterChips: ActiveFilterChip[] = [];
   @property({ type: Boolean }) selectMode = false;
   @property({ type: String }) selectedDocId: string | null = null;
   @property({ type: Array }) checkedIds: string[] = [];
@@ -545,6 +617,45 @@ export class UstcResultList extends LitElement {
               : nothing}
         </div>
       </div>
+
+      ${this.activeFilterChips.length > 0
+        ? html`
+            <div class="active-filters" role="group" aria-label="当前生效的筛选条件">
+              ${this.activeFilterChips.map(
+                (chip) => html`
+                  <button
+                    type="button"
+                    class="active-chip"
+                    aria-label=${`移除筛选：${chip.label}`}
+                    @click=${() =>
+                      this.dispatchEvent(
+                        new CustomEvent("remove-filter", {
+                          detail: { key: chip.key },
+                          bubbles: true,
+                          composed: true,
+                        }),
+                      )}
+                  >
+                    <span>${chip.label}</span>
+                    ${iconClose()}
+                  </button>
+                `,
+              )}
+              ${this.activeFilterChips.length >= 2
+                ? html`
+                    <button
+                      type="button"
+                      class="clear-chips-btn"
+                      @click=${() =>
+                        this.dispatchEvent(new CustomEvent("reset-filters", { bubbles: true, composed: true }))}
+                    >
+                      清除全部
+                    </button>
+                  `
+                : nothing}
+            </div>
+          `
+        : nothing}
 
       ${this.loading && !this.loadingMore
         ? html`
@@ -661,7 +772,25 @@ export class UstcResultList extends LitElement {
                                   </span>
                                 `
                               : html`<span class="site-avatar" aria-hidden="true">${siteInitial}</span>`}
-                            <span class="site-name">${hit.site_name}</span>
+                            ${hit.site_id
+                              ? html`
+                                  <button
+                                    type="button"
+                                    class="site-filter-btn"
+                                    title=${`只看 ${hit.site_name}`}
+                                    @click=${() =>
+                                      this.dispatchEvent(
+                                        new CustomEvent("filter-site", {
+                                          detail: { siteId: hit.site_id },
+                                          bubbles: true,
+                                          composed: true,
+                                        }),
+                                      )}
+                                  >
+                                    ${hit.site_name}
+                                  </button>
+                                `
+                              : html`<span class="site-name">${hit.site_name}</span>`}
                             ${sectionName ? html`<span>› ${sectionName}</span>` : nothing}
                           </span>
                           <span>${formatDocType(hit.doc_type)}</span>

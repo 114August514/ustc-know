@@ -16,13 +16,16 @@ import {
 } from "./api";
 import {
   RESULT_PAGE_SIZE,
+  buildActiveFilterChips,
   formatSnapshotDate,
+  matchCampusSystems,
   nextResultLimit,
   readViewLocation,
   writeViewLocation,
+  type ActiveFilterChip,
   type ViewLocation,
 } from "./lib/view-model";
-import { iconDatabase } from "./lib/icons";
+import { iconApps, iconOpenInNew } from "./lib/icons";
 import "./components/ustc-doc-inspector";
 import "./components/ustc-overview-card";
 import "./components/ustc-result-list";
@@ -225,6 +228,67 @@ export class UstcApp extends LitElement {
       color: var(--md-sys-color-on-surface-variant);
       font-variant-numeric: tabular-nums;
     }
+    .footer-trigger {
+      border: none;
+      background: none;
+      padding: 4px 8px;
+      border-radius: var(--md-sys-shape-corner-small);
+      color: inherit;
+      font-size: inherit;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+    }
+    .footer-trigger:hover {
+      color: var(--md-sys-color-primary);
+      text-decoration: underline;
+    }
+    .footer-trigger:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 2px;
+    }
+    .system-onebox {
+      border-radius: var(--md-sys-shape-corner-large);
+      background: var(--md-sys-color-surface-container-low);
+      padding: 12px 14px;
+      display: grid;
+      gap: 8px;
+    }
+    .onebox-label {
+      font-size: var(--md-sys-typescale-body-small-size);
+      font-weight: 600;
+      color: var(--md-sys-color-on-surface-variant);
+    }
+    .onebox-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .onebox-card {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: var(--md-sys-shape-corner-medium);
+      background: var(--md-sys-color-surface);
+      color: var(--md-sys-color-primary);
+      text-decoration: none;
+      font-size: var(--md-sys-typescale-body-medium-size);
+      font-weight: 500;
+      transition: background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard);
+    }
+    .onebox-card:hover {
+      background: var(--md-sys-color-surface-container-high);
+    }
+    .onebox-card:focus-visible {
+      outline: 2px solid var(--md-sys-color-primary);
+      outline-offset: 2px;
+    }
+    .onebox-detail {
+      font-size: var(--md-sys-typescale-body-small-size);
+      font-weight: 400;
+      color: var(--md-sys-color-on-surface-variant);
+    }
     .shared-note {
       border-radius: var(--md-sys-shape-corner-large);
       background: var(--md-sys-color-surface-container-low);
@@ -356,6 +420,8 @@ export class UstcApp extends LitElement {
   @state() private stats: CorpusStats | null = null;
   @state() private sources: SourceItem[] = [];
   @state() private sourcesOpen = false;
+  @state() private dialogInitialTab: "systems" | "sources" | "advanced" = "systems";
+  @state() private debugMode = false;
   @state() private recentQueries: string[] = loadRecentQueries();
 
   @state() private searchData: SearchResponse | null = null;
@@ -386,10 +452,12 @@ export class UstcApp extends LitElement {
   private historyMode: "push" | "replace" | "skip" = "replace";
   private lastDialogTrigger: HTMLElement | null = null;
 
-  private openSourcesDialog(e?: Event): void {
+  private openSourcesDialog(tab: "systems" | "sources" | "advanced" = "systems", e?: Event, enableDebug = false): void {
     const active = this.renderRoot instanceof ShadowRoot ? this.renderRoot.activeElement : document.activeElement;
     const target = (e?.currentTarget as HTMLElement | null) || (active as HTMLElement | null);
     this.lastDialogTrigger = target;
+    if (enableDebug) this.debugMode = true;
+    this.dialogInitialTab = tab;
     this.sourcesOpen = true;
   }
 
@@ -463,6 +531,8 @@ export class UstcApp extends LitElement {
   }
 
   private async bootstrap(): Promise<void> {
+    const rawParams = new URLSearchParams(window.location.search);
+    if (rawParams.get("debug") === "1") this.debugMode = true;
     const initial = readViewLocation(window.location.search);
     const metadata = this.refreshMetadata(this.filters.backend);
     if (initial.q || initial.topic || initial.doc || initial.site || initial.docKind || initial.year) {
@@ -813,6 +883,16 @@ export class UstcApp extends LitElement {
     }
   }
 
+  private handleRemoveFilter(key: ActiveFilterChip["key"]): void {
+    if (key === "sort_by") {
+      this.handleUpdateFilter("sort_by", this.activeTopic ? "newest" : "relevance");
+    } else if (key === "attachments_only" || key === "opportunity_only") {
+      this.handleUpdateFilter(key, false);
+    } else {
+      this.handleUpdateFilter(key, "");
+    }
+  }
+
   private handleClearFilters(): void {
     const clean: SearchFilters = {
       ...DEFAULT_FILTERS,
@@ -978,6 +1058,8 @@ export class UstcApp extends LitElement {
     const sourcesDialog = html`
       <ustc-sources-dialog
         ?open=${this.sourcesOpen}
+        ?showDebug=${this.debugMode}
+        .initialTab=${this.dialogInitialTab}
         .health=${this.health}
         .stats=${this.stats}
         .sources=${this.sources}
@@ -1011,11 +1093,11 @@ export class UstcApp extends LitElement {
         <div class="hero-shell">
           <div class="hero-top">
             <md-text-button
-              aria-label=${this.sources.length > 0 ? `收录站点（${this.sources.length} 个）` : "收录站点与常用系统"}
-              @click=${(e: Event) => this.openSourcesDialog(e)}
+              aria-label="校内常用系统与收录官网"
+              @click=${(e: Event) => this.openSourcesDialog("systems", e)}
             >
-              <span class="btn-icon">${iconDatabase()}</span>
-              <span>${this.sources.length > 0 ? `收录站点 ${this.sources.length}` : "收录站点"}</span>
+              <span class="btn-icon">${iconApps()}</span>
+              <span>校内系统</span>
             </md-text-button>
           </div>
 
@@ -1091,7 +1173,14 @@ export class UstcApp extends LitElement {
           </main>
 
           <footer class="hero-footer">
-            ${this.sources.length > 0 ? `${this.sources.length} 个校内信息源` : "校内信息源"}${this.snapshotLabel ? ` · 快照 ${this.snapshotLabel}` : ""}
+            <button
+              type="button"
+              class="footer-trigger"
+              title="查看索引与引擎状态"
+              @click=${(e: Event) => this.openSourcesDialog("advanced", e, true)}
+            >
+              ${this.sources.length > 0 ? `${this.sources.length} 个校内信息源` : "校内信息源"}${this.snapshotLabel ? ` · 快照 ${this.snapshotLabel}` : ""}
+            </button>
           </footer>
         </div>
         ${sourcesDialog}
@@ -1106,6 +1195,8 @@ export class UstcApp extends LitElement {
     const activeTerms = this.activeTopic ? [] : this.searchData?.terms || [];
     const topicLabel = this.activeTopic ? this.feedData?.topic_label || "专题浏览" : null;
     const hasSynthesis = Boolean(this.synthData || this.synthLoading || this.synthError);
+    const activeFilterChips = buildActiveFilterChips(this.filters, this.sources, this.activeTopic);
+    const matchedSystems = !this.activeTopic && this.activeQuery ? matchCampusSystems(this.activeQuery, 3) : [];
 
     return html`
       <div class="workspace-shell ${hasInspector ? "has-inspector" : ""}">
@@ -1139,12 +1230,11 @@ export class UstcApp extends LitElement {
 
             <div class="topbar-right">
               <md-text-button
-                aria-label=${this.sources.length > 0 ? `收录站点（${this.sources.length} 个）` : "收录站点与常用系统"}
-                @click=${(e: Event) => this.openSourcesDialog(e)}
+                aria-label="校内常用系统与收录官网"
+                @click=${(e: Event) => this.openSourcesDialog("systems", e)}
               >
-                <span class="btn-icon">${iconDatabase()}</span>
-                <span class="sources-label">收录站点</span>
-                ${this.sources.length > 0 ? html`<span> ${this.sources.length}</span>` : nothing}
+                <span class="btn-icon">${iconApps()}</span>
+                <span class="sources-label">校内系统</span>
               </md-text-button>
             </div>
           </div>
@@ -1157,7 +1247,7 @@ export class UstcApp extends LitElement {
             .sources=${this.sources}
             .activeFilterCount=${activeFilterCount}
             ?docOpen=${hasInspector}
-            @open-sources=${(e: Event) => this.openSourcesDialog(e)}
+            @open-sources=${(e: Event) => this.openSourcesDialog("sources", e)}
             @select-topic=${(e: CustomEvent<{ topic: FeedTopic }>) => {
               const nextF =
                 this.activeTopic === null && this.filters.sort_by === "relevance"
@@ -1190,6 +1280,25 @@ export class UstcApp extends LitElement {
                         ? `${topicLabel}专题结论`
                         : `${this.activeQuery} 的检索结果`}
                     </h1>
+
+                    ${matchedSystems.length > 0
+                      ? html`
+                          <section class="system-onebox" aria-label="校内系统直达">
+                            <div class="onebox-label">校内系统直达</div>
+                            <div class="onebox-links">
+                              ${matchedSystems.map(
+                                (sys) => html`
+                                  <a class="onebox-card" href=${sys.url} target="_blank" rel="noreferrer">
+                                    <span>${sys.name}</span>
+                                    <span class="onebox-detail">${sys.detail}</span>
+                                    ${iconOpenInNew()}
+                                  </a>
+                                `,
+                              )}
+                            </div>
+                          </section>
+                        `
+                      : nothing}
 
                     ${!this.searchError
                       ? html`
@@ -1244,9 +1353,14 @@ export class UstcApp extends LitElement {
                       .error=${this.searchError}
                       ?hasSynthesis=${hasSynthesis}
                       ?hasActiveFilters=${activeFilterCount > 0}
+                      .activeFilterChips=${activeFilterChips}
                       ?selectMode=${this.selectMode}
                       .selectedDocId=${this.selectedDoc?.doc_id || null}
                       .checkedIds=${this.checkedIds}
+                      @remove-filter=${(e: CustomEvent<{ key: ActiveFilterChip["key"] }>) =>
+                        this.handleRemoveFilter(e.detail.key)}
+                      @filter-site=${(e: CustomEvent<{ siteId: string }>) =>
+                        this.handleUpdateFilter("site_id", e.detail.siteId)}
                       @toggle-select-mode=${() => {
                         this.selectMode = !this.selectMode;
                         this.checkedIds = [];

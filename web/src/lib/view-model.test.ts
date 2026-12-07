@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
+  buildActiveFilterChips,
   CAMPUS_SYSTEM_GROUPS,
   cleanSnippet,
   dedupeRelations,
   describeDeadline,
   formatSnapshotDate,
   formatUserError,
+  matchCampusSystems,
   nextResultLimit,
   readViewLocation,
   RESULT_LIMIT_MAX,
@@ -51,7 +53,47 @@ describe("snippet and error copy", () => {
   });
 
   test("translates backend unavailable errors into student-friendly Chinese guidance", () => {
-    expect(formatUserError("Neither HBase REST nor SQLite FTS5 index is available")).toContain("常用系统");
+    expect(formatUserError("Neither HBase REST nor SQLite FTS5 index is available")).toContain("校内系统");
+  });
+});
+
+describe("campus systems onebox and filter chips", () => {
+  test("matches campus systems by alias or name and ignores unrelated queries", () => {
+    expect(matchCampusSystems("vlab").map((x) => x.name)).toEqual(["虚拟实验平台"]);
+    expect(matchCampusSystems("网盘").map((x) => x.name)).toEqual(["科大网盘"]);
+    expect(matchCampusSystems("bb").map((x) => x.name)).toEqual(["Blackboard"]);
+    expect(matchCampusSystems("郭沫若奖学金")).toEqual([]);
+    expect(matchCampusSystems("a")).toEqual([]);
+  });
+
+  test("builds removable filter chips and hides newest sort chip in topic mode", () => {
+    const filters = {
+      site_id: "physics",
+      dept_type: "",
+      doc_type: "pdf",
+      doc_kind: "",
+      year: "2026",
+      opportunity_only: false,
+      attachments_only: true,
+      sort_by: "newest" as const,
+      backend: "auto" as const,
+    };
+    const sources = [
+      { site_id: "physics", site_name: "中科大物理学院", dept_type: "college", total_docs: 93, seed_urls: [] },
+    ];
+    expect(buildActiveFilterChips(filters, sources, null).map((c) => c.label)).toEqual([
+      "中科大物理学院",
+      "PDF 文件",
+      "2026 年",
+      "只看可下载文件",
+      "按发布时间排序",
+    ]);
+    expect(buildActiveFilterChips(filters, sources, "all").map((c) => c.label)).toEqual([
+      "中科大物理学院",
+      "PDF 文件",
+      "2026 年",
+      "只看可下载文件",
+    ]);
   });
 });
 

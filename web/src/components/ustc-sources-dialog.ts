@@ -276,16 +276,38 @@ export class UstcSourcesDialog extends LitElement {
   `;
 
   @property({ type: Boolean }) open = false;
+  @property({ type: Boolean }) showDebug = false;
+  @property({ type: String }) initialTab: "systems" | "sources" | "advanced" = "systems";
   @property({ type: Object }) health: HealthStatus | null = null;
   @property({ type: Object }) stats: CorpusStats | null = null;
   @property({ type: Array }) sources: SourceItem[] = [];
   @property({ type: String }) backendMode: BackendMode = "auto";
 
-  @state() private tab: "sources" | "systems" | "advanced" = "sources";
+  @state() private tab: "systems" | "sources" | "advanced" = "systems";
   @state() private filterText = "";
   @state() private deptFilter = "";
 
   @query("md-dialog") private dialogEl?: MdDialog;
+
+  protected willUpdate(changed: Map<string, unknown>): void {
+    if ((changed.has("open") && this.open) || (this.open && changed.has("initialTab"))) {
+      this.tab = this.initialTab === "advanced" && !this.showDebug ? "systems" : this.initialTab;
+    }
+    if (changed.has("showDebug") && !this.showDebug && this.tab === "advanced") {
+      this.tab = "systems";
+    }
+  }
+
+  protected updated(changed: Map<string, unknown>): void {
+    if (this.open && (changed.has("open") || changed.has("showDebug") || changed.has("initialTab"))) {
+      requestAnimationFrame(() => {
+        const tabs = this.renderRoot.querySelector("md-tabs") as MdTabs | null;
+        if (tabs && tabs.activeTabIndex !== this.selectedTabIndex) {
+          tabs.activeTabIndex = this.selectedTabIndex;
+        }
+      });
+    }
+  }
 
   private requestClose(): void {
     if (this.dialogEl && typeof this.dialogEl.close === "function") {
@@ -311,8 +333,8 @@ export class UstcSourcesDialog extends LitElement {
   }
 
   private get selectedTabIndex(): number {
-    if (this.tab === "systems") return 1;
-    if (this.tab === "advanced") return 2;
+    if (this.tab === "sources") return 1;
+    if (this.tab === "advanced" && this.showDebug) return 2;
     return 0;
   }
 
@@ -338,25 +360,25 @@ export class UstcSourcesDialog extends LitElement {
       <md-dialog aria-labelledby="sources-dialog-title" ?open=${this.open} @closed=${this.emitClose}>
         <div slot="headline" class="dialog-headline">
           <h2 id="sources-dialog-title" class="dialog-title">
-            ${this.sources.length > 0 ? `收录范围（${this.sources.length} 个校内信息源）` : "收录范围与检索底座"}
+            ${this.tab === "advanced" ? "系统与引擎状态" : "校内系统与收录官网"}
           </h2>
           <md-icon-button class="close-icon" aria-label="关闭弹窗" @click=${this.requestClose}>
             ${iconClose()}
           </md-icon-button>
         </div>
         <div slot="content" class="content-wrap">
-          ${snapshot ? html`<div class="snapshot">数据快照 ${snapshot}</div>` : nothing}
+          ${snapshot && this.tab !== "systems" ? html`<div class="snapshot">数据快照 ${snapshot}</div>` : nothing}
           <div class="tabs-scroll">
             <md-tabs
               .activeTabIndex=${this.selectedTabIndex}
               @change=${(e: Event) => {
                 const idx = (e.currentTarget as MdTabs).activeTabIndex;
-                this.tab = idx === 1 ? "systems" : idx === 2 ? "advanced" : "sources";
+                this.tab = idx === 1 ? "sources" : idx === 2 && this.showDebug ? "advanced" : "systems";
               }}
             >
-              <md-primary-tab>校内站点目录</md-primary-tab>
               <md-primary-tab>常用系统</md-primary-tab>
-              <md-primary-tab>引擎状态</md-primary-tab>
+              <md-primary-tab>${this.sources.length > 0 ? `收录官网（${this.sources.length}）` : "收录官网"}</md-primary-tab>
+              ${this.showDebug ? html`<md-primary-tab>引擎状态</md-primary-tab>` : nothing}
             </md-tabs>
           </div>
 
