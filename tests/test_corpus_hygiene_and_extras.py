@@ -444,6 +444,21 @@ def test_curriculum_guard_feed_dedup_procurement_and_recency(tmp_path: Path) -> 
             site_id="press",
         ),
         _rec(
+            "https://bwc.ustc.edu.cn/scrap.docx",
+            "2026年下半年废弃非机动车回收处置询价函.docx",
+            pub="2026-12-03",
+            body="报价截止时间2026年12月10日，请提交报价单。",
+            doc_type="docx",
+            site_id="bwc",
+        ),
+        _rec(
+            "https://catalog.ustc.edu.cn/program/1",
+            "物理学院 2026级 物理学类培养方案",
+            pub="2026-09-01",
+            body="物理学院本科培养方案总学分要求。",
+            site_id="catalog",
+        ),
+        _rec(
             "https://ses.ustc.edu.cn/award1.html",
             "“高保真物理AI数据平台”项目荣获2026年安徽省创新创业大赛一等奖",
             pub="2026-12-05",
@@ -499,9 +514,14 @@ def test_curriculum_guard_feed_dedup_procurement_and_recency(tmp_path: Path) -> 
     eng = SQLiteSearchEngine(db)
     dl_hits = eng.feed("deadlines")["hits"]
     dl_titles = [h["title"] for h in dl_hits]
-    assert not any("招标" in t for t in dl_titles)
+    assert not any("招标" in t or "询价函" in t for t in dl_titles)
     assert not any("荣获" in t for t in dl_titles)
     assert sum(1 for t in dl_titles if "就业协议网签的通知" in t) == 1
+
+    sources_by_id = {s["site_id"]: s for s in eng.list_sources()}
+    assert "catalog" in sources_by_id
+    assert sources_by_id["catalog"]["total_docs"] == 1
+    assert sources_by_id["catalog"]["site_name"] == "中科大测试站"
 
     form_titles = [h["title"] for h in eng.feed("forms")["hits"]]
     assert not any("招标" in t for t in form_titles)
