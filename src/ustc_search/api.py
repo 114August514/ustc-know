@@ -23,7 +23,7 @@ from ustc_search.previews import (
 from ustc_search.search_engine import FEED_TOPICS, PROJECT_ROOT, HybridSearchEngine
 from ustc_search.synthesizer import synthesize_answer, synthesize_feed
 
-app = FastAPI(title="USTC 校内文库与信息发现引擎", version="0.2.0")
+app = FastAPI(title="科大知道（USTC Know）信息发现引擎", version="0.2.0")
 
 _MEDIA_TYPES = {
     "pdf": "application/pdf",
@@ -395,7 +395,7 @@ _FALLBACK_HTML = """<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>中国科大校内文库与信息发现引擎</title>
+  <title>科大知道 · USTC Know 信息发现引擎</title>
   <style>
     :root { --blue: #014da1; --ink: #231f20; --muted: #5e5b5c; --rule: #bcbdbf; }
     body { margin: 0; font-family: Arial, "PingFang SC", "Noto Sans CJK SC", sans-serif; color: var(--ink); background: #fff; }
@@ -405,7 +405,7 @@ _FALLBACK_HTML = """<!doctype html>
   </style>
 </head>
 <body>
-  <header><strong>中国科学技术大学 · 校内文库与信息发现引擎 API</strong></header>
+  <header><strong>中国科学技术大学 · 科大知道（USTC Know）API</strong></header>
   <main>
     <p>后端 API 已就绪：<code>/api/health</code> · <code>/api/stats</code> · <code>/api/sources</code> · <code>/api/search</code> · <code>/api/feed</code> · <code>/api/doc/{key}</code> · <code>/api/doc/{key}/analyze</code> · <code>/api/doc/{key}/ask</code> · <code>/api/files/{doc_id}</code> · <code>/api/synthesize</code></p>
     <p class="meta">新版 USTC VIS Web 前端将在 B4 阶段构建至 <code>web/dist/</code> 并由本服务直接托管。</p>

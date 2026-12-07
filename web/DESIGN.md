@@ -1,4 +1,4 @@
-# DESIGN.md：中科大校内文库（Google Material Design 3 原生设计系统）
+# DESIGN.md：科大知道（Google Material Design 3 原生设计系统）
 
 Last updated: 2026-12-07
 
@@ -70,7 +70,7 @@ Last updated: 2026-12-07
 
 ## 5. Layout & Composition
 
-- **首页（Hero）**：右上角仅留「收录站点」入口；中部垂直居中展示水平锁排的 `/ustc-emblem.png` 校徽 + `中科大校内文库`、48px 高度 `<ustc-search-box variant="hero">`、1 行高频直达 4 场景 `<md-assist-chip>`（`近期截止` / `申请表` / `制度办法` / `全部动态`）及紧凑型最近搜索胶囊（带 `清空`）；底部静默说明收录范围。
+- **首页（Hero）**：右上角仅留「收录站点」入口；中部垂直居中展示水平锁排的 `/ustc-emblem.png` 校徽 + `科大知道`、48px 高度 `<ustc-search-box variant="hero">`、1 行高频直达 4 场景 `<md-assist-chip>`（`近期截止` / `申请表` / `制度办法` / `全部动态`）及紧凑型最近搜索胶囊（带 `清空`）；底部静默说明收录范围。
 - **工作区顶栏 + 场景 Tab（`<ustc-topic-bar>`）**：
   - 第一层：固定 `topbar`（校徽返回首页 + 44px 胶囊搜索框 + `收录站点`）。
   - 第二层：紧贴顶栏的 `<md-tabs>`（关闭内部分隔线，由外层提供唯一全宽细线；搜索态第 0 项为 `搜索结果`，紧随全部 7 个校内场景 Tab，USTC 蓝滑块指示）；右侧「筛选工具」按需展开二级抽屉（院系、文档类别、文件格式、年份、快捷 `<md-filter-chip>`）。
@@ -108,7 +108,7 @@ Last updated: 2026-12-07
 
 ## 8. Voice & Brand
 
-- **站名统一**：首页、顶栏、页面 `<title>` 统一由 [src/api.ts](src/api.ts) 中的 `APP_NAME` 常量导出（当前为 **中科大校内文库**，英文环境/代号保留 USTC）。
+- **站名统一**：首页、顶栏、页面 `<title>` 统一由 [src/api.ts](src/api.ts) 中的 `APP_NAME` 常量导出（当前为 **科大知道**，英文环境/代号保留 USTC Know）。
 - **诚实透明的数字与文案**：
   - 未加筛选：`找到约 {total} 份结果 · 显示前 {n} 份`（专题流：`{topic_label} · 共约 {total} 份结果`）；
   - 启用筛选：`符合筛选的 {hits.length} 份` + 补充 `共约 {total} 份候选`；
