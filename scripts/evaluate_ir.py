@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from ustc_know.corpus.snapshot import verify_snapshot
-from ustc_know.evaluation.ir import load_dataset,evaluate_dataset
+from ustc_know.evaluation.ir import load_dataset,load_diagnostic_dataset,evaluate_dataset
 from ustc_know.retrieval.sqlite import SQLiteRetrieval,verify_index
 
 def main():
@@ -17,6 +17,7 @@ def main():
     p.add_argument("--queries",type=Path,required=True)
     p.add_argument("--qrels",type=Path,required=True)
     p.add_argument("--dataset-metadata",type=Path,required=True)
+    p.add_argument("--protocol",choices=("silver_v14_legacy","diagnostic_v1"),default="silver_v14_legacy")
     p.add_argument("--run-out",type=Path,required=True)
     p.add_argument("--run-manifest-out",type=Path,help="execution receipt path (default: <run-out>.manifest.json)")
     p.add_argument("--report-out",type=Path,required=True)
@@ -25,7 +26,8 @@ def main():
     args=p.parse_args()
     manifest=verify_snapshot(args.snapshot)
     try:
-        dataset=load_dataset(manifest,args.queries,args.qrels,args.dataset_metadata)
+        loader=load_dataset if args.protocol=="silver_v14_legacy" else load_diagnostic_dataset
+        dataset=loader(manifest,args.queries,args.qrels,args.dataset_metadata)
     except ValueError as exc:
         p.error(str(exc))
     args.run_out.parent.mkdir(parents=True,exist_ok=True)
