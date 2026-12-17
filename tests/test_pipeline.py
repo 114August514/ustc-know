@@ -135,7 +135,7 @@ class PipelineTests(unittest.TestCase):
         term=next(k for k in store.rows if k.startswith("p_t6e6565646c65_"))
         del store.rows[term]
         with self.assertRaises(ValueError):
-            h.search(Query("needle"))
+            HBaseRetrieval(store,s.name).search(Query("needle"))
 
     def test_missing_postings_no_commit_and_rerun_isolated(self):
         s=self.snapshot([record(1),record(2)])
@@ -173,6 +173,43 @@ class PipelineTests(unittest.TestCase):
                 unpack_entries(dict(block,b=block["b"][:-4]))
         with self.assertRaises(ValueError):
             list(pack_term_rows(("t_test",[("0000000000000001",1,0)]*2)))
+
+    def test_verified_row_cache_reuses_chunks_and_document_rows_with_a_hard_budget(self):
+        class CountingStore(MemoryStore):
+            def __init__(self):
+                super().__init__();self.calls=0;self.rows_read=0
+            def get_many(self,keys):
+                keys=list(keys);self.calls+=1;self.rows_read+=len(keys)
+                return super().get_many(keys)
+        rows=[dict(record(i),title=f"cache candidate {i}",
+                   content_text="培养方案 其他自定义长句 "*4) for i in range(1,1101)]
+        snapshot=self.snapshot(rows);store=CountingStore()
+        publish(store,Run.new(verify_snapshot(snapshot)),snapshot,posting_rows(snapshot))
+        engine=HBaseRetrieval(store,snapshot.name)
+        sqlite=SQLiteRetrieval(build_index(snapshot,self.root/"indexes"),snapshot.name)
+        store.calls=store.rows_read=0
+        for query in (Query("培养方案"),Query("其他自定义长句")):
+            expected=sqlite.search(query)
+            first=engine.search(query)
+            self.assertEqual(first.total,expected.total)
+            first_calls=store.calls
+            first_rows=store.rows_read
+            self.assertGreater(first_calls,0)
+            second=engine.search(query)
+            self.assertEqual(second.total,expected.total)
+            self.assertEqual(store.calls,first_calls)
+            self.assertEqual(store.rows_read,first_rows)
+        info=engine.cache_info()
+        self.assertGreater(info["hits"],0)
+        self.assertGreater(info["entries"],0)
+        self.assertLessEqual(info["bytes"],info["max_bytes"])
+        self.assertEqual(info["evictions"],0)
+        bounded=HBaseRetrieval(store,snapshot.name,cache_max_bytes=4096,cache_max_entries=4)
+        bounded.search(Query("其他自定义长句"))
+        bounded_info=bounded.cache_info()
+        self.assertLessEqual(bounded_info["bytes"],4096)
+        self.assertLessEqual(bounded_info["entries"],4)
+        self.assertGreater(bounded_info["evictions"],0)
 
     def test_exact_proof_and_anchor_intersection_reduce_reads(self):
         class Meter(MemoryStore):
@@ -301,7 +338,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(h.document(record(1)["doc_id"])["source_id"],"catalog")
         del store.rows["d_"+record(1)["doc_id"]]
         with self.assertRaises(ValueError):
-            h.document(record(1)["doc_id"])
+            HBaseRetrieval(store,s.name).document(record(1)["doc_id"])
 
 
 if __name__=="__main__":

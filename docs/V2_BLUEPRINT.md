@@ -126,3 +126,14 @@ does not implement file serving or public authentication.
 See [V2_API.md](V2_API.md). API and parser extras are resolved by committed
 `uv.lock`; CI uses `uv sync --locked`. This is a local operator integration
 gate, not a public deployment release.
+
+
+### Phase 1 follow-up: HBase warm-read cache
+
+ADR-014 now has a measured, bounded implementation: per-engine LRU for
+digest-verified posting chunks and compressed document rows, separate from
+the 512-bucket catalog cache. It does not cache query results or change ranking.
+The same 8,169-document HBase 2.6.7 workload showed zero warm REST GETs across
+eight representative queries and exact paginated ID-set parity with SQLite.
+See V2_HBASE_PERFORMANCE.md for per-query latencies, the one small regression,
+cache bounds and write-once assumptions.

@@ -181,7 +181,8 @@ def main():
                     if res.total!=expected:raise ValueError("query total mismatch")
                     if i==0:print("LIVE_FIRST",q.text or "<browse>",q.source_id,res.total,round(elapsed,2),"ms",dict(store.calls-old),flush=True)
                     else:ms.append(elapsed)
-                print("LIVE_WARM",q.text or "<browse>",round(median(ms),2),"ms",dict(store.calls-old),flush=True)
+                print("LIVE_WARM",q.text or "<browse>",round(median(ms),2),"ms",dict(store.calls-old),
+                      "cache",h.cache_info(),flush=True)
             # Compare the complete ID sets, not just counts, for the
             # representative workload (ranking may differ by backend).
             from dataclasses import replace

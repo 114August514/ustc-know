@@ -12,7 +12,9 @@ from .policy import rank_candidate,finish
 
 
 class HBaseRetrieval:
-    def __init__(self,store,snapshot_id):
+    def __init__(self,store,snapshot_id,*,cache_max_bytes=32*1024*1024,cache_max_entries=4096):
+        if type(cache_max_bytes) is not int or cache_max_bytes<0 or type(cache_max_entries) is not int or cache_max_entries<0:
+            raise ValueError("invalid HBase row-cache budget")
         self.store=store
         meta=store.get_many(["commit"]).get("commit")
         if not meta or meta["manifest"]["snapshot_id"]!=snapshot_id or meta["run"]["snapshot_id"]!=snapshot_id or meta["index_version"]!=VERSION or meta["analyzer_version"]!=ANALYZER_VERSION or meta.get("phrase_proofs")!=sorted(PHRASE_PROOFS):
@@ -20,14 +22,69 @@ class HBaseRetrieval:
         self.meta=meta
         self.context=Context(snapshot_id,"hbase")
         self._catalogs=OrderedDict()
+        self._verified_rows=OrderedDict()
+        self._cache_max_bytes=cache_max_bytes
+        self._cache_max_entries=cache_max_entries
+        self._cache_bytes=0
+        self._cache_hits=0
+        self._cache_misses=0
+        self._cache_fetches=0
+        self._cache_evictions=0
         self._lock=RLock()
+
+    def cache_info(self):
+        """Return bounded verified-row cache counters for diagnostics/benchmarks."""
+        with self._lock:
+            return {"entries":len(self._verified_rows),"bytes":self._cache_bytes,
+                    "max_bytes":self._cache_max_bytes,"max_entries":self._cache_max_entries,
+                    "hits":self._cache_hits,"misses":self._cache_misses,
+                    "fetches":self._cache_fetches,"evictions":self._cache_evictions}
 
     def checked(self,refs):
         if not refs:
             return {}
-        found=self.store.get_many(list(refs))
-        if found.keys()!=refs.keys() or any(digest(encoded(found[k]))!=h for k,h in refs.items()):
-            raise ValueError("HBase row missing or corrupt")
+        found={}
+        missing={}
+        with self._lock:
+            for key,expected in refs.items():
+                cached=self._verified_rows.get(key)
+                if cached is not None and cached[0]==expected:
+                    self._verified_rows.move_to_end(key)
+                    found[key]=cached[1]
+                    self._cache_hits+=1
+                else:
+                    if cached is not None:
+                        self._cache_bytes-=cached[2]
+                        del self._verified_rows[key]
+                    missing[key]=expected
+                    self._cache_misses+=1
+        if missing:
+            fetched=self.store.get_many(list(missing))
+            with self._lock:self._cache_fetches+=1
+            if set(fetched)!=set(missing):
+                raise ValueError("HBase row missing or corrupt")
+            verified={}
+            for key,value in fetched.items():
+                raw=encoded(value)
+                if digest(raw)!=missing[key]:
+                    raise ValueError("HBase row missing or corrupt")
+                verified[key]=value
+                # Only immutable posting/document payloads use this cache.
+                # Catalogs retain their existing separate 512-bucket LRU.
+                if key.startswith(("p_","d_")) and self._cache_max_bytes and self._cache_max_entries:
+                    weight=len(raw)*3  # conservative allowance for Python object overhead
+                    if weight<=self._cache_max_bytes:
+                        with self._lock:
+                            previous=self._verified_rows.pop(key,None)
+                            if previous is not None:self._cache_bytes-=previous[2]
+                            self._verified_rows[key]=(missing[key],value,weight)
+                            self._cache_bytes+=weight
+                            while (self._cache_bytes>self._cache_max_bytes or
+                                   len(self._verified_rows)>self._cache_max_entries):
+                                _,(_,_,removed)=self._verified_rows.popitem(last=False)
+                                self._cache_bytes-=removed
+                                self._cache_evictions+=1
+            found.update(verified)
         return found
 
     def catalogs(self,prefix,buckets):
