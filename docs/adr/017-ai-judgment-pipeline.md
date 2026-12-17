@@ -72,6 +72,6 @@
 - Phase 1B 数据协议：`diagnostic_v1` 显式加载/评分已通过 PR #62 合入 `rewrite/v2`（`d9abc1d`），并保留 `silver_v14_legacy` 的严格边界。
 - Phase 1B 事件与权限基础：JSON Schema 2020-12、追加式 Event Store、父链/来源层校验、精确证据回放、默认拒绝 Permission Gate、单快照授权和可撤销私有权限账本已通过 PR #63 合入 `rewrite/v2`（`260fdc9`）。
 - 权限账本与事件文件的 SHA-256 是完整性绑定，不是签名；actor 身份和 reviewer registry 仍由受信宿主提供。v1 不支持远程模型执行，不支持 source/evaluation 双快照投影。
-- Phase 2.1/2.2 当前在 `feat/local-judge-adapter-contract`：已定义 runtime-neutral `JudgeAdapter`、本地授权视图输入、严格提议 schema、字面引文偏移校验和 12 个 synthetic anchor cases；165 个 unittest、171 个 pytest（55 subtests）、4 个 JSON Schema、compileall、wheel/sdist 打包检查均通过，GitHub CI 与代码审查待完成。
+- Phase 2.1/2.2：runtime-neutral `JudgeAdapter`、本地授权视图输入、严格提议 schema、字面引文偏移校验和 12 个 synthetic anchor cases 已通过 PR #64 合入 `rewrite/v2`（`755fa2d`）；165 个 unittest、171 个 pytest（55 subtests）、4 个 JSON Schema、compileall、wheel/sdist 打包检查及 GitHub CI 均通过。
 - 该适配器契约不包含具体模型实现、不写入 EventStore、不执行语义验证，也不授予信任层级。没有真实模型调用或真实语料处理。
 - 模型语义验证、独立人工身份认证/盲审工作流、批次质量验收和人工校准仍未实现；不得将本 ADR 的后续阶段描述为已交付。
