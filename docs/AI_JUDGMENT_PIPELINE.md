@@ -1,6 +1,6 @@
 # AI Judgment Pipeline v1
 
-Status: Phase 1B foundation implemented; no judge adapter is enabled.
+Status: Phase 1B foundation plus the runtime-neutral local Judge Adapter contract and synthetic anchor set implemented; no concrete model adapter is enabled.
 
 This is an offline evaluation subsystem. It is not imported by the production
 retrieval or HTTP request path. Its job is to authorize an exact judgment view,
@@ -19,9 +19,18 @@ relevance truth by itself.
   construction.
 - `src/ustc_know/evaluation/judgment/events.py`: append-only event storage,
   relational lineage checks, and exact evidence verification.
+- `src/ustc_know/evaluation/judgment/adapter.py`: runtime-neutral local adapter
+  protocol, immutable request projection, proposal validation, and abstention handling.
+- `src/ustc_know/evaluation/judgment/judge-proposal-v1.schema.json`: strict
+  schema for untrusted adapter responses.
+- `src/ustc_know/evaluation/judgment/synthetic-anchor-v1.schema.json`: schema
+  for synthetic conformance anchors.
+- `tests/fixtures/judgment/synthetic-anchors-v1.jsonl`: 12 synthetic query /
+  document anchors covering answer quality, scope, negation, exceptions, time,
+  insufficiency, conflicts, and partial parsing.
 - `tests/fixtures/judgment/synthetic.events.jsonl`: the 12 reviewed synthetic
   events supplied with the architecture design. No corpus judgments are stored
-  in this fixture.
+  in either fixture.
 
 The JSON Schema validator is provided by `jsonschema` in the `eval` extra.
 
@@ -125,6 +134,22 @@ The event log is append-only through this API, uses an inter-process file lock,
 not a cryptographic signature against the local file owner. SHA-256 values
 bind artifacts to bytes; they do not authenticate the person who approved a
 grant or wrote an event.
+
+## Local Judge Adapter contract
+
+`adapter.py` defines a synchronous `JudgeAdapter` protocol so the pipeline does not depend on a particular agent runtime, model gateway, or SDK. A host adapter declares an `AdapterIdentity` (`model_id` and prompt SHA-256) and implements `judge(request)`. This identity is host-declared metadata, not cryptographic model attestation.
+
+Call `run_judge(adapter, authorized_view)` only with an `AuthorizedView` created by the permission gate for an exact `local_model` grant. The helper requires the adapter model ID to match the exact granted actor, revalidates the grant and view fingerprint, then holds the shared permission-ledger lock for the complete local inference call so a revocation writer cannot race execution. It supplies an immutable `JudgeRequest`. The adapter receives only the authorized query/document projection and rubric; it does not receive dataset/query/document IDs, split/family/group metadata, retrieval rank, score, or backend identity. Offline human grants and remote-model execution are rejected before the adapter is called.
+
+Adapter responses must satisfy `judge-proposal-v1.schema.json`. Every citation is checked against the exact authorized field using Unicode code-point offsets; body citations must fit inside one verified paragraph. Invalid structure or fabricated offsets fail closed to `unjudged/invalid_output`. Timeouts and exhausted local budgets become explicit `unjudged` outcomes. Other adapter exceptions propagate rather than being silently converted into relevance labels.
+
+This is only the adapter boundary: `run_judge` does not write an event, perform semantic entailment/context/scope verification, or promote a trust tier. A caller must not mark semantic evidence checks as passed based only on literal quote validation. A future event writer must use the same `AuthorizedView`; EventStore will revalidate permission and view state again at append time.
+
+## Synthetic anchor set
+
+`tests/fixtures/judgment/synthetic-anchors-v1.jsonl` contains 12 hand-authored synthetic cases. The set covers the four relevance grades plus explicit abstention for insufficient, conflicting, and partially parsed sources. It is a contract/conformance fixture, not a model-accuracy benchmark, real-corpus sample, Silver dataset, or Gold judgment. Expected evidence quotes are required to occur exactly once in their synthetic source text so tests can validate literal offsets deterministically.
+
+Rubric v1: grade 3 directly answers the central intent with decisive evidence; grade 2 materially answers it but omits an important requested detail; grade 1 is topical/background only; grade 0 has no meaningful intent/scope match. A decisive negative answer, exception, or eligibility exclusion may still be grade 3 when it directly resolves the query. Use `unjudged` rather than grade 0 for insufficient, ambiguous, conflicting, or incomplete source views. Confidence is descriptive only and is not an acceptance threshold.
 
 ## Example orchestration
 

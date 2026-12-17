@@ -10,7 +10,7 @@ def _load_schema(name):
     return json.loads(files(__package__).joinpath(name).read_text(encoding="utf-8"))
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=4)
 def validator(name="judgment-event-v1.schema.json"):
     schema = _load_schema(name)
     Draft202012Validator.check_schema(schema)
