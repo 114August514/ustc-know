@@ -79,14 +79,24 @@ def build_index(snapshot: Path, root: Path) -> Path:
     return target
 
 
+def _check_index_identity(conn: sqlite3.Connection, manifest: dict) -> None:
+    meta = dict(conn.execute("SELECT key,value FROM meta"))
+    expected = {"snapshot_id": manifest["snapshot_id"], "corpus_sha256": manifest["corpus_sha256"],
+                "document_count": str(manifest["document_count"]), "kind": manifest["kind"],
+                "index_version": INDEX_VERSION, "analyzer_version": ANALYZER_VERSION}
+    if meta != expected:
+        raise ValueError("index snapshot or schema mismatch")
+
+
+def verify_index_identity(path: Path, manifest: dict) -> None:
+    """Cheap identity check for a previously verified immutable index."""
+    with closing(connect_read(path)) as conn:
+        _check_index_identity(conn, manifest)
+
+
 def verify_index(path: Path, manifest: dict) -> None:
     with closing(connect_read(path)) as conn:
-        meta = dict(conn.execute("SELECT key,value FROM meta"))
-        expected = {"snapshot_id": manifest["snapshot_id"], "corpus_sha256": manifest["corpus_sha256"],
-                    "document_count": str(manifest["document_count"]), "kind": manifest["kind"],
-                    "index_version": INDEX_VERSION, "analyzer_version": ANALYZER_VERSION}
-        if meta != expected:
-            raise ValueError("index snapshot or schema mismatch")
+        _check_index_identity(conn, manifest)
         if conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
             raise ValueError("index integrity failure")
         for table in ("docs", "lex"):

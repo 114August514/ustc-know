@@ -146,13 +146,45 @@ def manifest_payload(records: list[dict], source_sha256: str, corpus_sha256: str
     }
 
 
-def verify_snapshot(path: Path) -> dict:
+def read_manifest(path: Path) -> dict:
+    """Check the manifest identity only, for a previously verified read-only snapshot.
+
+    This is not a corpus verification or an authorization to publish/serve data.
+    """
     manifest = json.loads((path / "manifest.json").read_bytes())
-    corpus = (path / "documents.jsonl").read_bytes()
+    if not isinstance(manifest, dict):
+        raise SnapshotError("invalid snapshot manifest")
     if manifest.get("schema_version") != SCHEMA_VERSION or manifest.get("kind") not in KINDS:
         raise SnapshotError("unsupported snapshot contract")
-    if not re.fullmatch(r"[0-9a-f]{64}", manifest.get("input_sha256", "")):
-        raise SnapshotError("invalid input fingerprint")
+    for key in ("input_sha256", "corpus_sha256", "snapshot_id"):
+        value = manifest.get(key)
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
+            raise SnapshotError("invalid snapshot fingerprint")
+    required = {"schema_version", "kind", "input_sha256", "corpus_sha256",
+                "document_count", "source_count", "source_counts", "format_counts",
+                "parse_status_counts", "source_type_counts", "distribution", "snapshot_id"}
+    if set(manifest) != required:
+        raise SnapshotError("invalid snapshot manifest fields")
+    count = manifest["document_count"]
+    if type(count) is not int or count < 1 or manifest["distribution"] != "local_only_pending_privacy_review":
+        raise SnapshotError("invalid snapshot count or distribution")
+    for key in ("source_counts", "format_counts", "parse_status_counts", "source_type_counts"):
+        group = manifest[key]
+        if not isinstance(group, dict) or any(type(v) is not int or v < 1 for v in group.values()) or sum(group.values()) != count:
+            raise SnapshotError("invalid snapshot group counts")
+    if type(manifest["source_count"]) is not int or manifest["source_count"] != len(manifest["source_counts"]):
+        raise SnapshotError("invalid source count")
+    payload = {k: v for k, v in manifest.items() if k != "snapshot_id"}
+    if digest(encoded(payload)) != manifest["snapshot_id"] or path.name != manifest["snapshot_id"]:
+        raise SnapshotError("snapshot manifest mismatch")
+    if not (path / "documents.jsonl").is_file():
+        raise SnapshotError("snapshot corpus missing")
+    return manifest
+
+
+def verify_snapshot(path: Path) -> dict:
+    manifest = read_manifest(path)
+    corpus = (path / "documents.jsonl").read_bytes()
     records = [json.loads(line) for line in corpus.splitlines()]
     ids = [r["document_id"] for r in records]
     urls = [r["canonical_url"] for r in records]

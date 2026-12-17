@@ -5,11 +5,11 @@ from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 
-from ustc_know.corpus.snapshot import build_snapshot, verify_snapshot
+from ustc_know.corpus.snapshot import build_snapshot, read_manifest, verify_snapshot
 
 
 from ustc_know.retrieval.contract import Query
-from ustc_know.retrieval.sqlite import build_index, SQLiteRetrieval, verify_index
+from ustc_know.retrieval.sqlite import build_index, SQLiteRetrieval, verify_index, verify_index_identity
 from ustc_know.knowledge.index import build_knowledge, Knowledge
 from ustc_know.knowledge.answer import analyze, ask, summarize_selected
 from ustc_know.knowledge.files import build_inventory, load_inventory, Files
@@ -54,6 +54,7 @@ def main(argv=None):
         command.add_argument("--snapshot",type=Path,required=True)
         command.add_argument("--index",type=Path,required=True)
         command.add_argument("--knowledge",type=Path,required=True)
+        command.add_argument("--verify-deep",action="store_true",help="Rescan full corpus and index; default checks identity of previously verified immutable local artifacts")
         return command
     feed=knowledge_command("knowledge-feed")
     feed.add_argument("--as-of",type=date.fromisoformat,required=True)
@@ -90,8 +91,11 @@ def main(argv=None):
         print(json.dumps(asdict(result),ensure_ascii=False,indent=2))
         return 0 if result.status!="failed" else 1
     if args.command in {"knowledge-feed","document-analyze","document-ask","document-text","attachments","selected-summary","file-locate"}:
-        manifest=verify_snapshot(args.snapshot)
-        verify_index(args.index,manifest)
+        manifest = verify_snapshot(args.snapshot) if args.verify_deep else read_manifest(args.snapshot)
+        if args.verify_deep:
+            verify_index(args.index,manifest)
+        else:
+            verify_index_identity(args.index,manifest)
         service=Knowledge(args.knowledge,manifest,SQLiteRetrieval(args.index,manifest["snapshot_id"]))
         if args.command=="knowledge-feed":result=service.feed(args.as_of,args.kind,args.source,args.offset,args.limit,args.include_internal)
         elif args.command=="document-analyze":result=analyze(service,args.document_id)

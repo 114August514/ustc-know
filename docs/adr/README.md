@@ -1,0 +1,20 @@
+# Architecture Decision Records
+
+2026-12-17 用户确认的16项决策。Accepted 表示设计获确认，不代表已实现。后续变更以新的 ADR 说明依据与影响，不静默改写决策。
+
+- [ADR-001：产品优先，兼顾课程](001-product-priority.md)
+- [ADR-002：独立双后端，共享契约](002-retrieval-backends.md)
+- [ADR-003：成熟检索基线，实验驱动选型](003-retrieval-selection.md)
+- [ADR-004：自动化优先的标准 IR 评测](004-evaluation.md)
+- [ADR-005：成熟采集与解析框架](005-ingestion-parsing.md)
+- [ADR-006：边界校验与轻量运行时](006-integrity.md)
+- [ADR-007：离线 AI、成熟 NLP、可插拔模型](007-knowledge-ai.md)
+- [ADR-008：增量处理与不可变发布](008-incremental.md)
+- [ADR-009：React 与成熟前端生态](009-frontend.md)
+- [ADR-010：搜索驱动的一站式校园信息平台](010-product-scope.md)
+- [ADR-011：模块化部署与统一契约](011-deployment.md)
+- [ADR-012：小步交付与自动化门禁](012-quality-gates.md)
+- [ADR-013：分级开放，不代理校内认证](013-privacy.md)
+- [ADR-014：自适应优化与资源预算](014-performance.md)
+- [ADR-015：双轨并行，V2 优先，V1 保底](015-course-delivery.md)
+- [ADR-016：契约先行，多工作线并行](016-roadmap.md)
