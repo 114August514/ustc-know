@@ -6,7 +6,8 @@ but does not claim semantic verification or write judgment events.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import math
 import re
 from types import MappingProxyType
 from typing import Mapping, Protocol
@@ -95,6 +96,8 @@ class JudgeProposal:
     prompt_sha256: str
     raw_response_sha256: str | None
     validation_error: str | None = None
+    input_view_sha256: str | None = None
+    permission_sha256: str | None = None
 
 
 class JudgeAdapter(Protocol):
@@ -198,8 +201,10 @@ def validate_proposal(request: JudgeRequest, payload, identity: AdapterIdentity)
 
     status = payload["status"]
     if status == "judged":
-        if payload["grade"] is None or payload["reason_code"] != "supported":
+        if type(payload["grade"]) is not int or payload["reason_code"] != "supported":
             raise ValueError("judged proposals require a grade and supported reason")
+        if type(payload["confidence"]) not in (int, float) or not math.isfinite(payload["confidence"]):
+            raise ValueError("judged proposals require finite confidence")
         if not payload["rationale"] or not payload["evidence"]:
             raise ValueError("judged proposals require a rationale and exact evidence")
     else:
@@ -224,6 +229,7 @@ def validate_proposal(request: JudgeRequest, payload, identity: AdapterIdentity)
         model_id=identity.model_id,
         prompt_sha256=identity.prompt_sha256,
         raw_response_sha256=response_sha,
+        input_view_sha256=request.input_view_sha256,
     )
 
 
@@ -258,23 +264,28 @@ def run_judge(adapter: JudgeAdapter, authorized_view: AuthorizedView) -> JudgePr
     if identity.model_id != authorized_view.decision.request.actor_id:
         raise PermissionError("adapter model identity does not match the granted local_model actor")
     request = prepare_judge_request(authorized_view)
+
+    def bind(proposal):
+        return replace(proposal, input_view_sha256=request.input_view_sha256,
+                       permission_sha256=authorized_view.decision.permission_sha256)
+
     try:
         # Keep revocation writers blocked for the complete local inference call.
         with authorized_view.hold():
             payload = adapter.judge(request)
     except TimeoutError:
-        return _abstention("timeout", identity)
+        return bind(_abstention("timeout", identity))
     except JudgeBudgetExceeded:
-        return _abstention("budget", identity)
+        return bind(_abstention("budget", identity))
     try:
         response_sha = digest(encoded(dict(payload))) if isinstance(payload, Mapping) else None
     except (TypeError, ValueError):
         response_sha = None
     try:
-        return validate_proposal(request, payload, identity)
+        return bind(validate_proposal(request, payload, identity))
     except (TypeError, ValueError):
         # Keep a content fingerprint for diagnostics, never echo model text/errors.
-        return _abstention(
+        return bind(_abstention(
             "invalid_output", identity, validation_error="proposal_validation_failed",
             raw_response_sha256=response_sha,
-        )
+        ))

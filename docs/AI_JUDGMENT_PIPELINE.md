@@ -151,6 +151,53 @@ This is only the adapter boundary: `run_judge` does not write an event, perform 
 
 Rubric v1: grade 3 directly answers the central intent with decisive evidence; grade 2 materially answers it but omits an important requested detail; grade 1 is topical/background only; grade 0 has no meaningful intent/scope match. A decisive negative answer, exception, or eligibility exclusion may still be grade 3 when it directly resolves the query. Use `unjudged` rather than grade 0 for insufficient, ambiguous, conflicting, or incomplete source views. Confidence is descriptive only and is not an acceptance threshold.
 
+## Phase 2.3: conservative evidence diagnostics
+
+`verification.verify_evidence(authorized_view, proposal)` revalidates the exact
+local grant, view, ledger fingerprint and adapter actor. `run_judge` now
+host-binds proposals (including abstentions) to that view and ledger. The
+verifier reconstructs the proposal payload, rechecks Unicode citations and
+host-derived field hashes/paragraph offsets, and compares the recorded
+canonical response fingerprint for judged proposals.
+
+The diagnostic receipt contains the validator version, input-view hash,
+permission-ledger hash, proposal hash, four independent check outcomes,
+machine-readable finding codes and a disposition. It contains no source text,
+query text, model rationale or evidence quotations. The receipt is an
+integrity binding, not authentication or an attestation.
+
+| Check | Conservative v1 semantics |
+| --- | --- |
+| Literal | Pass only for a valid judged proposal with exact authorized citations and matching response fingerprint; fail on invalid structure/citation. |
+| Context | Pass only if all non-whitespace body text is cited and parsing is complete. Otherwise unknown; partial sources and uncited qualifiers are flagged. Coverage is not interpretation. |
+| Scope | Always unknown at this layer; flag audience, filter, condition, explicit annual-scope mismatch, future publication and multiple explicit deadline risks for review. |
+| Support | Always unknown for literal-valid judged proposals. No general semantic entailment or verified relevance grade is inferred. |
+
+An adapter abstention remains `abstained`, not grade 0. A malformed proposal
+is `invalid`. A literal-valid judged proposal is always
+`needs_semantic_review`, regardless of its confidence. Rules flag potential
+omissions of negation, exceptions, time and conditions, but they do not
+automatically demote grades or determine policy applicability. A negative answer
+can legitimately be highly relevant; an explicitly stale source may be weakly
+relevant. Absence of risk flags does not establish correctness.
+
+The context pass is a deliberately narrow *coverage* assertion, not a semantic
+context pass for the event schema. Diagnostic `unknown` support must not be
+mapped to event `supported`. This module does not write EventStore decisions,
+promote trust tiers or invoke another model. Independent semantic verification,
+the attempt/decision writer, authenticated runtime identity, enforceable local
+execution budgets, and privacy/authorization review for real data remain
+separate gates. A permission lock serializes cooperating writers, not a
+sandbox; a hung adapter can still delay revocation, and a local adapter is
+trusted code until a process isolation boundary is implemented.
+
+Regression tests exercise all 12 existing synthetic anchors and adversarial
+variants: clipped negation/exception, conflicting deadlines, partial source,
+metadata-only evidence, scope mismatch, future publication, forged offsets,
+changed proposal grade, nonfinite confidence, and revoked or mismatched
+authorization. The anchor labels are used only in tests and never by the
+verifier. This is diagnostic conformance, not a model accuracy benchmark.
+
 ## Example orchestration
 
 ```python

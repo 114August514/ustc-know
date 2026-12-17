@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from test_judgment_pipeline import JudgmentPipelineTests, QUOTE
+import test_judgment_pipeline as pipeline_fixture
+from test_judgment_pipeline import QUOTE
 from ustc_know.evaluation.judgment.adapter import (
     AdapterIdentity,
     JudgeBudgetExceeded,
@@ -34,7 +35,7 @@ class FakeLocalAdapter:
 
 class JudgeAdapterContractTests(unittest.TestCase):
     def setUp(self):
-        self.fixture = JudgmentPipelineTests()
+        self.fixture = pipeline_fixture.JudgmentPipelineTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
 
