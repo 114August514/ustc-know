@@ -25,6 +25,32 @@ entries: grade 1 = 10, grade 2 = 93, grade 3 = 177. The qrel family counts
 are known-target 10, policy-question 10, oral-synonym 124, recency 20 and
 multi-condition 116. The ten no-answer queries have no qrels.
 
+### Identifying an evaluation run
+
+`metadata.json` records `queries_sha256` for `queries.jsonl` and
+`qrels_sha256` for `qrels.txt`. The generator writes both files in UTF-8
+with LF line endings. For each digest, decode UTF-8, translate CRLF and
+lone CR to LF, then hash the UTF-8 bytes with SHA-256. Keep all other
+content, including whitespace, row order and any final newline. Represent
+digests as lowercase hexadecimal.
+
+Both evaluation scripts check these digests against the supplied metadata
+before accessing a backend. They parse and score the same checked inputs.
+Reports include both digests alongside `dataset_id`, `snapshot_id` and
+`corpus_sha256`. Compare all five fields when comparing runs. Changing
+one query or grade requires fresh metadata even if counts stay the same.
+Keep the original metadata from a trusted generation step. Replacing the
+files and their metadata together can only be detected by comparing to a
+trusted copy or earlier report.
+
+Metadata without either fingerprint is rejected. To migrate an existing
+Silver set, rerun the generator above in a **new** output directory and
+point all three input paths at that directory. The v14 labeling rules
+and dataset ID are unchanged. Gold and mixed datasets also need both
+digests computed from their reviewed inputs.
+
+### Labeling rules
+
 The generator excludes restricted and knowledge-excluded documents. It uses
 retrieval's own document-deduplication key (source_id, normalized title,
 body_sha256) and keeps the same canonical dated representative the backends

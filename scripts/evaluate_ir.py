@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from ustc_know.corpus.snapshot import verify_snapshot
-from ustc_know.evaluation.ir import read_queries,read_qrels,evaluate
+from ustc_know.evaluation.ir import load_dataset,evaluate_dataset
 from ustc_know.retrieval.sqlite import SQLiteRetrieval,verify_index
 
 def main():
@@ -23,14 +23,10 @@ def main():
     p.add_argument("--top-k",type=int,default=50)
     args=p.parse_args()
     manifest=verify_snapshot(args.snapshot)
-    metadata=json.loads(args.dataset_metadata.read_text(encoding="utf-8"))
-    if metadata.get("snapshot_id")!=manifest["snapshot_id"] or metadata.get("corpus_sha256")!=manifest["corpus_sha256"]:
-        raise SystemExit("dataset metadata does not match the verified snapshot")
-    queries=read_queries(args.queries,strict_design=True)
-    qrels=read_qrels(args.qrels,queries,strict_design=True)
-    if (len(queries)!=metadata.get("query_count") or len(qrels)!=metadata.get("qrel_count")
-        or metadata.get("judgment_type") not in {"silver","gold","mixed"}):
-        raise SystemExit("dataset metadata/query/qrels mismatch")
+    try:
+        dataset=load_dataset(manifest,args.queries,args.qrels,args.dataset_metadata)
+    except ValueError as exc:
+        p.error(str(exc))
     args.run_out.parent.mkdir(parents=True,exist_ok=True)
     args.report_out.parent.mkdir(parents=True,exist_ok=True)
     store=None
@@ -45,12 +41,8 @@ def main():
             from ustc_know.retrieval.hbase import HBaseRetrieval
             store=RestStore(args.endpoint,args.table)
             engine=HBaseRetrieval(store,manifest["snapshot_id"])
-        report=evaluate(engine,snapshot_id=manifest["snapshot_id"],backend=args.backend,
-            queries=queries,qrels_path=args.qrels,run_path=args.run_out,report_path=args.report_out,
-            tag=args.tag,top_k=args.top_k,judgment_type=metadata["judgment_type"],strict_design=True)
-        report["dataset_id"]=metadata.get("dataset_id")
-        report["corpus_sha256"]=manifest["corpus_sha256"]
-        args.report_out.write_text(json.dumps(report,ensure_ascii=False,sort_keys=True,indent=2)+"\n",encoding="utf-8")
+        report=evaluate_dataset(engine,dataset,backend=args.backend,run_path=args.run_out,
+            report_path=args.report_out,tag=args.tag,top_k=args.top_k)
         print(json.dumps(report,ensure_ascii=False,indent=2))
     finally:
         if store is not None:store.close()

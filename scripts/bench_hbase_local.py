@@ -124,6 +124,13 @@ def main():
     ir_args=(args.ir_queries,args.ir_qrels,args.ir_metadata,args.ir_run_out,args.ir_report_out)
     if any(ir_args) and not all(ir_args):
         p.error("all five --ir-* arguments are required together")
+    m=verify_snapshot(args.snapshot)
+    if args.ir_queries:
+        from ustc_know.evaluation.ir import load_dataset,evaluate_dataset,compare_candidate_sets
+        try:
+            dataset=load_dataset(m,args.ir_queries,args.ir_qrels,args.ir_metadata)
+        except ValueError as exc:
+            p.error(str(exc))
     runtime=args.runtime.resolve();root=args.root.resolve();base=args.port_base
     # Create fresh directory; refuse existing path.
     root.mkdir(parents=True,exist_ok=False,mode=0o700)
@@ -176,7 +183,7 @@ def main():
             if probe.get_many(["probe"])!={"probe":{"ok":True}}:raise RuntimeError("REST probe failed")
         finally:probe.close()
         print("REST_PROBE_OK",flush=True)
-        m=verify_snapshot(args.snapshot);run=Run.new(m);store=MeterStore(endpoint,run.table)
+        run=Run.new(m);store=MeterStore(endpoint,run.table)
         try:
             start=time.perf_counter()
             meta=publish(store,run,args.snapshot,load_postings(args.postings))
@@ -211,23 +218,12 @@ def main():
                 if all_ids(h,q)!=all_ids(sq,q):raise ValueError("complete ID set mismatch")
             print("LIVE_HBASE_OK",flush=True)
             if args.ir_queries:
-                from ustc_know.evaluation.ir import read_queries,evaluate,compare_candidate_sets
-                dataset=json.loads(args.ir_metadata.read_text(encoding="utf-8"))
-                if dataset.get("snapshot_id")!=m["snapshot_id"] or dataset.get("corpus_sha256")!=m["corpus_sha256"]:
-                    raise ValueError("IR dataset/snapshot mismatch")
-                ir_queries=read_queries(args.ir_queries,strict_design=True)
-                parity=compare_candidate_sets(sq,h,ir_queries,page_size=100)
+                parity=compare_candidate_sets(sq,h,dataset.queries,page_size=100)
                 print("LIVE_IR_CANDIDATE_PARITY",json.dumps(parity,sort_keys=True),flush=True)
                 args.ir_run_out.parent.mkdir(parents=True,exist_ok=True)
                 args.ir_report_out.parent.mkdir(parents=True,exist_ok=True)
-                report=evaluate(h,snapshot_id=m["snapshot_id"],backend="hbase",
-                    queries=ir_queries,qrels_path=args.ir_qrels,run_path=args.ir_run_out,
-                    report_path=args.ir_report_out,tag="hbase_native",top_k=50,
-                    judgment_type=dataset["judgment_type"],strict_design=True)
-                report["dataset_id"]=dataset["dataset_id"]
-                report["corpus_sha256"]=m["corpus_sha256"]
-                report["candidate_set_parity"]=parity
-                args.ir_report_out.write_text(json.dumps(report,ensure_ascii=False,indent=2,sort_keys=True)+"\n",encoding="utf-8")
+                report=evaluate_dataset(h,dataset,backend="hbase",run_path=args.ir_run_out,
+                    report_path=args.ir_report_out,tag="hbase_native",candidate_set_parity=parity)
                 print("LIVE_IR_REPORT",json.dumps(report,ensure_ascii=False,sort_keys=True),flush=True)
         finally:store.close()
     finally:

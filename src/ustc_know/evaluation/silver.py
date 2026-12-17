@@ -9,7 +9,7 @@ from pathlib import Path
 from ustc_know.corpus.snapshot import verify_snapshot,digest,encoded
 from ustc_know.retrieval.analyzer import normalize
 from ustc_know.retrieval.policy import valid_date
-from .ir import read_queries,read_qrels
+from .ir import input_fingerprints,load_dataset
 
 GENERATOR_VERSION="silver-rules-14"
 POLICY_WORDS=("办法","规定","通知","细则","条例","实施","申请","管理","资助","奖学金","报销","选课","毕业","学籍")
@@ -216,12 +216,15 @@ def build_silver_dataset(snapshot,knowledge_path,output):
 
     output.mkdir(parents=True,exist_ok=False)
     queries_path=output/"queries.jsonl";qrels_path=output/"qrels.txt";prov_path=output/"qrels_provenance.jsonl"
-    queries_path.write_text("".join(json.dumps(x,ensure_ascii=False,sort_keys=True)+"\n" for x in queries),encoding="utf-8")
-    qrels_path.write_text("".join(f"{qid} 0 {doc_id} {grade}\n" for qid,doc_id,grade in sorted(qrels)),encoding="utf-8")
+    queries_text="".join(json.dumps(x,ensure_ascii=False,sort_keys=True)+"\n" for x in queries)
+    qrels_text="".join(f"{qid} 0 {doc_id} {grade}\n" for qid,doc_id,grade in sorted(qrels))
+    queries_path.write_text(queries_text,encoding="utf-8",newline="\n")
+    qrels_path.write_text(qrels_text,encoding="utf-8",newline="\n")
     prov_path.write_text("".join(json.dumps(x,ensure_ascii=False,sort_keys=True)+"\n" for x in provenance),encoding="utf-8")
     metadata={"dataset_id":"ustc-campus-silver-60-v14","judgment_type":"silver",
         "judgment_method":"deterministic public-title and curated policy-section/source/date-family rules; not human or LLM relevance judgments",
         "generator_version":GENERATOR_VERSION,"snapshot_id":manifest["snapshot_id"],
+        **input_fingerprints(queries_text,qrels_text),
         "corpus_sha256":manifest["corpus_sha256"],"query_count":len(queries),
         "split_counts":{"dev":sum(x["split"]=="dev" for x in queries),
                         "held_out":sum(x["split"]=="held_out" for x in queries)},
@@ -233,6 +236,5 @@ def build_silver_dataset(snapshot,knowledge_path,output):
             "Review query/qrels privacy and correctness before any Git commit or release decision.",
             "The multi-condition family reuses the lexical query 申请表 across splits; Held-Out tests source/filter combinations, not lexical generalization."]}
     (output/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2,sort_keys=True)+"\n",encoding="utf-8")
-    checked=read_queries(queries_path,strict_design=True)
-    read_qrels(qrels_path,checked,strict_design=True)
+    load_dataset(manifest,queries_path,qrels_path,output/"metadata.json")
     return metadata
