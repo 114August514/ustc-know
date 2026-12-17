@@ -40,3 +40,8 @@ See [single-host pipeline integration](docs/V2_PIPELINE_INTEGRATION.md) for actu
 See [knowledge and document service contracts](docs/V2_KNOWLEDGE.md) for Phase 04, including bounded document parsing, evidence, local files and acceptance.
 
 See [FastAPI and Pydantic contract](docs/V2_API.md) for the loopback-only operator API and OpenAPI schema.
+
+## V2 engineering references
+
+- [V2 API contract](docs/V2_API.md) — snapshot-bound FastAPI/Pydantic API and serving gate.
+- [V2 IR evaluation](docs/V2_IR_EVALUATION.md) — TREC/ir_measures, Silver/Gold separation, and SQLite/HBase baseline results.

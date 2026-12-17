@@ -137,3 +137,13 @@ The same 8,169-document HBase 2.6.7 workload showed zero warm REST GETs across
 eight representative queries and exact paginated ID-set parity with SQLite.
 See V2_HBASE_PERFORMANCE.md for per-query latencies, the one small regression,
 cache bounds and write-once assumptions.
+
+### Phase 2A kickoff: standard IR benchmark
+
+The initial ADR-004 evaluation harness is implemented with TREC qrels/runs
+and ir_measures. A private snapshot-bound Silver dataset contains 60 queries
+(36/24, six families), 82 rule-provenance qrels, and a separate no-answer set.
+SQLite and live standalone HBase were evaluated on the same corpus and
+judgments; Top-20 multi-system pooling yields 809 blind candidates. Judged@50
+is still only 13%–20%, so these are diagnostic Silver metrics, not Gold or
+release gates. See V2_IR_EVALUATION.md.
