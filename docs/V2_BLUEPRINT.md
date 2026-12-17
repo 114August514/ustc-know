@@ -106,3 +106,12 @@ Median runtime 113.70 ms versus deep 1214.13 ms (10.68x speedup for this command
 This is not HTTP P95 nor an end-to-end HBase benchmark. Five new synthetic regression
 tests cover identity mismatch, tamper detection in deep mode, and equal runtime/deep
 outputs; 76 total local tests pass.
+
+### Phase 1 follow-up: access boundary
+
+See [V2_PUBLICATION.md](V2_PUBLICATION.md). Index-time approved projection is
+the implementation approach for ADR-013: default-deny private corpus, explicit
+metadata/body approval scoped to an immutable snapshot, separate candidate and
+private policy receipt. No automatic public serving or model/file authorization.
+This avoids leaking private terms via match counts and ranking. Real approvals,
+release authorization and API enforcement remain mandatory follow-up gates.
