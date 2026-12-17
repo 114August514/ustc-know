@@ -35,6 +35,10 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(r.search(Query("转")).total, 1)
         self.assertIn("转专", terms("转专业"))
         self.assertEqual(plan_query("保研")[0].variants[1], "推免")
+        self.assertIn("基本医疗保险",plan_query("医保报销")[0].variants)
+        self.assertIn("校园班车",plan_query("校车")[0].variants)
+        self.assertIn("放弃课程修读",plan_query("退课")[0].variants)
+        self.assertIn("专业调整",plan_query("转专业")[0].variants)
 
     def test_compound_and_ambiguous_abbreviation(self):
         r = self.index([dict(record(1),title="国防科大研委会"),

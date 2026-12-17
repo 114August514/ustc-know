@@ -1,14 +1,16 @@
 # V2 information-retrieval evaluation (ADR-003 / ADR-004)
 
-This harness uses mature TREC file formats and the ir-measures package.
-It evaluates the existing SQLite FTS5 BM25 baseline and the independent HBase
-backend without changing their scoring semantics.
+The evaluation harness uses standard TREC qrels/runs and ir-measures. It
+compares the SQLite FTS5 BM25 reference backend with the independent HBase
+backend on the same immutable snapshot, query set and judgments.
 
-## Local Silver dataset
+## Snapshot-bound Silver dataset
 
-The real-corpus evaluation data is deliberately generated under ignored
-data/ir-eval/; query text, document IDs, qrels and run files are not committed.
-Generate a snapshot-bound set:
+Real-corpus evaluation artifacts are deliberately generated under ignored
+data/ir-eval/. Query text, document IDs, qrels, runs and pooled candidates
+are local-only and are not committed.
+
+Generate the current dataset:
 
     uv sync --locked --extra eval
     python scripts/build_ir_silver.py \
@@ -16,54 +18,59 @@ Generate a snapshot-bound set:
       --knowledge data/knowledge/full/SNAPSHOT_ID/knowledge-1.json \
       --output data/ir-eval/silver-60
 
-The current v2 local dataset has 60 queries, 36 Dev / 24 Held-Out, and ten
-queries in each of six families: known target, policy question, oral synonym,
-version/recency, multi-condition filters, and no-answer negatives. It has
-747 Silver qrels: grade 1 = 12, grade 2 = 559, grade 3 = 176. Restricted-source
-documents are excluded. The qrels provenance sidecar records the deterministic
-rule that assigned each label.
+Current generator version: silver-rules-13. Dataset ID:
+ustc-campus-silver-60-v13. It contains 60 queries (36 Dev / 24 Held-Out),
+ten per family and a fixed 6/4 split within each family. It has 271 qrel
+entries: grade 1 = 10, grade 2 = 84, grade 3 = 177. The qrel family counts
+are known-target 10, policy-question 10, oral-synonym 115, recency 20 and
+multi-condition 116. The ten no-answer queries have no qrels.
 
-**Important validity limitation:** this first set is heuristic Silver, not
-human or LLM relevance judgments. Known-target labels derive from selected
-public titles; policy labels from title categories; synonym labels from
-deterministic alias matching; recency labels from same-snapshot dated public
-document/attachment families; multi-condition labels from source/attachment
-matches; no-answer
-queries use corpus-absent tokens. Held-Out is split away from Dev and
-cross-split qrel documents are rejected, but it is not an unbiased human
-benchmark because query and qrel generation are automatic. Do not use these
-scores alone to claim product relevance quality or tune against Held-Out.
+The generator excludes restricted and knowledge-excluded documents. It uses
+retrieval's own document-deduplication key (source_id, normalized title,
+body_sha256) and keeps the same canonical dated representative the backends
+would return. Recency labels use valid publication dates (not future-dated or
+otherwise invalid metadata), six distinct dated document families, exact
+quoted family-title queries and source/format filters. Oral-synonym labels
+use explicit title aliases; the only body-only labels are curated GPA guide
+sections and course-withdrawal policy phrases. Multi-condition labels are
+title-anchored 申请表 attachments with a source filter. Generic body
+substring matches are not accepted as relevance evidence.
 
-The TREC qrels file contains only judged documents. Missing documents are
-unjudged, not implicitly judged irrelevant. This is why Judged@50 is reported
-alongside Recall@50. A low Judged@50 warns that Recall/NDCG are estimates over
-an incomplete judgment pool. Add human Gold judgments from pooled candidates
-before using the benchmark as a release-quality gate.
+**Validity limitation:** this is heuristic Silver, not human or LLM Gold.
+Policy queries are intentionally easy because their wording is derived from
+policy titles. The Held-Out split prevents query-family/document leakage, but
+it is not an unbiased human test set because query and qrel generation are
+automatic. Do not use these scores alone to claim product relevance quality,
+and do not tune against Held-Out.
+
+TREC qrels contain only judged documents. A document missing from qrels is
+unjudged, not implicitly irrelevant. This is why Judged@50 is reported beside
+Recall@50. Gold judgments from the blinded pool are still required before
+using relevance metrics as a release-quality gate.
 
 ## Metrics
 
 - nDCG@10: graded ranking quality using the 0–3 relevance scale.
-- RR(rel=2)@10: mean reciprocal rank of the first document judged relevant
-  (grade >=2); reported as the operational MRR@10 threshold.
+- RR(rel=2)@10: mean reciprocal rank of the first result judged relevant
+  (grade >=2); this is the reported MRR@10 threshold.
 - Recall@50: recall against currently judged relevant documents.
-- Judged@50: fraction of the returned top 50 with any qrel judgment.
-- Top-5 stale rate among judged: grade-1 old/weak shell documents divided by
-  judged results in the top five. Also report Top-5 judged coverage.
-- No-answer nonempty rate: share of negative queries that return any result.
-  This is a retrieval nonempty rate, **not** a calibrated answer-confidence
-  or false-answer rate.
+- Judged@50: fraction of returned top-50 documents with any qrel judgment.
+- Top-5 stale rate among judged: grade-1 old/weak documents divided by
+  judged results in the top five. Top-5 judged coverage is also reported.
+- No-answer nonempty rate: share of negative queries returning any result.
+  This is a retrieval nonempty rate, not calibrated answer confidence or
+  a false-answer rate.
 
 The report is split into Dev and Held-Out. Only Dev is available for tuning;
-Held-Out is reserved for a final comparison. Run scores are rank-preserving
-monotonic scores in the six-column TREC format, so metrics reflect the actual
-backend ordering even when its internal score ties.
+Held-Out is reserved for final comparison. TREC run scores are rank-preserving
+monotonic scores, so metrics evaluate the backend's actual returned order.
 
-## Run the same dataset against SQLite
+## Run against SQLite
 
     python scripts/evaluate_ir.py \
       --backend sqlite \
       --snapshot data/snapshots/full/SNAPSHOT_ID \
-      --index data/indexes/full/SNAPSHOT_ID/sqlite-1.sqlite \
+      --index data/indexes/full/SNAPSHOT_ID/sqlite-2.sqlite \
       --queries data/ir-eval/silver-60/queries.jsonl \
       --qrels data/ir-eval/silver-60/qrels.txt \
       --dataset-metadata data/ir-eval/silver-60/metadata.json \
@@ -73,29 +80,28 @@ backend ordering even when its internal score ties.
 
 The evaluator verifies the full snapshot and SQLite index, dataset snapshot
 and corpus digest, 60-query design, qrels grades, positive qrels for every
-retrieval query, no-answer qrel exclusion, and cross-split qrel isolation.
+retrieval query, no-answer qrel exclusion and cross-split qrel isolation.
 
-## Run the same dataset against live standalone HBase
+## Run against live standalone HBase
 
-The disposable loopback HBase benchmark accepts the same query/qrels files and
-evaluates HBase before stopping its isolated server:
+The disposable loopback HBase benchmark publishes a fresh run-specific table,
+checks complete paginated candidate-ID parity against SQLite for every query,
+evaluates HBase and then stops its isolated server. It never falls back to
+SQLite.
 
     python scripts/bench_hbase_local.py \
       --runtime "$HBASE_RUNTIME" --root data/hbase-bench/ir-run \
       --snapshot data/snapshots/full/SNAPSHOT_ID \
       --postings data/spark-local/POSTINGS_DIR \
-      --index data/indexes/full/SNAPSHOT_ID/sqlite-1.sqlite \
+      --index data/indexes/full/SNAPSHOT_ID/sqlite-2.sqlite \
       --ir-queries data/ir-eval/silver-60/queries.jsonl \
       --ir-qrels data/ir-eval/silver-60/qrels.txt \
       --ir-metadata data/ir-eval/silver-60/metadata.json \
       --ir-run-out data/ir-eval/silver-60/hbase.run \
       --ir-report-out data/ir-eval/silver-60/hbase-report.json
 
-The script checks loopback listeners, publishes a fresh run-specific table,
-compares complete ID sets to SQLite for its live smoke queries, then runs the
-60-query IR benchmark against the live HBase backend. It never falls back to
-SQLite. This is a local standalone benchmark, not a distributed multi-region
-p95/p99 SLO.
+This is a local standalone HBase 2.6.7 benchmark, not a distributed
+multi-region p95/p99 SLO.
 
 ## Candidate pooling for future Gold judgments
 
@@ -106,47 +112,31 @@ p95/p99 SLO.
       --output data/ir-eval/silver-60/pool-audit.jsonl \
       --blind-output data/ir-eval/silver-60/pool-blind.tsv
 
-The audit file records which systems/ranks contributed each candidate. The
-blind TSV contains only qid, document ID and an empty relevance cell, without
-system identity. It is an annotation input, not qrels until grades are
-reviewed and converted to standard TREC qrels. Keep both files local until
-privacy and relevance review.
+The audit file records system/rank provenance. The blind TSV contains only
+qid, document ID and an empty relevance cell. It is an annotation input, not
+qrels until grades are reviewed and converted to standard TREC qrels. Keep
+both files local until privacy and relevance review.
 
-## Current v2 Silver baseline (2026-12-17)
+## Current v13 baseline (2026-12-17)
 
-Dataset ID: ustc-campus-silver-60-v2. Snapshot:
-ba39fd4d73edc3f2fba627d9007f842512820e9c55293a7ef80ac361b695a4e7.
+Dataset ID: ustc-campus-silver-60-v13.
+
+Snapshot:
+ba39fd4d73edc3f2fba627d9007f842512820e9c55293a7ef80ac361b695a4e7
+
 Corpus digest:
-14c98e6613fce1e8e0bd68e2ae957121856a7f22ae2526063f7ce70f77ec2709.
+14c98e6613fce1e8e0bd68e2ae957121856a7f22ae2526063f7ce70f77ec2709
 
-The v2 generator fixes two weaknesses in the first draft: recency queries now
-use six real dated public document/attachment families (not generic website
-category pages), and oral-synonym / multi-condition qrels cover up to 50
-deterministically matched candidates per query/source rather than only three
-synonym hits or one arbitrary attachment. The earlier v1 set (82 qrels) is
-superseded and must not be compared numerically with v2.
-
-The current set has 747 qrels: grade 1 = 12, grade 2 = 559, grade 3 = 176.
-The 20-query negative set remains separate with no qrels. The top-20 union of
-SQLite and HBase runs contains 818 candidates across 49 queries; the blind
-TSV and system/rank audit are local-only.
-
-### Overall backend comparison
-
-Both backends use the same 60 queries, 747 qrels, immutable snapshot and top-50
-protocol. HBase is a fresh HBase 2.6.7 standalone loopback table with 8,169
+Both backends used the same 60 queries, 271 qrel entries, snapshot and top-50
+protocol. HBase was a fresh standalone HBase 2.6.7 loopback table with 8,169
 documents, 365,742 terms and 5,387,632 postings.
 
 | Backend / split | nDCG@10 | RR(rel=2)@10 | Recall@50 | Judged@50 | Top-5 stale rate |
 |---|---:|---:|---:|---:|---:|
-| SQLite Dev | 0.838 | 0.967 | 0.758 | 0.466 | 0.030 |
-| HBase Dev | 0.807 | 0.933 | 0.755 | 0.463 | 0.030 |
-| SQLite Held-Out | 0.845 | 0.883 | 0.789 | 0.461 | 0.026 |
-| HBase Held-Out | 0.839 | 0.867 | 0.798 | 0.470 | 0.028 |
-
-No-answer nonempty rate was 0/10 for both. The independent backends remain
-close on the same judged corpus, with different rankings. This is diagnostic
-Silver evidence, not human relevance quality or a production SLO.
+| SQLite Dev | 0.926 | 0.957 | 0.989 | 0.492 | 0.083 |
+| HBase Dev | 0.919 | 0.933 | 0.989 | 0.492 | 0.083 |
+| SQLite Held-Out | 0.923 | 0.942 | 1.000 | 0.471 | 0.078 |
+| HBase Held-Out | 0.942 | 0.963 | 1.000 | 0.471 | 0.082 |
 
 ### Per-family nDCG@10 (SQLite / HBase)
 
@@ -154,21 +144,31 @@ Silver evidence, not human relevance quality or a production SLO.
 |---|---:|---:|---:|---:|
 | Known target | 0.938 | 0.877 | 0.908 | 1.000 |
 | Policy question | 1.000 | 1.000 | 1.000 | 1.000 |
-| Oral synonym | 0.702 | 0.641 | 0.502 | 0.353 |
-| Recency/version | 0.672 | 0.672 | 0.870 | 0.870 |
-| Multi-condition | 0.880 | 0.847 | 0.945 | 0.973 |
+| Oral synonym | 0.742 | 0.829 | 0.707 | 0.711 |
+| Recency/version | 1.000 | 1.000 | 1.000 | 1.000 |
+| Multi-condition | 0.949 | 0.888 | 1.000 | 1.000 |
 | No answer | 0 nonempty | 0 nonempty | 0 nonempty | 0 nonempty |
 
-The weakest diagnostic slice is oral synonym on Held-Out (especially HBase).
-This is the first candidate area for an analyzer/synonym experiment, but the
-heuristic Silver labels still need review. Policy-question scores are
-artificially easy because their query strings are derived from policy titles.
-The recency family still has 25% / 20% stale documents among judged top-five
-results on Dev / Held-Out; inspect version-family promotion before changing
-ranking. Multi-condition coverage is now high because its qrels cover the
-filtered candidate documents, but it remains source-specific Silver.
+The recency family now uses six true dated version families after duplicate
+content is collapsed. For all six, the current version ranks ahead of the
+older version in both backends. Older versions may still appear below it in
+the top five, so they remain visible but are not promoted above the current
+version.
 
-Judged@50 is now approximately 46%–47%, better than v1 but still leaves more
-than half of returned candidates unjudged. Recall/NDCG are estimates over this
-incomplete pool. Do not use them alone as a release-quality gate. Gold labels
-from blinded pooled candidates remain outstanding.
+The oral-synonym Held-Out slice remains the weakest ranking area (nDCG@10
+0.707 / 0.711). Its Judged@50 is only 0.205, so much of the returned candidate
+pool remains unjudged. Multi-condition and policy scores are also Silver
+diagnostics; they are not independent evidence of general natural-language
+relevance.
+
+Complete paginated candidate-ID sets matched for all 60 queries (2,990
+document appearances). This proves candidate-set parity, not identical
+ranking order. The top-20 union of SQLite and HBase runs contains 602
+candidates across 50 nonempty query runs; the blind TSV and system/rank audit
+remain local-only.
+
+Overall Judged@50 is 49.2% Dev and 47.1% Held-Out. More than half of returned
+documents therefore remain unjudged in parts of the benchmark. No-answer
+nonempty rate was 0/10 for both backends. These results are a reproducible
+Silver baseline, not human relevance quality or a release gate. Gold
+annotation and review of the blind pool remain outstanding.

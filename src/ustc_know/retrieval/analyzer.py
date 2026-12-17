@@ -5,12 +5,23 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-ANALYZER_VERSION = "ngram-1"
+ANALYZER_VERSION = "ngram-2"
 _CJK = r"\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U000323af"
 _WORD = re.compile(rf"[{_CJK}]+|[a-z0-9]+[+#]*", re.I)
 _HAN = re.compile(rf"[{_CJK}]")
 _QUERY = re.compile(r'"([^"]+)"|([^\s"]+)')
-_ALIASES = (("保研", "推免", "推荐免试"), ("gpa", "绩点", "平均学分绩点"), ("大研", "大学生研究计划", "大学生研究训练计划"))
+_ALIASES = (
+    ("保研", "推免", "推荐免试"),
+    ("gpa", "绩点", "平均学分绩点", "学分绩点"),
+    ("大研", "大学生研究计划", "大学生研究训练计划"),
+    ("医保报销", "医保政策", "基本医疗保险", "城镇居民医疗保险"),
+    ("校车", "校园班车", "班车时刻表"),
+    ("退课", "退选", "课程退选", "放弃课程修读"),
+    ("选课", "选修", "课程选择"),
+    ("助学金", "国家助学金", "奖助学金"),
+    ("转专业", "专业调整", "转院系", "专业转换"),
+    ("成绩证明", "成绩单", "成绩单办理"),
+)
 SYNONYMS = {term: group for group in _ALIASES for term in group}
 _COMPOUNDS = {"图书馆座位": ("图书馆", "座位")}
 

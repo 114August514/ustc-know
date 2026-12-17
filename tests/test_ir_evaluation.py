@@ -81,6 +81,11 @@ class IREvaluationTests(unittest.TestCase):
                     query=f"query {family} {i}",filters={},as_of="2026-12-17"))
         path=self.root/"strict.jsonl";path.write_text("".join(json.dumps(x)+"\n" for x in rows))
         self.assertEqual(len(read_queries(path,strict_design=True)),60)
+    def test_build_query_preserves_newest_sort(self):
+        from ustc_know.evaluation.ir import build_query
+        query=build_query({"query":"latest policy","as_of":"2026-12-17",
+            "filters":{"sort":"newest"}})
+        self.assertEqual(query.sort,"newest")
     def test_full_candidate_set_parity_uses_all_pages(self):
         queries=read_queries(self.query_path)
         result=compare_candidate_sets(self.engine,self.engine,queries,page_size=1)

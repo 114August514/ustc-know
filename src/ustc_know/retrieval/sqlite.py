@@ -15,7 +15,7 @@ from .analyzer import ANALYZER_VERSION, fts_expression, fts_token, normalize, pl
 from .contract import Context, Query, Result
 from .policy import rank_candidate, finish, valid_date, excluded_title
 
-INDEX_VERSION = "sqlite-1"
+INDEX_VERSION = "sqlite-2"
 def connect_read(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
     conn.row_factory = sqlite3.Row
