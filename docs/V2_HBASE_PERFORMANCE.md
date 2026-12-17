@@ -138,3 +138,21 @@ repeat queries issue no additional HBase reads for cached chunks/document rows,
 checks SQLite result totals, and forces LRU evictions under a 4 KiB / four-entry
 budget. Corruption/missing-row tests use a fresh engine to assert uncached
 committed data fails closed. Existing full-ID-set and parity tests remain.
+
+
+## High-DF retrieval correctness regression (2026-12-17)
+
+A synthetic regression now exercises a single term at document frequencies
+1,999, 2,000 and 2,001. It verifies the published descriptor DF against the
+actual posting contributions, checks that the 1,024-entry chunk descriptors
+cover every posting, and compares complete paginated candidate-ID sets with
+SQLite for unfiltered, source/attachment-filtered and newest-sorted queries.
+Removing a required posting chunk must fail closed. Existing 1,023/1,024/1,025
+packing-boundary and compressed-payload corruption tests remain in place.
+
+This is an in-memory synthetic correctness test, not a new live HBase corpus
+benchmark. It does not justify repeating the 8,169-document standalone HBase
+publication. The repeatable `--extra-query` option on `bench_hbase_local.py`
+adds plain-text probes to the representative live SQLite/HBase total and
+complete-ID-set parity workload; it does not modify the TREC 60-query dataset
+or its stored run artifacts.

@@ -9,10 +9,12 @@ from unittest.mock import Mock
 from test_snapshot import record
 from ustc_know.corpus.snapshot import build_snapshot,verify_snapshot
 from ustc_know.pipeline.batch import Run,send,receive,check_payload
-from ustc_know.pipeline.hbase import publish
+from ustc_know.pipeline.hbase import publish,bucket
 from ustc_know.pipeline.postings import contributions,pack_term_rows
 from ustc_know.pipeline.mr_stats import mapper,reducer
 from ustc_know.retrieval.contract import Query
+from ustc_know.retrieval.analyzer import fts_token
+from ustc_know.evaluation.ir import compare_candidate_sets
 from ustc_know.retrieval.sqlite import build_index,SQLiteRetrieval
 from ustc_know.retrieval.hbase import HBaseRetrieval
 
@@ -114,25 +116,43 @@ class PipelineTests(unittest.TestCase):
             parse_tsv(["cs\thtml\tcomplete\t1","cs\thtml\tcomplete\t1"])
 
     def test_hbase_complete_recall_parity_and_corruption(self):
-        rows=[dict(record(i),title=f"needle {i}") for i in range(2000)]
-        rows.append(dict(record(2000,"teach"),title="needle",doc_type="pdf",published_at="2026-01-02"))
-        s=self.snapshot(rows)
-        m=verify_snapshot(s)
-        store=MemoryStore()
-        meta=publish(store,Run.new(m),s,posting_rows(s))
-        self.assertGreater(meta["posting_count"],2001)
-        h=HBaseRetrieval(store,s.name)
-        sq=SQLiteRetrieval(build_index(s,self.root/"indexes"),s.name)
-        for q in [Query("needle",source_id="teach",attachments_only=True),
-                  Query("needle",sort="newest",limit=1),Query("needle",limit=100),
-                  Query("needle",source_id="unknown")]:
-            a,b=h.search(q),sq.search(q)
-            self.assertEqual(a.total,b.total)
-            if q.limit==1 or q.source_id:
-                self.assertEqual([x.document_id for x in a.hits],[x.document_id for x in b.hits])
-        self.assertEqual(h.search(Query("needle")).total,2001)
-        self.assertEqual(h.sources(),sq.sources())
-        term=next(k for k in store.rows if k.startswith("p_t6e6565646c65_"))
+        for n in (1999,2000,2001):
+            with self.subTest(df=n):
+                rows=[dict(record(i),title=f"needle {i}") for i in range(n-1)]
+                last=dict(record(n-1,"teach"),title="needle",doc_type="pdf",published_at="2026-01-02")
+                rows.append(last)
+                s=self.snapshot(rows)
+                m=verify_snapshot(s)
+                canonical_rows=[json.loads(line) for line in (s/"documents.jsonl").read_text().splitlines()]
+                teach_id=next(r["document_id"] for r in canonical_rows if r["source_id"]=="teach")
+                store=MemoryStore()
+                meta=publish(store,Run.new(m),s,posting_rows(s))
+                self.assertEqual(meta["posting_count"],sum(len(list(contributions(r))) for r in canonical_rows))
+                token=fts_token("needle")
+                term_row=store.rows[f"tc_{bucket(token,'tc')}"][token]
+                self.assertEqual(term_row["df"],n)
+                self.assertEqual(sum(x["count"] for x in term_row["chunks"].values()),n)
+                self.assertEqual(len(term_row["chunks"]),2)
+                h=HBaseRetrieval(store,s.name)
+                sq=SQLiteRetrieval(build_index(s,self.root/"indexes"),s.name)
+                checks=[
+                    {"qid":"high-df-all","query":"needle","filters":{},"as_of":"2026-12-17"},
+                    {"qid":"high-df-teach-attachments","query":"needle",
+                     "filters":{"source_id":"teach","attachments_only":True},"as_of":"2026-12-17"},
+                    {"qid":"high-df-newest","query":"needle","filters":{"sort":"newest"},"as_of":"2026-12-17"},
+                ]
+                parity=compare_candidate_sets(sq,h,checks,page_size=100)
+                self.assertTrue(parity["candidate_set_parity"])
+                self.assertEqual(parity["queries_compared"],3)
+                self.assertEqual(h.search(Query("needle")).total,n)
+                filtered=h.search(Query("needle",source_id="teach",attachments_only=True))
+                self.assertEqual(filtered.total,1)
+                self.assertEqual(filtered.hits[0].document_id,teach_id)
+                newest=h.search(Query("needle",sort="newest",limit=1))
+                self.assertEqual(newest.hits[0].document_id,teach_id)
+                self.assertEqual(h.search(Query("needle",source_id="unknown")).total,0)
+        # The final high-DF run must fail closed if any required chunk is absent.
+        term="p_"+fts_token("needle")+"_0"
         del store.rows[term]
         with self.assertRaises(ValueError):
             HBaseRetrieval(store,s.name).search(Query("needle"))
