@@ -1,5 +1,7 @@
 # V2 architecture decisions
 
+> Historical foundation architecture. Future changes and priorities follow [V2 Blueprint](V2_BLUEPRINT.md) and [accepted ADRs](adr/README.md).
+
 - V1 baseline: 0096e5e303521430062448a2ab4d095a3e60b3d5. Historical source and tests are available via Git. V2 has no runtime imports from V1; reuse vetted algorithms individually.
 - One-way import of raw corpus, not compatibility with old indexes. Preserve validated URL-derived identity to retain attachment linkage; change field names/contract freely. All snapshots private until a separate release audit.
 - Immutable snapshot identity from schema version, kind, source SHA-256, canonical corpus SHA-256 and actual counts. Smoke/full are separate. Staging plus verification before publishing a snapshot directory. No active pointer yet.

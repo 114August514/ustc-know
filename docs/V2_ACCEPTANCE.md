@@ -1,5 +1,7 @@
 # GitHub issue acceptance matrix
 
+The historical matrix remains evidence and regression requirements. New priorities, architecture choices and merge/release gate separation follow [V2 Blueprint](V2_BLUEPRINT.md); no open issue is automatically closed.
+
 Source: https://github.com/114August514/ustc-know/issues (21 issues: 14 open, 7 closed at kickoff). Open issues remain open; these are acceptance gates, not completion claims.
 
 | Issue | Priority | V2 acceptance gate |

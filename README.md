@@ -4,6 +4,8 @@ Clean-slate rewrite on `rewrite/v2`. V1 remains at `main` (baseline 0096e5e). No
 
 **Current scope:** immutable corpus snapshots, SQLite reference retrieval and isolated pipeline contracts. Single-host real Kafka/HDFS/Spark/MR/Hive/HBase pipeline and snapshot-bound knowledge/document services verified; multi-host cluster testing, API and UI are not yet complete.
 
+**Accepted roadmap:** [V2 优化共识蓝图](docs/V2_BLUEPRINT.md) · [16 architecture decisions](docs/adr/README.md). This supersedes conflicting future plans; historical measurements remain valid for their original configurations.
+
 ## Local validation (Python 3.12)
 
 ```bash
