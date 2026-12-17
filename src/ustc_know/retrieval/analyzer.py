@@ -6,6 +6,8 @@ import unicodedata
 from dataclasses import dataclass
 
 ANALYZER_VERSION = "ngram-2"
+# Query planning changes independently of the persisted vocabulary.
+QUERY_PLAN_VERSION = "query-2"
 _CJK = r"\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U000323af"
 _WORD = re.compile(rf"[{_CJK}]+|[a-z0-9]+[+#]*", re.I)
 _HAN = re.compile(rf"[{_CJK}]")
@@ -24,6 +26,8 @@ _ALIASES = (
 )
 SYNONYMS = {term: group for group in _ALIASES for term in group}
 _COMPOUNDS = {"图书馆座位": ("图书馆", "座位")}
+# Only explicit leading procedure-question frames; not a general tokenizer.
+_PROCEDURE = re.compile(rf"^(?:如何办理|怎么办理)\s*(?P<topic>[{_CJK}].*)$")
 
 
 def normalize(text: str) -> str:
@@ -58,6 +62,14 @@ def plan_query(query: str) -> tuple[Clause, ...]:
     query = normalize(query)
     if len(query) > 300 or query.count('"') % 2:
         raise ValueError("query too long or unmatched quote")
+    # Preserve explicit quoted syntax and standalone frames. A procedure
+    # question with a Han topic is a topic lookup, not a literal full sentence.
+    if '"' not in query:
+        frame = _PROCEDURE.fullmatch(query)
+        if frame:
+            topic = frame["topic"].rstrip("? ")
+            if terms(topic):
+                query = topic
     clauses = []
     for match in _QUERY.finditer(query):
         value = match.group(1) or match.group(2)
