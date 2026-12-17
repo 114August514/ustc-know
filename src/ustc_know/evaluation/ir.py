@@ -5,21 +5,26 @@ import json
 import math
 import re
 from collections import defaultdict
-from dataclasses import replace
-from dataclasses import asdict
+from dataclasses import dataclass, replace
 from datetime import date
+from io import StringIO
 from pathlib import Path
 
+from ustc_know.corpus.snapshot import digest
 from ustc_know.retrieval.contract import Query
 
 QID_RE=re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 DOCID_RE=re.compile(r"^[0-9a-f]{16}$")
 FAMILIES={"known_target","policy_question","oral_synonym","recency","multi_condition","no_answer"}
 FILTERS={"source_id","department_type","format","year","attachments_only","sort"}
+JUDGMENT_TYPES=("silver","gold","mixed")
 
 def read_queries(path,*,strict_design=False):
+    return _parse_queries(Path(path).read_text(encoding="utf-8"),strict_design=strict_design)
+
+def _parse_queries(text,*,strict_design):
     rows=[];seen=set();groups={}
-    for line_no,line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(),1):
+    for line_no,line in enumerate(text.splitlines(),1):
         if not line.strip():continue
         try:item=json.loads(line)
         except json.JSONDecodeError as exc:raise ValueError(f"invalid query JSONL line {line_no}") from exc
@@ -58,10 +63,12 @@ def read_queries(path,*,strict_design=False):
 
 def read_qrels(path,queries,*,strict_design=False):
     """Read canonical four-column TREC qrels and enforce 0..3 grades."""
+    return _parse_qrels(Path(path).read_text(encoding="utf-8"),queries,strict_design=strict_design)
+
+def _parse_qrels(text,queries,*,strict_design):
     qids={q["qid"]:q for q in queries}
     from ir_measures import read_trec_qrels
-    with Path(path).open(encoding="utf-8") as stream:
-        qrels=list(read_trec_qrels(stream))
+    qrels=list(read_trec_qrels(StringIO(text)))
     seen=set();positive=defaultdict(int)
     for q in qrels:
         if q.query_id not in qids or qids[q.query_id]["kind"]!="retrieval":
@@ -83,6 +90,47 @@ def read_qrels(path,queries,*,strict_design=False):
             previous=split_by_doc.setdefault(q.doc_id,split)
             if previous!=split:raise ValueError("qrel document crosses Dev/Held-Out boundary")
     return qrels
+
+def input_fingerprints(queries_text, qrels_text):
+    """Hash UTF-8 with universal newlines (LF), preserving all other content."""
+    def fingerprint(text):
+        return digest(text.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8"))
+    return {"queries_sha256": fingerprint(queries_text), "qrels_sha256": fingerprint(qrels_text)}
+
+
+@dataclass(frozen=True)
+class VerifiedDataset:
+    queries: list[dict]
+    qrels: list
+    metadata: dict
+
+
+def load_dataset(manifest, queries_path, qrels_path, metadata_path):
+    """Verify and parse the same input buffers before either backend is accessed."""
+    metadata = json.loads(Path(metadata_path).read_text(encoding="utf-8"))
+    if not isinstance(metadata, dict) or any(
+        metadata.get(key) != manifest[key] for key in ("snapshot_id", "corpus_sha256")
+    ):
+        raise ValueError("dataset metadata does not match the verified snapshot")
+    dataset_id = metadata.get("dataset_id")
+    if not isinstance(dataset_id, str) or not dataset_id.strip():
+        raise ValueError("missing dataset_id")
+    if metadata.get("judgment_type") not in JUDGMENT_TYPES:
+        raise ValueError("invalid judgment type")
+    queries_text = Path(queries_path).read_text(encoding="utf-8")
+    qrels_text = Path(qrels_path).read_text(encoding="utf-8")
+    for key, actual in input_fingerprints(queries_text, qrels_text).items():
+        if key not in metadata:
+            raise ValueError(f"missing {key}; regenerate the dataset with fingerprints")
+        if metadata[key] != actual:
+            raise ValueError(f"{key} mismatch against dataset metadata")
+    queries = _parse_queries(queries_text, strict_design=True)
+    qrels = _parse_qrels(qrels_text, queries, strict_design=True)
+    for key, expected in (("query_count", len(queries)), ("qrel_count", len(qrels))):
+        if type(metadata.get(key)) is not int or metadata[key] != expected:
+            raise ValueError(f"{key} mismatch against dataset metadata")
+    return VerifiedDataset(queries, qrels, metadata)
+
 
 def build_query(item,limit=50):
     filters=item["filters"]
@@ -160,12 +208,32 @@ def pool_runs(run_paths,output,*,depth=50,blind_output=None):
 
 def evaluate(engine,*,snapshot_id,backend,queries,qrels_path,run_path,report_path,tag,
              top_k=50,judgment_type="silver",strict_design=False):
+    """Evaluate ad hoc inputs without claiming a verified dataset identity."""
+    return _evaluate(engine,snapshot_id=snapshot_id,backend=backend,queries=queries,
+        qrels=read_qrels(qrels_path,queries,strict_design=strict_design),
+        run_path=run_path,report_path=report_path,tag=tag,top_k=top_k,
+        judgment_type=judgment_type,strict_design=strict_design)
+
+
+def evaluate_dataset(engine,dataset,*,backend,run_path,report_path,tag,top_k=50,candidate_set_parity=None):
+    """Evaluate the checked inputs, even if the files change while starting HBase."""
+    metadata=dataset.metadata
+    fields={key:metadata[key] for key in ("dataset_id","corpus_sha256","queries_sha256","qrels_sha256")}
+    if candidate_set_parity is not None:
+        fields["candidate_set_parity"]=candidate_set_parity
+    return _evaluate(engine,snapshot_id=metadata["snapshot_id"],backend=backend,
+        queries=dataset.queries,qrels=dataset.qrels,run_path=run_path,report_path=report_path,
+        tag=tag,top_k=top_k,judgment_type=metadata["judgment_type"],strict_design=True,
+        report_fields=fields)
+
+
+def _evaluate(engine,*,snapshot_id,backend,queries,qrels,run_path,report_path,tag,
+              top_k,judgment_type,strict_design,report_fields=None):
     """Execute one immutable backend and report standard TREC metrics per split."""
     if (engine.context.snapshot_id,engine.context.backend)!=(snapshot_id,backend):
         raise ValueError("evaluation backend/snapshot mismatch")
     if type(top_k) is not int or not 50<=top_k<=100:raise ValueError("top_k must be 50..100")
-    if judgment_type not in {"silver","gold","mixed"}:raise ValueError("invalid judgment type")
-    qrels=read_qrels(qrels_path,queries,strict_design=strict_design)
+    if judgment_type not in JUDGMENT_TYPES:raise ValueError("invalid judgment type")
     run_rows=[];scored=[];totals={}
     from ir_measures import ScoredDoc
     for item in queries:
@@ -233,5 +301,6 @@ def evaluate(engine,*,snapshot_id,backend,queries,qrels_path,run_path,report_pat
         "query_count":len(queries),"qrel_count":len(qrels),"qrels_grade_scale":"0=irrelevant,1=stale/weak,2=relevant,3=authoritative",
         "judgment_type":judgment_type,"strict_design":strict_design,
         "metrics":metrics,"no_answer_totals":totals}
+    if report_fields:report.update(report_fields)
     Path(report_path).write_text(json.dumps(report,ensure_ascii=False,sort_keys=True,indent=2)+"\n",encoding="utf-8")
     return report
