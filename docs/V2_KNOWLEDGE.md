@@ -19,9 +19,9 @@ Optional Python extra: `pip install '.[parsing]'` (OpenPyXL, python-docx, python
 ZIP files are inspected without path extraction. Supported PDF/Office members are copied to generated temporary names and parsed under member-count, compressed-size, expanded-size, per-file and character budgets. When a file has a RAR/gzip/7z signature despite a ZIP-like source record, `bsdtar` lists and streams supported members to stdout; member names are never used as filesystem paths. Nested archives and unsupported sidecars remain partial/metadata-only. ZIP/RAR paths are never extracted to disk.
 
 Legacy binary DOC/PPT:
-- Default untrusted-file path uses `antiword` (DOC) or `catppt` from `catdoc` (PPT), if installed, inside a bubblewrap network-isolated sandbox. Those system packages are **not installed on the current host**, so the 587 DOC and 1 PPT files remain metadata-only for now.
-- Explicit `--trusted-local` permits LibreOffice conversion in an isolated network namespace. It is only for files the operator has explicitly trusted; it is not the default for downloaded campus files. The conversion runs with a larger address-space allowance and a strict process timeout.
-- If the sandbox or safe text extractor is unavailable, the parser returns metadata-only rather than silently executing untrusted Office content.
+- The default untrusted-file path first uses `antiword` (DOC) or `catppt` from `catdoc` (PPT) inside bubblewrap if those binaries are installed. Otherwise it falls back to LibreOffice conversion inside bubblewrap; this path is available on the current host and was exercised against all 588 legacy DOC/PPT files plus two OLE files mislabeled as DOCX.
+- The default LibreOffice sandbox has no network, no host home mount, read-only system mounts, a 1 GiB `RLIMIT_DATA`, 128 MiB generated-file cap and a 60-second worker deadline. The input is copied into a temporary work directory. Explicit `--trusted-local` removes the 1 GiB data cap for files the operator has independently trusted, while retaining the sandbox when available.
+- If neither a safe text extractor nor bubblewrap/LibreOffice is available, the parser returns metadata-only rather than silently running an untrusted Office file.
 
 DOCX covers body paragraphs and tables; PPTX covers text frames and tables. Headers/footers, embedded images, SmartArt, chart labels, speaker notes, OCR of Office images and some hidden objects are not guaranteed. No claim of extracting every possible object.
 
@@ -75,32 +75,32 @@ Other CLI operations: document-text, attachments, selected-summary and file-loca
 
 The smoke corpus contains one missing local attachment; this is explicitly recorded, not a fabricated download. Revision rules produce zero edges on this corpus rather than asserting unsupported versions. Form/deadline counts remain heuristic outputs, not labeled accuracy. Full feed timing (30 sequential in-memory calls, no network or LLM): deadline P50 1.098ms/P95 1.353ms; undated P50 0.644ms/P95 1.085ms; form P50 1.509ms/P95 1.649ms. Does not include initial build/load or API latency. File inventory took 3.012s.
 
-### Full local attachment reparse (2,098 files; before legacy extractor installation)
+### Full local attachment reparse (2,098 files; after OCR, RAR and sandboxed legacy Office remediation)
 
-| Format | Documents | Complete | Partial | Metadata-only | Failed |
+| Format | Documents | Complete | Partial | Metadata-only | Unreadable scan | Failed |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| DOC | 587 | 0 | 0 | 587 | 0 |
-| DOCX | 558 | 554 | 0 | 4 | 0 |
-| PDF | 767 | 758 | 9 | 0 | 0 |
-| PPT | 1 | 0 | 0 | 1 | 0 |
-| PPTX | 32 | 32 | 0 | 0 | 0 |
-| XLS | 45 | 45 | 0 | 0 | 0 |
-| XLSX | 68 | 55 | 13 | 0 | 0 |
-| ZIP / RAR / gzip | 40 | 13 | 18 | 9 | 0 |
-| **Total** | **2,098** | **1,457** | **40** | **601** | **0** |
+| DOC | 587 | 0 | 585 | 0 | 2 | 0 |
+| DOCX | 558 | 554 | 2 | 2 | 0 | 0 |
+| PDF | 767 | 758 | 9 | 0 | 0 | 0 |
+| PPT | 1 | 0 | 1 | 0 | 0 | 0 |
+| PPTX | 32 | 32 | 0 | 0 | 0 | 0 |
+| XLS | 45 | 45 | 0 | 0 | 0 | 0 |
+| XLSX | 68 | 55 | 13 | 0 | 0 | 0 |
+| ZIP / RAR / gzip | 40 | 13 | 20 | 7 | 0 | 0 |
+| **Total** | **2,098** | **1,457** | **630** | **9** | **2** | **0** |
 
-Of 130 PDFs that originally had no text layer, the 100-DPI/60-second pass produced 121 complete and 2 partial results; 7 timed out. All 7 then produced text with the 80-DPI/5-page/90-second fallback and were explicitly marked partial. Combined PDF result: 758 complete, 9 partial, zero failed. Of 16 non-ZIP archives, 15 were RAR and one gzip: bsdtar yielded 1 complete, 10 partial and 5 metadata-only; combined ZIP/RAR/gzip result is 13 complete, 18 partial and 9 metadata-only. Two files named .docx were actually OLE legacy DOC; signature detection now routes them to the legacy parser rather than reporting a corrupt OOXML file. They remain metadata-only because antiword is not installed. Two other DOCX files have no extractable body text. XLSX partial reasons overlap: formula_not_evaluated (6), row_budget (3), column_budget (4), character_budget (3). There are no hard parser failures in the combined audit; metadata-only is still not content extraction.
+Of 130 PDFs that originally had no text layer, the 100-DPI/60-second pass produced 121 complete and 2 partial results; 7 timed out. All 7 then produced text with the 80-DPI/5-page/90-second fallback and were explicitly marked partial. Combined PDF result: 758 complete, 9 partial, zero failed. Of 16 non-ZIP archives, 15 were RAR and one gzip: bsdtar plus sandboxed member parsing yielded 1 complete, 12 partial and 3 metadata-only; combined ZIP/RAR/gzip result is 13 complete, 20 partial and 7 metadata-only. The 588 legacy DOC/PPT files plus two OLE files mislabeled DOCX were converted in the network-isolated LibreOffice sandbox: 588 partial and two DOC scans unreadable by OCR. Of the 588 DOC/PPT files, 586 yielded text; both mislabeled DOCX files yielded text. Two other DOCX files have no extractable body text. XLSX partial reasons overlap: formula_not_evaluated (6), row_budget (3), column_budget (4), character_budget (3). Combined result: 1,457 complete, 630 partial, 9 metadata-only, 2 unreadable scans, zero hard failures. Thus 2,087/2,098 (99.48%) have extractable text; the remaining 11 are explicitly identified as no-text/unsupported rather than false successes.
 
 A local redacted review template was exported to `data/knowledge-review/phase04-review.csv`: 243 form candidates, 125 public-source deadline candidates, 50 form controls and 50 deadline controls (468 rows). Duplicate suppression is scoped to source ID, so identical notices from different sources are not silently collapsed. Restricted-source documents are excluded; email, phone and ID-number patterns are redacted. Ground-truth cells are blank and require human annotation. This file is local-only and is not committed.
 
-Synthetic tests: 61 passing, including exact Unicode/line offsets, eligibility/statistical date rejection, year inference evidence, unresolved-year feed, internal deadline filtering, duplicate dedupe, selected IDs, invalid model output, restricted selector, 23-attachment pagination, immutable inventory/tamper, converter process-group cleanup, OCR page budgets, ZIP member/path limits, 10/11 sheet and 1,500/1,501 row boundaries, 256-column cap, formula status, dynamic download-center quotas, cross-sheet keyword search and same-backend service parity. The real synthetic legacy DOC conversion is exercised only with explicit trusted-local opt-in and bubblewrap network isolation. CI installs optional Python parser dependencies and uses synthetic data only.
+Synthetic tests: 63 passing, including exact Unicode/line offsets, eligibility/statistical date rejection, year inference evidence, unresolved-year feed, internal deadline filtering, duplicate dedupe, selected IDs, invalid model output, restricted selector, 23-attachment pagination, immutable inventory/tamper, converter process-group cleanup, OCR page budgets, ZIP member/path limits, 10/11 sheet and 1,500/1,501 row boundaries, 256-column cap, formula status, dynamic download-center quotas, cross-sheet keyword search and same-backend service parity. The real synthetic legacy DOC conversion is exercised through the default bubblewrap network-isolated path with the 1 GiB data limit. CI installs optional Python parser dependencies and uses synthetic data only.
 
 ## Acceptance boundary
 
 Refs #18 #19 #22 #23 #25 #26. Do not automatically close original issues. Remaining blockers:
 1. Human-labeled form/deadline/recommendation quality evaluation. The <5% false-positive target is not certified.
-2. OCR retry is complete: all 130 scanned PDFs now have complete or explicit partial status (121 complete, 9 partial). Install `antiword` and `catdoc` (system packages) to safely parse the 588 legacy DOC/PPT files by default. The current host does not have these binaries. Explicit trusted-local LibreOffice conversion is available but not the default for downloaded files.
-3. Review 601 metadata-only files (587 DOC, 1 PPT, 4 DOCX and 9 archives). Install antiword/catdoc to extract the 588 legacy DOC/PPT files. Five archive members/containers remain metadata-only or unsupported; OCR of embedded Office images and complete extraction of headers/footers/SmartArt/notes are not guaranteed.
+2. OCR retry is complete: all 130 scanned PDFs now have complete or explicit partial status (121 complete, 9 partial). The 588 legacy DOC/PPT files now use a network-isolated LibreOffice sandbox by default; 586 produced text and two remain unreadable scans. `antiword`/`catdoc` can improve direct text extraction if later installed, but are no longer required for current coverage.
+3. Review the 9 metadata-only archive records and two unreadable DOC scans. OCR of embedded Office images and complete extraction of headers/footers/SmartArt/notes are not guaranteed.
 4. Build a **new candidate full snapshot** from reparsed content, rebuild SQLite and a real HBase index, and validate cross-backend parity before any release. Original snapshots/indexes remain untouched. No live HBase service was available during this acceptance; HBase parity is synthetic MemoryStore only.
 5. Live-site crawler coverage across the actual source list, DNS/private-IP safeguards and rate-limit/backpressure validation.
 6. #22/#23 frontend and HTTP integration, request-race handling, preview/highlight/copy, and production file serving belong to the next API/Web phase; they are not completed by this core-service PR.

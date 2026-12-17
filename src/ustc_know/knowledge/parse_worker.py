@@ -8,9 +8,10 @@ def main():
     if os.name=="posix":
         import resource
         # Default parser workers have a 1.5 GiB address-space ceiling and
-        # 128 MiB generated-file ceiling. Explicit trusted-local LibreOffice
-        # conversion may temporarily raise the soft address-space limit;
-        # wall-clock timeout and process-group cleanup still apply.
+        # 128 MiB generated-file ceiling. Isolated LibreOffice conversion
+        # temporarily raises the address-space soft limit; the untrusted path
+        # additionally applies a 1 GiB data limit inside bubblewrap. The
+        # trusted-local opt-in omits that data cap. Wall-clock cleanup applies.
         resource.setrlimit(resource.RLIMIT_AS,(1536*1024**2,resource.RLIM_INFINITY))
         resource.setrlimit(resource.RLIMIT_FSIZE,(128*1024**2,128*1024**2))
     result=_parse_file(path,fmt,Budget(**json.loads(budget)),trust=="1")

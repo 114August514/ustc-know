@@ -410,7 +410,7 @@ class KnowledgeTests(unittest.TestCase):
         with patch("ustc_know.knowledge.parsing.shutil.which",side_effect=lambda name:"/usr/bin/bwrap" if name=="bwrap" else None):
             unavailable=_legacy_office(source,"doc",Budget())
         self.assertEqual(unavailable.status,"metadata_only")
-        self.assertIn("legacy_text_extractor_unavailable",unavailable.reasons)
+        self.assertIn("libreoffice_unavailable",unavailable.reasons)
 
     @unittest.skipUnless(__import__("shutil").which("libreoffice") and __import__("shutil").which("bwrap"),"sandboxed LibreOffice not installed")
     def test_real_sandboxed_legacy_doc_conversion(self):
@@ -418,7 +418,7 @@ class KnowledgeTests(unittest.TestCase):
         from docx import Document
         docx=self.root/"synthetic.docx";doc=Document();doc.add_paragraph("旧版 Word 沙箱解析专用关键词");doc.save(docx)
         subprocess.run(["libreoffice","-env:UserInstallation="+(self.root/"profile").as_uri(),"--headless","--convert-to","doc","--outdir",str(self.root),str(docx)],check=True,timeout=30,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        parsed=parse_file(self.root/"synthetic.doc","doc",Budget(seconds=30),trusted_local=True)
+        parsed=parse_file(self.root/"synthetic.doc","doc",Budget(seconds=60))
         self.assertEqual(parsed.status,"partial")
         self.assertIn("legacy_sandbox_conversion",parsed.reasons)
         self.assertIn("旧版 Word 沙箱解析专用关键词",parsed.body)
@@ -546,3 +546,41 @@ class KnowledgeTests(unittest.TestCase):
             parsed=_parse_file(path,"docx",Budget())
         self.assertEqual(parsed.status,"failed")
         self.assertIn("parser_timeout",parsed.reasons)
+
+    def test_textless_pdf_automatically_uses_ocr(self):
+        import subprocess
+        from ustc_know.knowledge.parsing import _parse_file
+        path=self.root/"converted-scan.pdf";path.write_bytes(b"%PDF-1.4 synthetic")
+        def which(name):return {"pdftotext":"/pdftotext","pdfinfo":"/pdfinfo","pdftoppm":"/pdftoppm","tesseract":"/tesseract"}.get(name)
+        def run(args,**kwargs):
+            if args[0]=="/pdftotext":
+                Path(args[-1]).write_text("")
+                return subprocess.CompletedProcess(args,0,stdout="")
+            if args[0]=="/pdfinfo":return subprocess.CompletedProcess(args,0,stdout="Pages: 1\n")
+            if args[0]=="/pdftoppm":
+                Path(args[-1]+"-1.png").write_bytes(b"image")
+                return subprocess.CompletedProcess(args,0,stdout="")
+            return subprocess.CompletedProcess(args,0,stdout="扫描文档关键词")
+        with patch("ustc_know.knowledge.parsing.shutil.which",side_effect=which),patch("ustc_know.knowledge.parsing.subprocess.run",side_effect=run):
+            parsed=_parse_file(path,"pdf",Budget(ocr_pages=1))
+        self.assertEqual(parsed.status,"complete")
+        self.assertIn("扫描文档关键词",parsed.body)
+        self.assertIn("ocr_applied",parsed.reasons)
+
+    def test_legacy_office_timeout_also_retries_with_bounded_ocr(self):
+        import json,subprocess
+        p=self.root/"legacy.doc";p.write_bytes(bytes.fromhex("d0cf11e0a1b11ae1")+b"synthetic")
+        class Fake:
+            def __init__(self,pid,mode):self.pid=pid;self.mode=mode;self.returncode=0
+            def communicate(self,timeout=None):
+                if self.mode=="timeout" and timeout==60:raise subprocess.TimeoutExpired(["python"],timeout)
+                if self.mode=="timeout":return (b"",b"")
+                payload={"body":"legacy first pages","status":"partial","reasons":["legacy_sandbox_conversion","ocr_page_budget"],"units":5}
+                return (json.dumps(payload).encode(),b"")
+            def kill(self):self.returncode=-9
+        first=Fake(53211,"timeout");second=Fake(53212,"success")
+        with patch("ustc_know.knowledge.parsing.subprocess.Popen",side_effect=[first,second]) as popen,patch("ustc_know.knowledge.parsing.os.killpg"):
+            parsed=parse_file(p,"doc")
+        self.assertEqual(parsed.status,"partial")
+        self.assertEqual(popen.call_count,2)
+        self.assertEqual(json.loads(popen.call_args_list[1].args[0][5])["ocr_pages"],5)

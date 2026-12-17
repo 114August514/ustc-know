@@ -240,10 +240,16 @@ def _legacy_text(path,fmt,budget):
 
 def _legacy_office(path,fmt,budget,trusted_local=False):
     if not trusted_local:
-        return _legacy_text(path,fmt,budget)
+        try:
+            extracted=_legacy_text(path,fmt,budget)
+            if extracted.status!="metadata_only" or "legacy_text_extractor_unavailable" not in extracted.reasons:
+                return extracted
+        except Exception:
+            pass
     binary=shutil.which("libreoffice") or shutil.which("soffice")
     if not binary:return Parsed("","metadata_only",("libreoffice_unavailable",))
     sandbox=shutil.which("bwrap")
+    if not trusted_local and not sandbox:return Parsed("","metadata_only",("sandbox_unavailable",))
     with tempfile.TemporaryDirectory(prefix="ustc-legacy-") as directory:
         work=Path(directory)/"work";work.mkdir();(work/"home").mkdir()
         copy=work/("input."+fmt);shutil.copyfile(path,copy)
@@ -262,14 +268,20 @@ def _legacy_office(path,fmt,budget,trusted_local=False):
                 "--setenv","WAYLAND_DISPLAY","","--",*base])
         else:
             command=base
-        previous_limit=None
+        previous_limit=None;previous_data=None
         if resource is not None and os.name=="posix":
             previous_limit=resource.getrlimit(resource.RLIMIT_AS)
             resource.setrlimit(resource.RLIMIT_AS,(previous_limit[1],previous_limit[1]))
+            if not trusted_local:
+                previous_data=resource.getrlimit(resource.RLIMIT_DATA)
+                hard=previous_data[1]
+                cap=min(1024*1024**2,hard) if hard!=-1 else 1024*1024**2
+                resource.setrlimit(resource.RLIMIT_DATA,(cap,hard))
         try:
             subprocess.run(command,check=True,timeout=budget.seconds,
                            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         finally:
+            if previous_data is not None:resource.setrlimit(resource.RLIMIT_DATA,previous_data)
             if previous_limit is not None:resource.setrlimit(resource.RLIMIT_AS,previous_limit)
         output=work/"input.pdf"
         with output.open("rb") as f:
@@ -381,7 +393,7 @@ def parse_file(path,fmt,budget=Budget(),*,trusted_local=False,_fallback=False):
         else:p.kill()
         p.communicate()
         result=Parsed("","failed",("parser_timeout",))
-    if fmt=="pdf" and not _fallback and result.status=="failed" and "parser_timeout" in result.reasons:
+    if fmt in {"pdf","doc","ppt","docx","pptx"} and not _fallback and result.status=="failed" and "parser_timeout" in result.reasons:
         fallback=Budget(**{**budget.__dict__,"seconds":90,"ocr_pages":5,"ocr_dpi":80})
         return parse_file(path,fmt,fallback,trusted_local=trusted_local,_fallback=True)
     return result
