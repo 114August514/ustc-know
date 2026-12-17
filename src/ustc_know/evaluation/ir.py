@@ -5,6 +5,7 @@ import json
 import math
 import re
 from collections import defaultdict
+from dataclasses import replace
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
@@ -90,6 +91,36 @@ def build_query(item,limit=50):
         sort=filters.get("sort","relevance"),offset=0,limit=limit,
         as_of=date.fromisoformat(item["as_of"]))
 
+
+def compare_candidate_sets(left,right,queries,*,page_size=100):
+    """Compare complete matching document-ID sets across backends, before ranking."""
+    if left.context.snapshot_id!=right.context.snapshot_id:
+        raise ValueError("candidate-set comparison requires the same snapshot")
+    if type(page_size) is not int or not 1<=page_size<=100:raise ValueError("invalid page size")
+    compared=0;documents=0
+    for item in queries:
+        base=build_query(item,page_size)
+        def collect(engine):
+            first=engine.search(base)
+            if first.context!=engine.context:raise ValueError("candidate result context mismatch")
+            total=first.total;ids=[h.document_id for h in first.hits]
+            if len(ids)!=len(set(ids)):raise ValueError("duplicate document across candidate page")
+            offset=first.next_offset
+            while offset is not None and offset<total:
+                page=engine.search(replace(base,offset=offset))
+                if page.context!=engine.context or page.total!=total:raise ValueError("candidate page context/total drift")
+                page_ids=[h.document_id for h in page.hits]
+                if not page_ids or set(ids).intersection(page_ids):raise ValueError("invalid candidate pagination")
+                ids.extend(page_ids);offset=page.next_offset
+            if len(ids)!=total:raise ValueError("candidate pagination did not cover total")
+            return total,set(ids)
+        left_total,left_ids=collect(left);right_total,right_ids=collect(right)
+        if left_total!=right_total or left_ids!=right_ids:
+            raise ValueError(f"backend candidate-set mismatch for {item['qid']}: {left_total} vs {right_total}, intersection={len(left_ids&right_ids)}")
+        compared+=1;documents+=left_total
+    return {"queries_compared":compared,"matching_documents_across_queries":documents,
+            "candidate_set_parity":True,"comparison":"complete paginated IDs before ranking"}
+
 def write_trec_run(path,run_rows,tag):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}",tag):raise ValueError("invalid TREC run tag")
     lines=[]
@@ -153,25 +184,46 @@ def evaluate(engine,*,snapshot_id,backend,queries,qrels_path,run_path,report_pat
     for q in qrels:qrel_by_query[q.query_id][q.doc_id]=q.relevance
     run_by_query=defaultdict(list)
     for qid,docid,rank in run_rows:run_by_query[qid].append((docid,rank))
-    metrics={}
+    from ir_measures import nDCG,RR,Recall,Judged,calc_aggregate
     measures=[nDCG@10,RR(rel=2)@10,Recall@50,Judged@50]
+
+    def summarize(selected):
+        selected=set(selected)
+        selected_qrels=[q for q in qrels if q.query_id in selected]
+        selected_run=[r for r in scored if r.query_id in selected]
+        result={"retrieval_queries":len(selected),"qrel_count":len(selected_qrels),
+                "returned":sum(len(run_by_query[qid]) for qid in selected)}
+        if not selected_qrels or not selected_run:
+            result["metrics_unavailable"]=True
+            return result
+        aggregate=calc_aggregate(measures,selected_qrels,selected_run)
+        result.update({str(m):float(v) for m,v in aggregate.items()})
+        stale=[];judged=[]
+        for qid in selected:
+            for docid,_ in run_by_query[qid][:5]:
+                if docid in qrel_by_query[qid]:
+                    judged.append(qrel_by_query[qid][docid])
+                    if qrel_by_query[qid][docid]==1:stale.append(1)
+        result["top5_stale_rate_among_judged"]=sum(stale)/len(judged) if judged else None
+        result["top5_judged_rate"]=len(judged)/max(1,sum(min(5,len(run_by_query[qid])) for qid in selected))
+        return result
+
+    metrics={}
     for split in ("dev","held_out"):
         selected={q["qid"] for q in queries if q["split"]==split and q["kind"]=="retrieval"}
-        split_qrels=[q for q in qrels if q.query_id in selected]
-        split_run=[r for r in scored if r.query_id in selected]
-        if split_qrels and split_run:
-            aggregate=calc_aggregate(measures,split_qrels,split_run)
-            metrics[split]={str(m):float(v) for m,v in aggregate.items()}
-            stale=[];judged=[]
-            for qid in selected:
-                for docid,_ in run_by_query[qid][:5]:
-                    if docid in qrel_by_query[qid]:
-                        judged.append(qrel_by_query[qid][docid])
-                        if qrel_by_query[qid][docid]==1:stale.append(1)
-            metrics[split]["top5_stale_rate_among_judged"]=sum(stale)/len(judged) if judged else None
-            metrics[split]["top5_judged_rate"]=len(judged)/max(1,sum(min(5,len(run_by_query[qid])) for qid in selected))
-            metrics[split]["retrieval_queries"]=len(selected)
-        else:metrics[split]={"retrieval_queries":len(selected),"metrics_unavailable":True}
+        metrics[split]=summarize(selected)
+    metrics["by_family"]={}
+    for family in sorted({q["family"] for q in queries}):
+        metrics["by_family"][family]={}
+        for split in ("dev","held_out"):
+            selected={q["qid"] for q in queries if q["family"]==family and q["split"]==split}
+            if family=="no_answer":
+                nonempty=sum(totals.get(qid,0)>0 for qid in selected)
+                metrics["by_family"][family][split]={"queries":len(selected),
+                    "nonempty_queries":nonempty,
+                    "nonempty_result_rate":nonempty/len(selected) if selected else None}
+            else:
+                metrics["by_family"][family][split]=summarize(selected)
     negative=[q for q in queries if q["kind"]=="no_answer"]
     metrics["no_answer"]={"queries":len(negative),
         "nonempty_result_rate":sum(totals.get(q["qid"],0)>0 for q in negative)/len(negative) if negative else None,

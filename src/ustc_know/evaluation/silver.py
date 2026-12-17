@@ -9,7 +9,7 @@ from pathlib import Path
 from ustc_know.corpus.snapshot import verify_snapshot,digest,encoded
 from .ir import read_queries,read_qrels
 
-GENERATOR_VERSION="silver-rules-1"
+GENERATOR_VERSION="silver-rules-2"
 POLICY_WORDS=("办法","规定","通知","细则","条例","实施","申请","管理","资助","奖学金","报销","选课","毕业","学籍")
 ORAL_ALIASES=[
     ("保研",("推免","推荐免试","保研")),
@@ -56,34 +56,38 @@ def build_silver_dataset(snapshot,knowledge_path,output):
                                "method":method,"snapshot_id":manifest["snapshot_id"]})
         return qid
 
-    # Recency family first: keep each version family entirely within one split.
-    version_families={}
+    # Recency family first: use real dated attachment/document families, not
+    # generic site/category pages. Labels derive from the same immutable
+    # snapshot's published_date, not from the retrieval result.
+    dated_families=defaultdict(list)
     for doc_id,row in public.items():
-        meta=knowledge.get(doc_id,{})
-        newer=meta.get("newer_versions",[])
-        if not newer:continue
-        family=meta.get("family_title") or _clean_title(row["title"])
-        ids={doc_id,*newer}
-        if not ids.issubset(public):continue
-        members=[public[x] for x in ids]
-        dates=[(knowledge.get(x,{}).get("published") or public[x].get("published_date") or "") for x in ids]
-        ordered=sorted(zip(ids,dates),key=lambda x:x[1])
-        if len(ordered)<2 or not ordered[-1][1]:continue
-        latest=ordered[-1][0]
-        older=[x for x,_ in ordered[:-1]]
-        if any(x in used for x in ids):continue
-        version_families[(row["source_id"],row["format"],family)]=(latest,older)
-    selected_versions=sorted(version_families.items(),key=lambda x:(x[0][2],x[0][0]))[:6]
-    if len(selected_versions)<6:raise ValueError(f"need 6 independent public version families, found {len(selected_versions)}")
+        if row["format"]=="html" or len(row["body"])<80 or not row.get("published_date"):continue
+        family=knowledge.get(doc_id,{}).get("family_title") or _clean_title(row["title"])
+        if len(family)<8 or re.fullmatch(r"(?:立即下载|附件\s*\d+\s*\.?\w{0,5}|下载中心.*|资料下载|公告通知|新闻通知)",family):
+            continue
+        quality=sum(word in family for word in ("申请","审批","补办","报考","报名","培养","操作","使用","证明","承诺","手册","表格","指南","计划","贷款","核查"))
+        if quality==0:continue
+        dated_families[(row["source_id"],row["format"],family)].append(row)
+    version_families=[]
+    for key,members in dated_families.items():
+        dates=sorted({r["published_date"] for r in members})
+        if len(dates)<2:continue
+        latest_date=dates[-1]
+        latest=[r["document_id"] for r in members if r["published_date"]==latest_date]
+        older=[r["document_id"] for r in members if r["published_date"]<latest_date]
+        if not latest or not older or any(x in used for x in latest+older):continue
+        quality=sum(word in key[2] for word in ("申请","审批","补办","报考","报名","培养","操作","使用","证明","承诺","手册","表格","指南","计划","贷款","核查"))
+        version_families.append((key,latest,older,quality,len(dates),len(members)))
+    selected_versions=sorted(version_families,key=lambda x:(-x[3],-x[4],-x[5],str(x[0])))[:6]
+    if len(selected_versions)<6:raise ValueError(f"need 6 independent dated public document families, found {len(selected_versions)}")
     variant_counts=[2,2,2,2,1,1]
-    for i,(family_key,(latest,older)) in enumerate(selected_versions):
+    for i,(family_key,latest,older,_,_,_) in enumerate(selected_versions):
         split="dev" if i<3 else "held_out"
         group="version-"+digest(encoded(list(family_key)))[:12]
-        grades=[(latest,3,"version_chain_latest")]+[(x,1,"version_chain_older") for x in older]
+        grades=[(x,3,"family_date_latest") for x in latest]+[(x,1,"family_date_older") for x in older]
         title=family_key[2]
         variants=[title,"最新版本 "+title]
-        if variant_counts[i]==2:variants=variants[:2]
-        else:variants=variants[:1]
+        if variant_counts[i]==1:variants=variants[:1]
         for query in variants:
             add("recency",group,query,grades,split,reuse_group=True)
 
@@ -106,25 +110,32 @@ def build_silver_dataset(snapshot,knowledge_path,output):
         add("policy_question","policy-"+r["document_id"],"如何办理 "+topic,
             [(r["document_id"],3,"policy_title_rule")],"dev" if i<6 else "held_out")
 
-    # Oral/synonym navigation: deterministic alias matches, kept as Silver only.
+    # Oral/synonym navigation: use explicit campus alias evidence. Broad terms
+    # such as "座位" or "维修" are not sufficient on their own.
     for term,aliases in ORAL_ALIASES:
         candidates=[]
         for r in public.values():
             if r["document_id"] in used:continue
-            title=r["title"].casefold();body=r["body"].casefold()
-            matched=[a for a in aliases if a.casefold() in title or a.casefold() in body]
+            title=r["title"].casefold();body=r["body"].casefold();text=title+" "+body
+            if term=="宿舍报修":
+                matched=["宿舍+维修"] if "宿舍" in text and any(x in text for x in ("维修","报修")) else []
+            elif term=="图书馆座位":
+                matched=["图书馆+座位"] if "图书馆" in text and "座位" in text else []
+            else:
+                matched=[a for a in aliases if a.casefold() in text]
             if matched:candidates.append((r,matched))
         candidates.sort(key=lambda x:(0 if any(a.casefold() in x[0]["title"].casefold() for a in x[1]) else 1,x[0]["document_id"]))
         if not candidates:raise ValueError("no Silver synonym candidates for "+term)
-        selected=candidates[:min(3,len(candidates))]
+        selected=candidates[:50]
         grades=[]
         for r,matched in selected:
-            exact=term.casefold() in (r["title"]+" "+r["body"]).casefold()
-            grades.append((r["document_id"],3 if exact else 2,"exact_user_term" if exact else "known_alias"))
+            exact=term.casefold() in r["title"].casefold()
+            grades.append((r["document_id"],3 if exact else 2,"exact_user_term_title" if exact else "known_alias_in_title_or_body"))
         i=sum(q["family"]=="oral_synonym" for q in queries)
         add("oral_synonym","oral-"+term,term,grades,"dev" if i<6 else "held_out")
 
-    # Multi-condition: source + attachment filters, with a unique source per query.
+    # Multi-condition: judge all top candidate attachments from a source,
+    # not just one arbitrary document. Grade title matches above body-only hits.
     by_source=defaultdict(list)
     for r in public.values():
         if r["format"]!="html" and r["document_id"] not in used and "申请" in r["body"]+" "+r["title"]:
@@ -133,9 +144,9 @@ def build_silver_dataset(snapshot,knowledge_path,output):
     count=0
     for source,items in source_candidates:
         if count==10:break
-        items=sorted(items,key=lambda r:r["document_id"])
-        target=items[0]
-        grades=[(target["document_id"],3,"source_format_filtered_application")]
+        items=sorted(items,key=lambda r:(0 if "申请" in r["title"] else 1,r["document_id"]))[:50]
+        grades=[(r["document_id"],3 if "申请" in r["title"] else 2,
+                 "filtered_title_match" if "申请" in r["title"] else "filtered_body_match") for r in items]
         i=count
         add("multi_condition","source-"+source,"申请",grades,
             "dev" if i<6 else "held_out",{"source_id":source,"attachments_only":True})
@@ -154,8 +165,8 @@ def build_silver_dataset(snapshot,knowledge_path,output):
     queries_path.write_text("".join(json.dumps(x,ensure_ascii=False,sort_keys=True)+"\n" for x in queries),encoding="utf-8")
     qrels_path.write_text("".join(f"{qid} 0 {doc_id} {grade}\n" for qid,doc_id,grade in sorted(qrels)),encoding="utf-8")
     prov_path.write_text("".join(json.dumps(x,ensure_ascii=False,sort_keys=True)+"\n" for x in provenance),encoding="utf-8")
-    metadata={"dataset_id":"ustc-campus-silver-60-v1","judgment_type":"silver",
-        "judgment_method":"deterministic title/body/source/version rules; not human or LLM relevance judgments",
+    metadata={"dataset_id":"ustc-campus-silver-60-v2","judgment_type":"silver",
+        "judgment_method":"deterministic public-title/body/source/date-family rules; not human or LLM relevance judgments",
         "generator_version":GENERATOR_VERSION,"snapshot_id":manifest["snapshot_id"],
         "corpus_sha256":manifest["corpus_sha256"],"query_count":len(queries),
         "split_counts":{"dev":sum(x["split"]=="dev" for x in queries),

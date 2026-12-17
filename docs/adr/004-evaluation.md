@@ -21,10 +21,11 @@ B+：TREC/BEIR 风格 60 条查询（六类各10），36 Dev / 24 Held-Out，按
 - 已实现 TREC qrels/run 读写、ir_measures 指标、Dev/Held-Out 校验、
   no-answer 单列、Top-5 stale rate、Judged@50、跨 split qrel 隔离和
   多系统 Top-20 候选池（盲表 + 系统/rank 审计）。
-- 本地私有数据生成了 60 条 Silver 查询（36/24，六类各10）及82条
+- 本地私有数据生成了 60 条 Silver 查询（36/24，六类各10）及747条
   规则来源可追溯的 Silver qrels；没有生成 Gold，也没有把真实语料评测
   数据提交 Git。
 - SQLite 与真实本地 HBase 2.6.7 同快照基线见
-  [V2_IR_EVALUATION.md](../V2_IR_EVALUATION.md)。Judged@50 仅约
-  13%–20%，因此当前 Recall/NDCG 只能作为 Silver 诊断，不能作为发布
+  [V2_IR_EVALUATION.md](../V2_IR_EVALUATION.md)。全60条查询的完整分页
+  候选 ID 集 60/60 一致（2,751 条跨查询文档出现）；Judged@50 约
+  46%–47%，因此当前 Recall/NDCG 只能作为 Silver 诊断，不能作为发布
   准确率门禁。Gold pooling/人工复核仍未完成。
