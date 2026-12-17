@@ -205,6 +205,7 @@ class HBaseRetrieval:
                 continue
             selected.append(key)
         candidates=[]
+        service_phrase=normalize(query.text) if clauses and clauses[0].nearby else None
         # Browse needs no document body reads. Keyword matching reads only
         # metadata-filtered candidates, not every global posting.
         for start in range(0,len(selected),256):
@@ -214,6 +215,13 @@ class HBaseRetrieval:
             known={}
             need_body=[]
             for key in batch:
+                if service_phrase:
+                    # Separate posting proofs cannot establish position, even
+                    # for two bigrams. An exact title already has top evidence.
+                    if service_phrase not in doc_refs[key]["title_norm"]:
+                        need_body.append(key)
+                    known[key]=set()
+                    continue
                 hits=set(doc_refs[key]["phrase_hits"])
                 known[key]={i for i,c in enumerate(clauses)
                             if key in proven[i] or any(v in hits for v in c.variants)}

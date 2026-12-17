@@ -231,6 +231,63 @@ class PipelineTests(unittest.TestCase):
         self.assertLessEqual(bounded_info["entries"],4)
         self.assertGreater(bounded_info["evictions"],0)
 
+    def test_service_phrases_keep_exact_priority_and_require_local_evidence(self):
+        rows = [
+            dict(record(1), title="转专业学生申请表", published_at="2026-01-02"),
+            dict(record(2, "teach"), title="相关表单", content_text="转专业申请表",
+                 doc_type="pdf", published_at="2025-02-01"),
+            dict(record(3), title="附件", content_text="请下载申请表（转专业用）"),
+            dict(record(4), title="转专业指南"),
+            dict(record(5), title="申请表下载"),
+            dict(record(6), title="转专业", content_text="入学申请表"),
+            dict(record(7), content_text="转专业\n\n申请表用于奖学金"),
+            dict(record(8), content_text="转专业" + "甲"*80 + "申请表"),
+            dict(record(9), content_text="转专业。申请表用于奖学金"),
+            dict(record(10), title="转专业申请表", published_at="2024-01-01"),
+            dict(record(11), title="校园班车时刻表"),
+            dict(record(12), title="机场班车时刻表"),
+            dict(record(13), title="推免资格申请"),
+            dict(record(14), content_text="宿舍\n申请奖学金"),
+            dict(record(15), content_text="申请校内宿舍"),
+            dict(record(16), title="优秀学生奖学金 个人申请表"),
+            dict(record(17), title="基本医疗保险"),
+        ]
+        snapshot = self.snapshot(rows)
+        store = MemoryStore()
+        publish(store, Run.new(verify_snapshot(snapshot)), snapshot, posting_rows(snapshot))
+        hbase = HBaseRetrieval(store, snapshot.name)
+        sqlite = SQLiteRetrieval(build_index(snapshot, self.root/"indexes"), snapshot.name)
+        text = "转专业申请表"
+        cases = [
+            (Query(text), {1, 2, 3, 10}),
+            (Query('"转专业申请表"'), {2, 10}),
+            (Query('"转专业" "申请表"'), {1, 2, 3, 6, 7, 8, 9, 10}),
+            (Query(text, year=2025, source_id="teach", attachments_only=True), {2}),
+            (Query(text, format="html"), {1, 3, 10}),
+            (Query(text, source_id="unknown"), set()),
+            (Query("校车时刻表"), {11}),
+            (Query('"校车时刻表"'), set()),
+            (Query("推免申请"), {13}),
+            (Query("宿舍申请"), {15}),
+            (Query("奖学金申请表"), {7, 9, 16}),
+            (Query("医保报销"), {17}),
+        ]
+        for engine in (sqlite, hbase):
+            for query, expected in cases:
+                with self.subTest(backend=engine.context.backend, query=query):
+                    result = engine.search(query)
+                    self.assertEqual(result.total, len(expected))
+                    self.assertEqual({h.document_id for h in result.hits},
+                                     {rows[i-1]["doc_id"] for i in expected})
+            first = engine.search(Query(text, limit=2))
+            self.assertEqual(first.next_offset, 2)
+            second = engine.search(Query(text, offset=first.next_offset, limit=2))
+            self.assertIsNone(second.next_offset)
+            self.assertEqual([h.document_id for h in first.hits + second.hits],
+                             [rows[i-1]["doc_id"] for i in (10, 2, 1, 3)])
+            self.assertEqual(engine.search(Query(text, sort="newest")).hits[0].document_id,
+                             rows[0]["doc_id"])
+
     def test_exact_proof_and_anchor_intersection_reduce_reads(self):
         class Meter(MemoryStore):
             def __init__(self):
