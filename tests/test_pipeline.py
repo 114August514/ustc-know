@@ -235,6 +235,33 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(h.search(q).total,sq.search(q).total)
         self.assertEqual(h.document(rows[0]["doc_id"])["body"],rows[0]["content_text"])
 
+    def test_release_gate_and_immutable_receipt(self):
+        from dataclasses import asdict
+        from ustc_know.pipeline.release import release_payload,publish_release
+        from ustc_know.pipeline.batch import Receipt
+        s=self.snapshot([record(1)])
+        m=verify_snapshot(s);run=Run.new(m)
+        store=MemoryStore()
+        hb=publish(store,run,s,posting_rows(s))
+        receipt=Receipt(1,m["corpus_sha256"])
+        stats={"snapshot_id":s.name,"documents":1,"groups":1,"mr":True,"spark":True,"hive":True}
+        sq={"snapshot_id":s.name,"document_count":1,"verified":True}
+        parity={"snapshot_id":s.name,"complete_id_sets":True,"queries":1}
+        good=release_payload(run,m,receipt,stats,hb,sq,parity)
+        target=publish_release(self.root/"releases",good)
+        self.assertEqual(json.loads(target.read_text()),good)
+        with self.assertRaises(FileExistsError):
+            publish_release(self.root/"releases",good)
+        for bad in (dict(stats,hive=False),dict(stats,snapshot_id="wrong")):
+            with self.assertRaises(ValueError):
+                release_payload(run,m,receipt,bad,hb,sq,parity)
+        with self.assertRaises(ValueError):
+            release_payload(run,m,Receipt(1,"bad"),stats,hb,sq,parity)
+        with self.assertRaises(ValueError):
+            release_payload(run,m,receipt,stats,hb,sq,dict(parity,complete_id_sets=False))
+        with self.assertRaises(ValueError):
+            release_payload(Run.new(m),m,receipt,stats,hb,sq,parity)
+
     def test_wrong_high_df_cannot_publish(self):
         rows=[dict(record(i),title="needle") for i in range(1025)]
         s=self.snapshot(rows);m=verify_snapshot(s);store=MemoryStore()
