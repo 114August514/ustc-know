@@ -45,3 +45,4 @@ See [FastAPI and Pydantic contract](docs/V2_API.md) for the loopback-only operat
 
 - [V2 API contract](docs/V2_API.md) — snapshot-bound FastAPI/Pydantic API and serving gate.
 - [V2 IR evaluation](docs/V2_IR_EVALUATION.md) — TREC/ir_measures, Silver/Gold separation, and SQLite/HBase baseline results.
+- [AI Judgment Pipeline v1](docs/AI_JUDGMENT_PIPELINE.md) — offline permission gate, append-only judgment events, evidence replay, and trust boundaries.
