@@ -76,6 +76,7 @@ def read_qrels(path,queries,*,strict_design=False):
         if q["kind"]=="retrieval" and not positive[q["qid"]]:
             raise ValueError(f"retrieval query lacks a positive qrel: {q['qid']}")
     if strict_design:
+        # Reuse across queries in one split is valid; only cross-split reuse leaks.
         split_by_doc={}
         for q in qrels:
             split=qids[q.query_id]["split"]

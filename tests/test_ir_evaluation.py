@@ -64,6 +64,20 @@ class IREvaluationTests(unittest.TestCase):
         with self.assertRaises(ValueError):read_qrels(bad,queries)
         bad.write_text(f"dev-known-1 0 {self.ids[0]} 3\nheld-policy-1 0 {self.ids[0]} 2\n")
         with self.assertRaises(ValueError):read_qrels(bad,queries,strict_design=True)
+    def test_qrels_allow_same_document_reuse_within_split_only(self):
+        dev_second=dict(self.queries[0],qid="dev-known-2",group_id="doc-a2")
+        queries=[self.queries[0],dev_second,self.queries[2]]
+        path=self.root/"same-split-qrels.txt"
+        path.write_text(f"dev-known-1 0 {self.ids[0]} 3\n"
+                        f"dev-known-2 0 {self.ids[0]} 2\n"
+                        f"held-policy-1 0 {self.ids[1]} 3\n")
+        self.assertEqual(len(read_qrels(path,queries,strict_design=True)),3)
+        path.write_text(f"dev-known-1 0 {self.ids[0]} 3\n"
+                        f"dev-known-2 0 {self.ids[0]} 2\n"
+                        f"held-policy-1 0 {self.ids[0]} 3\n")
+        with self.assertRaises(ValueError):
+            read_qrels(path,queries,strict_design=True)
+
     def test_queries_reject_split_leakage_and_invalid_filters(self):
         bad=self.root/"bad.jsonl"
         bad.write_text(json.dumps(self.queries[0])+"\n"+

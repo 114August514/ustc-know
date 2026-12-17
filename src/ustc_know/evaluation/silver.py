@@ -11,7 +11,7 @@ from ustc_know.retrieval.analyzer import normalize
 from ustc_know.retrieval.policy import valid_date
 from .ir import read_queries,read_qrels
 
-GENERATOR_VERSION="silver-rules-13"
+GENERATOR_VERSION="silver-rules-14"
 POLICY_WORDS=("办法","规定","通知","细则","条例","实施","申请","管理","资助","奖学金","报销","选课","毕业","学籍")
 ORAL_ALIASES=[
     # Query, title aliases, allowed sources, strong body-only evidence.
@@ -26,6 +26,11 @@ ORAL_ALIASES=[
     ("转专业",("专业调整","转专业","转院系","专业转换"),None,()),
     ("成绩证明",("成绩单办理","成绩单","成绩证明"),{"arch","gradschool"},()),
 ]
+
+def _available_in_split(document_id, split, assigned_splits):
+    """Allow a document to support multiple queries in one split only."""
+    return assigned_splits.get(document_id) in (None, split)
+
 
 def _clean_title(value):
     return " ".join(value.replace("\u00a0"," ").split()).strip()
@@ -148,9 +153,13 @@ def build_silver_dataset(snapshot,knowledge_path,output):
     # body-only labels are restricted to a small set of auditable policy
     # phrases/guide sections, never arbitrary substring occurrence.
     for term,aliases,allowed_sources,body_rules in ORAL_ALIASES:
+        i=sum(q["family"]=="oral_synonym" for q in queries)
+        split="dev" if i<6 else "held_out"
         candidates=[]
         for r in public.values():
-            if r["document_id"] in used:continue
+            # A document may support several intents in the same split.
+            # Only cross-split reuse would leak qrel documents into Held-Out.
+            if not _available_in_split(r["document_id"],split,used):continue
             if allowed_sources is not None and r["source_id"] not in allowed_sources:continue
             title=r["title"].casefold()
             matched=[a for a in aliases if a.casefold() in title]
@@ -176,8 +185,7 @@ def build_silver_dataset(snapshot,knowledge_path,output):
             exact=term.casefold() in r["title"].casefold()
             grade=3 if exact else 2
             grades.append((r["document_id"],grade,method))
-        i=sum(q["family"]=="oral_synonym" for q in queries)
-        add("oral_synonym","oral-"+term,term,grades,"dev" if i<6 else "held_out")
+        add("oral_synonym","oral-"+term,term,grades,split)
 
     # Multi-condition: use a specific application-form query and a source
     # filter. Only title-anchored application forms are judged relevant; a
@@ -190,7 +198,7 @@ def build_silver_dataset(snapshot,knowledge_path,output):
     for source,all_items in sorted(by_source.items(),key=lambda x:(-len(x[1]),x[0])):
         if count==10:break
         split="dev" if count<6 else "held_out"
-        items=[r for r in all_items if r["document_id"] not in used or used[r["document_id"]]==split]
+        items=[r for r in all_items if _available_in_split(r["document_id"],split,used)]
         if not items:continue
         items=sorted(items,key=lambda r:(r["title"],r["document_id"]))[:50]
         grades=[(r["document_id"],3,"application_form_title_match") for r in items]
@@ -211,7 +219,7 @@ def build_silver_dataset(snapshot,knowledge_path,output):
     queries_path.write_text("".join(json.dumps(x,ensure_ascii=False,sort_keys=True)+"\n" for x in queries),encoding="utf-8")
     qrels_path.write_text("".join(f"{qid} 0 {doc_id} {grade}\n" for qid,doc_id,grade in sorted(qrels)),encoding="utf-8")
     prov_path.write_text("".join(json.dumps(x,ensure_ascii=False,sort_keys=True)+"\n" for x in provenance),encoding="utf-8")
-    metadata={"dataset_id":"ustc-campus-silver-60-v13","judgment_type":"silver",
+    metadata={"dataset_id":"ustc-campus-silver-60-v14","judgment_type":"silver",
         "judgment_method":"deterministic public-title and curated policy-section/source/date-family rules; not human or LLM relevance judgments",
         "generator_version":GENERATOR_VERSION,"snapshot_id":manifest["snapshot_id"],
         "corpus_sha256":manifest["corpus_sha256"],"query_count":len(queries),
@@ -222,7 +230,8 @@ def build_silver_dataset(snapshot,knowledge_path,output):
         "qrel_count":len(qrels),"restricted_source_documents_excluded":True,
         "limitations":["Silver labels are heuristic proxies, not human ground truth.",
             "Held-Out is not an unbiased human test set because queries/qrels are auto-generated.",
-            "Review query/qrels privacy and correctness before any Git commit or release decision."]}
+            "Review query/qrels privacy and correctness before any Git commit or release decision.",
+            "The multi-condition family reuses the lexical query 申请表 across splits; Held-Out tests source/filter combinations, not lexical generalization."]}
     (output/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2,sort_keys=True)+"\n",encoding="utf-8")
     checked=read_queries(queries_path,strict_design=True)
     read_qrels(qrels_path,checked,strict_design=True)

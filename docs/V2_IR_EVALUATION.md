@@ -15,33 +15,41 @@ Generate the current dataset:
     uv sync --locked --extra eval
     python scripts/build_ir_silver.py \
       --snapshot data/snapshots/full/SNAPSHOT_ID \
-      --knowledge data/knowledge/full/SNAPSHOT_ID/knowledge-1.json \
+      --knowledge data/knowledge/full/SNAPSHOT_ID/knowledge-8.json \
       --output data/ir-eval/silver-60
 
-Current generator version: silver-rules-13. Dataset ID:
-ustc-campus-silver-60-v13. It contains 60 queries (36 Dev / 24 Held-Out),
-ten per family and a fixed 6/4 split within each family. It has 271 qrel
-entries: grade 1 = 10, grade 2 = 84, grade 3 = 177. The qrel family counts
-are known-target 10, policy-question 10, oral-synonym 115, recency 20 and
+Current generator version: silver-rules-14. Dataset ID:
+ustc-campus-silver-60-v14. It contains 60 queries (36 Dev / 24 Held-Out),
+ten per family and a fixed 6/4 split within each family. It has 280 qrel
+entries: grade 1 = 10, grade 2 = 93, grade 3 = 177. The qrel family counts
+are known-target 10, policy-question 10, oral-synonym 124, recency 20 and
 multi-condition 116. The ten no-answer queries have no qrels.
 
 The generator excludes restricted and knowledge-excluded documents. It uses
 retrieval's own document-deduplication key (source_id, normalized title,
 body_sha256) and keeps the same canonical dated representative the backends
-would return. Recency labels use valid publication dates (not future-dated or
+would return. A document may support multiple queries within the same split;
+only cross-split qrel reuse is forbidden. This avoids suppressing valid
+query-specific evidence merely because the document was already judged for
+another query in the same split. Recency labels use valid publication dates (not future-dated or
 otherwise invalid metadata), six distinct dated document families, exact
 quoted family-title queries and source/format filters. Oral-synonym labels
 use explicit title aliases; the only body-only labels are curated GPA guide
-sections and course-withdrawal policy phrases. Multi-condition labels are
+sections and course-withdrawal policy phrases. Some synonym queries also use
+explicit source allowlists; candidates outside those sources or without the
+curated evidence remain unjudged, not irrelevant. Multi-condition labels are
 title-anchored 申请表 attachments with a source filter. Generic body
 substring matches are not accepted as relevance evidence.
 
 **Validity limitation:** this is heuristic Silver, not human or LLM Gold.
 Policy queries are intentionally easy because their wording is derived from
-policy titles. The Held-Out split prevents query-family/document leakage, but
-it is not an unbiased human test set because query and qrel generation are
-automatic. Do not use these scores alone to claim product relevance quality,
-and do not tune against Held-Out.
+policy titles. The multi-condition family uses the same lexical query text
+`申请表` in both splits with different source/attachment filters; its Held-Out
+slice tests source/filter generalization, not unseen query-language
+generalization. Query groups and qrel documents remain split-isolated,
+but this is not an unbiased human test set because query and qrel generation
+are automatic. Do not use these scores alone to claim product relevance
+quality, and do not tune against Held-Out.
 
 TREC qrels contain only judged documents. A document missing from qrels is
 unjudged, not implicitly irrelevant. This is why Judged@50 is reported beside
@@ -117,9 +125,9 @@ qid, document ID and an empty relevance cell. It is an annotation input, not
 qrels until grades are reviewed and converted to standard TREC qrels. Keep
 both files local until privacy and relevance review.
 
-## Current v13 baseline (2026-12-17)
+## Current v14 baseline (2026-12-17)
 
-Dataset ID: ustc-campus-silver-60-v13.
+Dataset ID: ustc-campus-silver-60-v14.
 
 Snapshot:
 ba39fd4d73edc3f2fba627d9007f842512820e9c55293a7ef80ac361b695a4e7
@@ -127,14 +135,21 @@ ba39fd4d73edc3f2fba627d9007f842512820e9c55293a7ef80ac361b695a4e7
 Corpus digest:
 14c98e6613fce1e8e0bd68e2ae957121856a7f22ae2526063f7ce70f77ec2709
 
-Both backends used the same 60 queries, 271 qrel entries, snapshot and top-50
-protocol. HBase was a fresh standalone HBase 2.6.7 loopback table with 8,169
-documents, 365,742 terms and 5,387,632 postings.
+Both backends used the same 60 queries, 280 qrel entries, snapshot and top-50
+protocol. The v14 correction adds nine grade-2 same-split judgments to the
+`退课` Dev query; query text, filters, run files and candidate-set parity are
+unchanged from v13. Metric changes below reflect corrected qrel coverage, not
+a retrieval-code or ranking improvement. The HBase run was produced by the
+previously completed standalone HBase 2.6.7 loopback benchmark over 8,169
+documents, 365,742 terms and 5,387,632 postings. Because v14 leaves all 60
+queries and filters byte-for-byte unchanged, the saved SQLite/HBase runs and
+60/60 candidate-set parity evidence were reused; metrics were recomputed
+offline against v14 qrels, without rerunning HBase.
 
 | Backend / split | nDCG@10 | RR(rel=2)@10 | Recall@50 | Judged@50 | Top-5 stale rate |
 |---|---:|---:|---:|---:|---:|
-| SQLite Dev | 0.926 | 0.957 | 0.989 | 0.492 | 0.083 |
-| HBase Dev | 0.919 | 0.933 | 0.989 | 0.492 | 0.083 |
+| SQLite Dev | 0.936 | 0.957 | 0.989 | 0.499 | 0.082 |
+| HBase Dev | 0.937 | 0.933 | 0.989 | 0.499 | 0.080 |
 | SQLite Held-Out | 0.923 | 0.942 | 1.000 | 0.471 | 0.078 |
 | HBase Held-Out | 0.942 | 0.963 | 1.000 | 0.471 | 0.082 |
 
@@ -142,12 +157,29 @@ documents, 365,742 terms and 5,387,632 postings.
 
 | Query family | Dev SQLite | Dev HBase | Held-Out SQLite | Held-Out HBase |
 |---|---:|---:|---:|---:|
-| Known target | 0.938 | 0.877 | 0.908 | 1.000 |
+| Known target | 0.939 | 0.877 | 0.908 | 1.000 |
 | Policy question | 1.000 | 1.000 | 1.000 | 1.000 |
-| Oral synonym | 0.742 | 0.829 | 0.707 | 0.711 |
+| Oral synonym | 0.793 | 0.919 | 0.707 | 0.711 |
 | Recency/version | 1.000 | 1.000 | 1.000 | 1.000 |
 | Multi-condition | 0.949 | 0.888 | 1.000 | 1.000 |
 | No answer | 0 nonempty | 0 nonempty | 0 nonempty | 0 nonempty |
+
+### Held-Out family diagnostics (SQLite / HBase)
+
+| Query family | nDCG@10 | RR(rel=2)@10 | Recall@50 | Judged@50 |
+|---|---:|---:|---:|---:|
+| Known target | 0.908 / 1.000 | 0.875 / 1.000 | 1.000 / 1.000 | 0.688 |
+| Policy question | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 1.000 | 0.053 |
+| Oral synonym | 0.707 / 0.711 | 0.833 / 0.813 | 1.000 / 1.000 | 0.205 |
+| Recency/version | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 1.000 | 0.550 |
+| Multi-condition | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 1.000 | 0.858 |
+
+The policy-question slice illustrates why nDCG must be read with Judged@50: its
+Held-Out nDCG is 1.0, but each query has only one title-derived qrel and the
+family Judged@50 is just 5.3%. The oral-synonym family is also underjudged;
+source allowlists and curated evidence rules leave plausible cross-source
+results unjudged. These are annotation-coverage limits, not proof that every
+unjudged result is irrelevant.
 
 The recency family now uses six true dated version families after duplicate
 content is collapsed. For all six, the current version ranks ahead of the
@@ -167,7 +199,7 @@ ranking order. The top-20 union of SQLite and HBase runs contains 602
 candidates across 50 nonempty query runs; the blind TSV and system/rank audit
 remain local-only.
 
-Overall Judged@50 is 49.2% Dev and 47.1% Held-Out. More than half of returned
+Overall Judged@50 is 49.9% Dev and 47.1% Held-Out. More than half of returned
 documents therefore remain unjudged in parts of the benchmark. No-answer
 nonempty rate was 0/10 for both backends. These results are a reproducible
 Silver baseline, not human relevance quality or a release gate. Gold
