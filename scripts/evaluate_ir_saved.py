@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from ustc_know.corpus.snapshot import verify_snapshot
-from ustc_know.evaluation.ir import load_dataset
+from ustc_know.evaluation.ir import load_dataset, load_diagnostic_dataset
 from ustc_know.evaluation.saved import score_saved_run
 
 
@@ -14,6 +14,7 @@ def main():
     parser.add_argument("--queries", type=Path, required=True)
     parser.add_argument("--qrels", type=Path, required=True)
     parser.add_argument("--dataset-metadata", type=Path, required=True)
+    parser.add_argument("--protocol", choices=("silver_v14_legacy", "diagnostic_v1"), default="silver_v14_legacy")
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--run-manifest", type=Path)
     parser.add_argument("--report-out", type=Path, required=True)
@@ -21,7 +22,8 @@ def main():
 
     manifest = verify_snapshot(args.snapshot)
     try:
-        dataset = load_dataset(manifest, args.queries, args.qrels, args.dataset_metadata)
+        loader = load_dataset if args.protocol == "silver_v14_legacy" else load_diagnostic_dataset
+        dataset = loader(manifest, args.queries, args.qrels, args.dataset_metadata)
         run_manifest = args.run_manifest or Path(str(args.run) + ".manifest.json")
         report = score_saved_run(dataset, run_path=args.run, run_manifest_path=run_manifest,
                                  report_path=args.report_out)

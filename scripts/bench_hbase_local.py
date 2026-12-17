@@ -116,6 +116,7 @@ def main():
     p.add_argument("--ir-queries",type=Path)
     p.add_argument("--ir-qrels",type=Path)
     p.add_argument("--ir-metadata",type=Path)
+    p.add_argument("--ir-protocol",choices=("silver_v14_legacy","diagnostic_v1"),default="silver_v14_legacy")
     p.add_argument("--ir-run-out",type=Path)
     p.add_argument("--ir-report-out",type=Path)
     p.add_argument("--extra-query",action="append",default=[],
@@ -124,11 +125,15 @@ def main():
     ir_args=(args.ir_queries,args.ir_qrels,args.ir_metadata,args.ir_run_out,args.ir_report_out)
     if any(ir_args) and not all(ir_args):
         p.error("all five --ir-* arguments are required together")
+    if args.ir_protocol!="silver_v14_legacy" and not args.ir_queries:
+        p.error("--ir-protocol requires the complete --ir-* dataset arguments")
     m=verify_snapshot(args.snapshot)
     if args.ir_queries:
-        from ustc_know.evaluation.ir import load_dataset,evaluate_dataset,compare_candidate_sets
+        from ustc_know.evaluation.ir import (load_dataset,load_diagnostic_dataset,
+            evaluate_dataset,compare_candidate_sets)
         try:
-            dataset=load_dataset(m,args.ir_queries,args.ir_qrels,args.ir_metadata)
+            loader=load_dataset if args.ir_protocol=="silver_v14_legacy" else load_diagnostic_dataset
+            dataset=loader(m,args.ir_queries,args.ir_qrels,args.ir_metadata)
         except ValueError as exc:
             p.error(str(exc))
     runtime=args.runtime.resolve();root=args.root.resolve();base=args.port_base

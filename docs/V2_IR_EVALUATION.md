@@ -83,6 +83,28 @@ The sidecar records the code revision available at execution time. If the
 working tree was modified, that fact is recorded explicitly; a revision hash
 alone must not be interpreted as identifying uncommitted source changes.
 
+### Explicit diagnostic protocol
+
+`silver_v14_legacy` remains the default and keeps the original strict v14
+loader: 60-query design, positive qrels for every retrieval query, and
+cross-split document isolation. Do not weaken it to import new judgment data.
+
+For exploratory pools and future AI judgments, an explicitly fingerprinted
+`diagnostic_v1` dataset can instead be loaded with `--protocol diagnostic_v1`
+on `evaluate_ir.py` or `evaluate_ir_saved.py` (and `--ir-protocol` in the
+standalone HBase harness). It permits zero-only retrieval queries, queries
+with no qrel rows, and document reuse across Dev/Held-Out. It still rejects
+qrels for no-answer queries, duplicate query/document pairs, unknown qids,
+invalid document IDs and grades outside 0–3.
+
+A qrel row with grade 0 is a judged irrelevant pair; no qrel row means
+unjudged. Reports expose positive-qrel, zero-only and unjudged query counts,
+and list/count cross-split document reuse. nDCG, RR and Recall are unavailable
+for a slice with no positive judgments; `Judged@50` remains a separate coverage
+measure. Cross-split reuse is a diagnostic warning, not a Gold holdout claim.
+This protocol is a data-loading and scoring boundary only: it does not create
+judgment events, authorize model processing, or promote AI labels to Gold.
+
 ### Labeling rules
 
 The generator excludes restricted and knowledge-excluded documents. It uses

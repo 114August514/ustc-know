@@ -20,6 +20,8 @@ DOCID_RE=re.compile(r"^[0-9a-f]{16}$")
 FAMILIES={"known_target","policy_question","oral_synonym","recency","multi_condition","no_answer"}
 FILTERS={"source_id","department_type","format","year","attachments_only","sort"}
 JUDGMENT_TYPES=("silver","gold","mixed")
+DIAGNOSTIC_JUDGMENT_TYPES=("silver","ai_single_judge","ai_verified","human_calibrated","gold")
+EVALUATION_PROTOCOLS=("silver_v14_legacy","diagnostic_v1")
 
 def read_queries(path,*,strict_design=False):
     return _parse_queries(Path(path).read_text(encoding="utf-8"),strict_design=strict_design)
@@ -63,11 +65,16 @@ def _parse_queries(text,*,strict_design):
                 raise ValueError(f"strict benchmark requires 6 Dev / 4 Held-Out for {family}")
     return rows
 
-def read_qrels(path,queries,*,strict_design=False):
-    """Read canonical four-column TREC qrels and enforce 0..3 grades."""
-    return _parse_qrels(Path(path).read_text(encoding="utf-8"),queries,strict_design=strict_design)
+def read_qrels(path,queries,*,strict_design=False,protocol="silver_v14_legacy"):
+    """Read canonical TREC qrels under an explicit, versioned protocol."""
+    return _parse_qrels(Path(path).read_text(encoding="utf-8"),queries,
+                        strict_design=strict_design,protocol=protocol)
 
-def _parse_qrels(text,queries,*,strict_design):
+def _parse_qrels(text,queries,*,strict_design,protocol="silver_v14_legacy"):
+    if protocol not in EVALUATION_PROTOCOLS:
+        raise ValueError("unknown evaluation protocol")
+    if protocol=="diagnostic_v1" and strict_design:
+        raise ValueError("diagnostic_v1 cannot use legacy strict-design validation")
     qids={q["qid"]:q for q in queries}
     from ir_measures import read_trec_qrels
     qrels=list(read_trec_qrels(StringIO(text)))
@@ -81,9 +88,10 @@ def _parse_qrels(text,queries,*,strict_design):
         if key in seen:raise ValueError("duplicate qrel")
         seen.add(key)
         if q.relevance>0:positive[q.query_id]+=1
-    for q in queries:
-        if q["kind"]=="retrieval" and not positive[q["qid"]]:
-            raise ValueError(f"retrieval query lacks a positive qrel: {q['qid']}")
+    if protocol=="silver_v14_legacy":
+        for q in queries:
+            if q["kind"]=="retrieval" and not positive[q["qid"]]:
+                raise ValueError(f"retrieval query lacks a positive qrel: {q['qid']}")
     if strict_design:
         # Reuse across queries in one split is valid; only cross-split reuse leaks.
         split_by_doc={}
@@ -132,7 +140,51 @@ def load_dataset(manifest, queries_path, qrels_path, metadata_path):
     for key, expected in (("query_count", len(queries)), ("qrel_count", len(qrels))):
         if type(metadata.get(key)) is not int or metadata[key] != expected:
             raise ValueError(f"{key} mismatch against dataset metadata")
-    return VerifiedDataset(queries, qrels, metadata)
+    return VerifiedDataset(queries, qrels, metadata, protocol="silver_v14_legacy")
+
+
+def load_diagnostic_dataset(manifest, queries_path, qrels_path, metadata_path):
+    """Load a fingerprinted diagnostic dataset without legacy split/positive rules."""
+    metadata=json.loads(Path(metadata_path).read_text(encoding="utf-8"))
+    if not isinstance(metadata,dict) or any(
+        metadata.get(key)!=manifest[key] for key in ("snapshot_id","corpus_sha256")
+    ):
+        raise ValueError("dataset metadata does not match the verified snapshot")
+    if metadata.get("evaluation_protocol")!="diagnostic_v1":
+        raise ValueError("diagnostic datasets must explicitly declare diagnostic_v1")
+    if not isinstance(metadata.get("dataset_id"),str) or not metadata["dataset_id"].strip():
+        raise ValueError("missing dataset_id")
+    if metadata.get("judgment_type") not in DIAGNOSTIC_JUDGMENT_TYPES:
+        raise ValueError("invalid diagnostic judgment type")
+    queries_text=Path(queries_path).read_text(encoding="utf-8")
+    qrels_text=Path(qrels_path).read_text(encoding="utf-8")
+    for key,actual in input_fingerprints(queries_text,qrels_text).items():
+        if key not in metadata:
+            raise ValueError(f"missing {key}; regenerate the dataset with fingerprints")
+        if metadata[key]!=actual:
+            raise ValueError(f"{key} mismatch against dataset metadata")
+    queries=_parse_queries(queries_text,strict_design=False)
+    qrels=_parse_qrels(qrels_text,queries,strict_design=False,protocol="diagnostic_v1")
+    for key,expected in (("query_count",len(queries)),("qrel_count",len(qrels))):
+        if type(metadata.get(key)) is not int or metadata[key]!=expected:
+            raise ValueError(f"{key} mismatch against dataset metadata")
+    return VerifiedDataset(queries,qrels,metadata,protocol="diagnostic_v1")
+
+
+def diagnostic_audit(queries,qrels):
+    """Expose cross-split document reuse and judgment coverage for diagnostics."""
+    query_by_id={q["qid"]:q for q in queries}
+    splits=defaultdict(set);judged=set();positive=set()
+    for q in qrels:
+        judged.add(q.query_id)
+        if q.relevance>0:positive.add(q.query_id)
+        splits[q.doc_id].add(query_by_id[q.query_id]["split"])
+    retrieval={q["qid"] for q in queries if q["kind"]=="retrieval"}
+    reused=sorted(docid for docid,doc_splits in splits.items() if len(doc_splits)>1)
+    return {"cross_split_document_reuse_count":len(reused),
+            "cross_split_document_reuse":reused,
+            "zero_only_queries":sorted((judged-positive)&retrieval),
+            "unjudged_queries":sorted(retrieval-judged)}
 
 
 def build_query(item,limit=50):
@@ -226,6 +278,8 @@ def evaluate_dataset(engine,dataset,*,backend,run_path,report_path,tag,top_k=50,
     fields={key:metadata[key] for key in ("dataset_id","corpus_sha256","queries_sha256","qrels_sha256")}
     fields.update({"evaluation_protocol":protocol,"query_plan_version":QUERY_PLAN_VERSION,
                    "analyzer_version":ANALYZER_VERSION})
+    if protocol=="diagnostic_v1":
+        fields["diagnostic_audit"]=diagnostic_audit(dataset.queries,dataset.qrels)
     if candidate_set_parity is not None:
         fields["candidate_set_parity"]=candidate_set_parity
     if run_manifest_path is None:
@@ -348,7 +402,9 @@ def _evaluate(engine,*,snapshot_id,backend,queries,qrels,run_path,report_path,ta
     if (engine.context.snapshot_id,engine.context.backend)!=(snapshot_id,backend):
         raise ValueError("evaluation backend/snapshot mismatch")
     if type(top_k) is not int or not 50<=top_k<=100:raise ValueError("top_k must be 50..100")
-    if judgment_type not in JUDGMENT_TYPES:raise ValueError("invalid judgment type")
+    protocol=(report_fields or {}).get("evaluation_protocol","silver_v14_legacy")
+    allowed=DIAGNOSTIC_JUDGMENT_TYPES if protocol=="diagnostic_v1" else JUDGMENT_TYPES
+    if judgment_type not in allowed:raise ValueError("invalid judgment type for evaluation protocol")
     run_rows=[];result_counts={};no_answer_totals={}
     for item in queries:
         result=engine.search(build_query(item,top_k))

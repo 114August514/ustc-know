@@ -7,7 +7,8 @@ from test_snapshot import record
 from ustc_know.corpus.snapshot import build_snapshot,verify_snapshot
 from ustc_know.retrieval.sqlite import build_index,SQLiteRetrieval
 from ustc_know.evaluation.ir import (read_queries,read_qrels,evaluate,evaluate_dataset,pool_runs,
-    compare_candidate_sets,VerifiedDataset,input_fingerprints,score_run_rows)
+    compare_candidate_sets,VerifiedDataset,input_fingerprints,score_run_rows,
+    load_diagnostic_dataset,diagnostic_audit)
 from ustc_know.evaluation.saved import score_saved_run
 
 class IREvaluationTests(unittest.TestCase):
@@ -112,6 +113,71 @@ class IREvaluationTests(unittest.TestCase):
         self.assertEqual(metrics["held_out"]["unjudged_queries"],1)
         self.assertTrue(metrics["held_out"]["metrics_unavailable"])
         self.assertEqual(metrics["dev"]["nDCG@10"],0.0)
+
+    def _diagnostic_dataset(self):
+        queries=[
+            dict(qid="dev-zero",split="dev",family="policy_question",group_id="zero-a",
+                kind="retrieval",query="转专业申请办法",filters={},as_of="2026-12-17"),
+            dict(qid="dev-unjudged",split="dev",family="oral_synonym",group_id="unjudged-a",
+                kind="retrieval",query="zzqzxvnonexistentterm",filters={},as_of="2026-12-17"),
+            dict(qid="held-positive",split="held_out",family="known_target",group_id="positive-b",
+                kind="retrieval",query="转专业申请办法",filters={},as_of="2026-12-17"),
+            dict(qid="dev-negative",split="dev",family="no_answer",group_id="negative-c",
+                kind="no_answer",query="zzqzxvnonexistentterm",filters={},as_of="2026-12-17"),
+        ]
+        query_path=self.root/"diagnostic-queries.jsonl"
+        query_path.write_text("".join(json.dumps(q,ensure_ascii=False)+"\n" for q in queries),encoding="utf-8")
+        qrels_path=self.root/"diagnostic-qrels.txt"
+        qrels_path.write_text(f"dev-zero 0 {self.ids[0]} 0\nheld-positive 0 {self.ids[0]} 2\n",encoding="utf-8")
+        query_text=query_path.read_text(encoding="utf-8")
+        qrels_text=qrels_path.read_text(encoding="utf-8")
+        metadata={"dataset_id":"synthetic-diagnostic-v1","snapshot_id":self.snapshot.name,
+            "corpus_sha256":self.manifest["corpus_sha256"],"evaluation_protocol":"diagnostic_v1",
+            "judgment_type":"silver",**input_fingerprints(query_text,qrels_text),
+            "query_count":len(queries),"qrel_count":2}
+        metadata_path=self.root/"diagnostic-metadata.json"
+        metadata_path.write_text(json.dumps(metadata),encoding="utf-8")
+        dataset=load_diagnostic_dataset(self.manifest,query_path,qrels_path,metadata_path)
+        return dataset,query_path,qrels_path,metadata_path
+
+    def test_diagnostic_v1_allows_zero_unjudged_and_cross_split_reuse(self):
+        dataset,query_path,qrels_path,metadata_path=self._diagnostic_dataset()
+        with self.assertRaisesRegex(ValueError,"lacks a positive"):
+            read_qrels(qrels_path,dataset.queries)
+        self.assertEqual(len(dataset.qrels),2)
+        audit=diagnostic_audit(dataset.queries,dataset.qrels)
+        self.assertEqual(audit["cross_split_document_reuse_count"],1)
+        self.assertEqual(audit["cross_split_document_reuse"],[self.ids[0]])
+        self.assertEqual(audit["zero_only_queries"],["dev-zero"])
+        self.assertEqual(audit["unjudged_queries"],["dev-unjudged"])
+        self.assertEqual(dataset.protocol,"diagnostic_v1")
+        bad=self.root/"diagnostic-no-answer-qrel.txt"
+        bad.write_text(f"dev-negative 0 {self.ids[0]} 0\n",encoding="utf-8")
+        with self.assertRaisesRegex(ValueError,"no-answer query"):
+            read_qrels(bad,dataset.queries,protocol="diagnostic_v1")
+
+    def test_diagnostic_v1_live_and_saved_scoring_preserve_missingness(self):
+        dataset,_,_,_=self._diagnostic_dataset()
+        run=self.root/"diagnostic.run"
+        live=evaluate_dataset(self.engine,dataset,backend="sqlite",run_path=run,
+            report_path=self.root/"diagnostic-live.json",tag="diag_sqlite")
+        self.assertFalse(live["strict_design"])
+        self.assertEqual(live["diagnostic_audit"]["cross_split_document_reuse_count"],1)
+        self.assertTrue(live["metrics"]["dev"]["metrics_unavailable"])
+        self.assertEqual(live["metrics"]["dev"]["zero_only_queries"],1)
+        self.assertEqual(live["metrics"]["dev"]["unjudged_queries"],1)
+        saved=score_saved_run(dataset,run_path=run,run_manifest_path=Path(str(run)+".manifest.json"),
+            report_path=self.root/"diagnostic-saved.json")
+        self.assertEqual(saved["metrics"],live["metrics"])
+        self.assertEqual(saved["diagnostic_audit"],live["diagnostic_audit"])
+        self.assertEqual(saved["evaluation_protocol"],"diagnostic_v1")
+
+    def test_diagnostic_v1_accepts_an_empty_qrels_file(self):
+        queries=[self.queries[0]]
+        empty=self.root/"empty-qrels.txt";empty.write_text("",encoding="utf-8")
+        self.assertEqual(read_qrels(empty,queries,protocol="diagnostic_v1"),[])
+        with self.assertRaisesRegex(ValueError,"lacks a positive"):
+            read_qrels(empty,queries)
 
     def test_context_and_qrels_fail_closed(self):
         queries=read_queries(self.query_path)

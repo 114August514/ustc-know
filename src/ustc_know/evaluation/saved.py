@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ustc_know.corpus.snapshot import digest
-from ustc_know.evaluation.ir import DOCID_RE, score_run_rows
+from ustc_know.evaluation.ir import DOCID_RE, diagnostic_audit, score_run_rows
 
 TAG_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -189,6 +189,8 @@ def score_saved_run(dataset, *, run_path, run_manifest_path, report_path):
             "manifest_sha256": digest(manifest_path.read_bytes()),
         },
     }
+    if getattr(dataset,"protocol","silver_v14_legacy")=="diagnostic_v1":
+        report["diagnostic_audit"]=diagnostic_audit(dataset.queries,dataset.qrels)
     target = Path(report_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
