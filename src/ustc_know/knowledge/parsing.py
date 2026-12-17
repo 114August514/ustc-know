@@ -7,6 +7,7 @@ try:
 except ImportError:
     resource=None
 from .evidence import clean
+from .sandbox import office_sandbox
 
 @dataclass(frozen=True)
 class Budget:
@@ -220,16 +221,7 @@ def _legacy_text(path,fmt,budget):
         work=Path(directory)/"work";work.mkdir();(work/"home").mkdir()
         copy=work/("input."+fmt);shutil.copyfile(path,copy)
         args=[binary,"-m","UTF-8.txt", "/work/"+copy.name]
-        command=[sandbox,"--unshare-all","--die-with-parent","--new-session",
-                 "--ro-bind","/usr","/usr","--ro-bind","/etc","/etc"]
-        for mount in ("/lib","/lib64","/bin"):
-            if os.path.islink(mount):command.extend(["--symlink",os.readlink(mount),mount])
-            elif Path(mount).exists():command.extend(["--ro-bind",mount,mount])
-        command.extend(["--dev","/dev","--proc","/proc","--tmpfs","/tmp",
-            "--bind",str(work),"/work","--chdir","/work","--clearenv",
-            "--setenv","HOME","/work/home","--setenv","TMPDIR","/tmp",
-            "--setenv","PATH","/usr/bin:/bin","--setenv","DISPLAY","",
-            "--setenv","WAYLAND_DISPLAY","","--",*args])
+        command=office_sandbox(sandbox,work,args)
         result=subprocess.run(command,check=True,capture_output=True,text=True,
             encoding="utf-8",errors="replace",timeout=budget.seconds)
         collector=Collector(budget);collector.add(result.stdout)
@@ -256,16 +248,7 @@ def _legacy_office(path,fmt,budget,trusted_local=False):
         base=[binary,"-env:UserInstallation=file:///work/profile" if sandbox else "-env:UserInstallation="+(work/"profile").as_uri(),
               "--headless","--convert-to","pdf","--outdir","/work" if sandbox else str(work),str(copy) if not sandbox else "/work/"+copy.name]
         if sandbox:
-            command=[sandbox,"--unshare-all","--die-with-parent","--new-session",
-                     "--ro-bind","/usr","/usr","--ro-bind","/etc","/etc"]
-            for mount in ("/lib","/lib64","/bin"):
-                if os.path.islink(mount):command.extend(["--symlink",os.readlink(mount),mount])
-                elif Path(mount).exists():command.extend(["--ro-bind",mount,mount])
-            command.extend(["--dev","/dev","--proc","/proc","--tmpfs","/tmp",
-                "--bind",str(work),"/work","--chdir","/work","--clearenv",
-                "--setenv","HOME","/work/home","--setenv","TMPDIR","/tmp",
-                "--setenv","PATH","/usr/bin:/bin","--setenv","DISPLAY","",
-                "--setenv","WAYLAND_DISPLAY","","--",*base])
+            command=office_sandbox(sandbox,work,base)
         else:
             command=base
         previous_limit=None;previous_data=None

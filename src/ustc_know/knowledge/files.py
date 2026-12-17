@@ -1,7 +1,8 @@
-"""Explicit snapshot-bound local file inventory and atomic trusted-local preview."""
+"""Explicit snapshot-bound local file inventory and atomic sandboxed preview."""
 import hashlib,json,os,re,shutil,subprocess,tempfile,signal
 from pathlib import Path
 from ustc_know.corpus.snapshot import verify_snapshot,encoded,digest
+from .preview import OFFICE_FORMATS, PREVIEW_VERSION, converter, convert_preview
 
 
 def run_isolated(args,timeout):
@@ -58,33 +59,19 @@ class Files:
         p=resolve(self.root,rec)
         if p is None or p.stat().st_size!=entry["size"] or file_hash(p)!=entry["sha256"]:raise ValueError("local file changed")
         return p
-    def preview(self,key,cache,*,trusted_local=False,timeout=45):
+    def preview(self,key,cache,*,timeout=45):
+        if type(timeout) is not int or not 1<=timeout<=120:raise ValueError("invalid preview timeout")
         p=self.locate(key)
         if p is None:return None
         fmt=self.service.document(key)[0]["format"]
         if fmt=="pdf":return p
-        if fmt not in {"doc","docx","xls","xlsx","ppt","pptx"}:return None
-        if not trusted_local:raise ValueError("Office conversion requires explicitly trusted local file")
-        binary=shutil.which("libreoffice") or shutil.which("soffice")
-        if not binary:return None
+        if fmt not in OFFICE_FORMATS:return None
+        tools=converter()
+        if tools is None:return None
         sha=self.manifest["files"][key]["sha256"]
-        base=Path(cache)/self.context.snapshot_id/sha;base.mkdir(parents=True,exist_ok=True,mode=0o700)
-        target=base/"preview.pdf"
-        if target.exists():
-            with target.open("rb") as f:
-                if f.read(5)!=b"%PDF-":raise ValueError("invalid cached preview")
-            return target
-        with tempfile.TemporaryDirectory(prefix=".preview-",dir=base) as tmp:
-            tmp=Path(tmp);copy=tmp/("input."+fmt);shutil.copyfile(p,copy)
-            if file_hash(copy)!=sha:raise ValueError("file changed during copy")
-            run_isolated([binary,"-env:UserInstallation="+(tmp/"profile").as_uri(),"--headless","--convert-to","pdf","--outdir",str(tmp),str(copy)],timeout)
-            out=tmp/"input.pdf"
-            with out.open("rb") as f:
-                if f.read(5)!=b"%PDF-":raise ValueError("invalid converted preview")
-                os.fsync(f.fileno())
-            try:os.link(out,target)
-            except FileExistsError:pass
-        return target
+        fingerprint=digest(encoded({"policy":PREVIEW_VERSION,"format":fmt,"sha256":sha,"converter":tools[-1]}))
+        base=Path(cache)/self.context.snapshot_id/PREVIEW_VERSION/fingerprint
+        return convert_preview(p,fmt,base,sha,tools,timeout,run_isolated,file_hash)
 
 def build_inventory(snapshot,files_root,artifact_root):
     payload=inventory(snapshot,files_root)

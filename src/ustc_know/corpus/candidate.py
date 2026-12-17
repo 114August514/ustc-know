@@ -50,7 +50,7 @@ def to_raw(r: dict) -> dict:
 def parser_fingerprint() -> str:
     root = Path(__file__).resolve().parents[1]
     h = hashlib.sha256()
-    for name in ("knowledge/parsing.py", "knowledge/parse_worker.py", "knowledge/evidence.py", "knowledge/files.py"):
+    for name in ("knowledge/parsing.py", "knowledge/parse_worker.py", "knowledge/evidence.py", "knowledge/files.py", "knowledge/sandbox.py", "knowledge/preview.py"):
         h.update(name.encode("utf-8") + b"\0")
         h.update((root / name).read_bytes())
     return h.hexdigest()

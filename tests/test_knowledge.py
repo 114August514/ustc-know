@@ -107,16 +107,32 @@ class KnowledgeTests(unittest.TestCase):
         p=root/"cs"/(r["doc_id"]+".docx");p.write_bytes(raw)
         meta=inventory(s,root);files=Files(svc,root,meta)
         self.assertEqual(files.locate(r["doc_id"]),p)
-        with self.assertRaises(ValueError):files.preview(r["doc_id"],self.root/"cache")
-        class FakeConverter:
-            returncode=0
-            def __init__(self,args,**kw):
-                dest=Path(args[args.index("--outdir")+1]);(dest/"input.pdf").write_bytes(b"%PDF-1.4\nsynthetic")
-            def communicate(self,timeout=None):return (b"",b"")
-        with patch("ustc_know.knowledge.files.shutil.which",return_value="/mock/soffice"),patch("ustc_know.knowledge.files.subprocess.Popen",side_effect=FakeConverter):
+        from ustc_know.knowledge.preview import PREVIEW_VERSION
+        tools=("/usr/bin/soffice","/usr/bin/bwrap","/usr/bin/prlimit","synthetic version")
+        with patch("ustc_know.knowledge.files.converter",return_value=None):
+            self.assertIsNone(files.preview(r["doc_id"],self.root/"cache"))
+        commands=[]
+        def fake_run(args,timeout):
+            commands.append(args)
+            work=Path(args[args.index("--bind")+1])
+            (work/"input.pdf").write_bytes(b"%PDF-1.4\nsynthetic")
+        with patch("ustc_know.knowledge.files.converter",return_value=tools),patch("ustc_know.knowledge.files.run_isolated",side_effect=fake_run):
             with ThreadPoolExecutor(max_workers=4) as pool:
-                paths=list(pool.map(lambda _:files.preview(r["doc_id"],self.root/"cache",trusted_local=True),range(4)))
+                paths=list(pool.map(lambda _:files.preview(r["doc_id"],self.root/"cache"),range(4)))
             self.assertEqual(len(set(paths)),1);self.assertTrue(paths[0].read_bytes().startswith(b"%PDF-"))
+            self.assertIn(PREVIEW_VERSION,paths[0].parts)
+            self.assertEqual(len(commands),1)
+            command=commands[0]
+            self.assertIn("--unshare-all",command)
+            self.assertIn("--clearenv",command)
+            self.assertIn("--data=1073741824",command)
+            self.assertIn("--fsize=134217728",command)
+            idx=command.index("/input")
+            self.assertEqual(command[idx-2],"--ro-bind")
+            self.assertNotIn("/home",command)
+            self.assertNotIn("--share-net",command)
+            paths[0].write_bytes(b"not pdf")
+            with self.assertRaises(ValueError):files.preview(r["doc_id"],self.root/"cache")
         p.write_bytes(b"x"*len(raw))
         with self.assertRaises(ValueError):files.locate(r["doc_id"])
 

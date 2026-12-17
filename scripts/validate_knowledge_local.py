@@ -28,7 +28,7 @@ def preview_test(root):
         files=Files(svc,source,load_inventory(build_inventory(s,source,tmp/"knowledge"),m))
         start=time.perf_counter()
         with ThreadPoolExecutor(max_workers=4) as pool:
-            paths=list(pool.map(lambda _:files.preview(key,tmp/"previews",trusted_local=True),range(4)))
+            paths=list(pool.map(lambda _:files.preview(key,tmp/"previews"),range(4)))
         if paths[0] is None or len(set(paths))!=1 or not paths[0].read_bytes().startswith(b"%PDF-"):
             raise ValueError("actual preview failed")
         emit(preview="real_synthetic_docx",concurrent_requests=4,unique_results=1,seconds=round(time.perf_counter()-start,3))
