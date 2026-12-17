@@ -156,3 +156,69 @@ publication. The repeatable `--extra-query` option on `bench_hbase_local.py`
 adds plain-text probes to the representative live SQLite/HBase total and
 complete-ID-set parity workload; it does not modify the TREC 60-query dataset
 or its stored run artifacts.
+
+
+## Phase 06: query-3 live campus-service parity (2026-12-17)
+
+### Scope and execution
+
+Re-published the existing full Spark postings into a fresh HBase 2.6.7
+standalone table using an isolated configuration and new local data directory.
+The binary runtime was used read-only; no V1 service, table, configuration or
+data directory was changed. Both backends used snapshot
+`ba39fd4d73edc3f2fba627d9007f842512820e9c55293a7ef80ac361b695a4e7`, the
+existing SQLite index, and the current `query-3` planner. All HBase listeners
+were verified as loopback-only and all benchmark processes were stopped by
+the harness after completion.
+
+| Publish measurement | Result |
+|---|---:|
+| Documents | 8,169 |
+| Distinct terms | 365,742 |
+| Posting contributions | 5,387,632 |
+| HBase rows | 14,829 |
+| Inline terms | 364,952 |
+| Publish + read-back verification | 31.33 s |
+| REST PUT / GET calls | 99 / 147 |
+| PUT / GET JSON bytes | 167,520,757 / 167,906,679 |
+
+### Campus-service and frame probes
+
+Each query was run four times sequentially. The first-call column is the first
+measurement in the shared workload, not a cold process start; warm is the
+median of calls 2–4. Earlier queries may already have populated the engine's
+verified-row cache. Timings include the local REST client, JSON, hashing and
+query work; there was no concurrent load or HTTP frontend.
+
+| Query | Total | First ms | Warm median ms |
+|---|---:|---:|---:|
+| 转专业申请表 | 9 | 108.18 | 62.67 |
+| 推免申请 | 13 | 45.42 | 29.34 |
+| 医保报销 | 66 | 48.26 | 17.53 |
+| 奖学金申请表 | 11 | 70.69 | 58.85 |
+| 宿舍申请 | 4 | 40.20 | 23.13 |
+| 校车时刻表 | 2 | 15.76 | 0.89 |
+| 如何办理转专业申请表 | 9 | 62.12 | 61.85 |
+| 如何办理 转专业申请表 | 9 | 62.04 | 62.07 |
+| 怎么办理转专业申请表？ | 9 | 62.03 | 62.26 |
+| `"转专业" "申请表"` control | 43 | 61.22 | 62.71 |
+
+The eight standard representative queries also passed complete paginated ID
+parity. Across all 18 queries, every HBase result ID set exactly matched
+SQLite (`LIVE_HBASE_OK`). The three procedure frames returned identical
+ordered results. The quoted control remains broader by design: it can match
+the two clauses without the same-field proximity requirement.
+
+At the end of the workload the engine cache held 263 rows / 6,119,205 estimated
+bytes, with 1,777 hits, 568 misses, 28 fetch batches and zero evictions under
+the existing 32 MiB / 4,096-entry bounds. Cache state is workload-order
+dependent; these figures are not a general hit-rate claim.
+
+### Interpretation and limits
+
+This is a live standalone HBase 2.6.7 candidate-set parity and query-latency
+check for `query-3`. It is not a TREC relevance evaluation, a ranking-order
+parity test, a user relevance assessment, or a distributed HBase throughput
+benchmark. It does not replace the separate Silver/Gold evaluation protocol
+and does not justify a production SLO. The six service result counts measure
+coverage only; the retrieved documents still need authorized relevance review.

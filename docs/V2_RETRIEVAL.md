@@ -52,6 +52,38 @@ Run the synthetic SQLite and HBase regression with
 `python -m unittest discover -s tests -p test_pipeline.py -k service_phrases`.
 See [IR evaluation](V2_IR_EVALUATION.md) for the separate Silver protocol.
 
+### Live query-3 HBase validation (2026-12-17)
+
+A fresh HBase 2.6.7 standalone table was published from the existing full
+Spark postings and compared with the existing SQLite index on the same
+8,169-document snapshot. In addition to the eight representative workload
+queries, the run included all six campus-service probes, three procedure-frame
+variants, and a quoted two-clause control. **All 18 complete paginated document
+ID sets matched SQLite** (`LIVE_HBASE_OK`). This verifies candidate-set parity,
+not relevance labels or ranking equivalence.
+
+| Campus-service query | SQLite / HBase total |
+|---|---:|
+| 转专业申请表 | 9 |
+| 推免申请 | 13 |
+| 医保报销 | 66 |
+| 奖学金申请表 | 11 |
+| 宿舍申请 | 4 |
+| 校车时刻表 | 2 |
+
+`如何办理转专业申请表`、`如何办理 转专业申请表` and
+`怎么办理转专业申请表？` each returned the same 9 IDs. The quoted
+`"转专业" "申请表"` control returned 43 IDs, demonstrating that the new
+proximity rule is intentionally narrower than two independently quoted
+clauses. The three procedure frames produced identical ordered results.
+
+The run used an isolated configuration, fresh HBase data directory and
+loopback-only listeners. It did not modify the V1 runtime or reuse a V1 table.
+The benchmark is a local standalone check, not a distributed cluster SLO;
+no TREC qrels were used and no relevance or user-quality claim is made.
+Detailed publish and latency measurements are in
+[V2 HBase performance](V2_HBASE_PERFORMANCE.md).
+
 ## Acceptance and remaining work
 - #17: correct exact phrase / alias examples, filtered totals, stable pagination, date guard, no global candidate cap, initial navigation and procurement filtering. Navigation detection and relevance tuning are NOT complete; e.g. GPA, 医保报销 and 校车 remain weak on real corpus; require labels/metrics, source/intent and body cleanup.
 - #20: SQLite reference covers 2001 documents including unique late candidate. HBase postings implementation and integration tests deferred to Phase 03.
