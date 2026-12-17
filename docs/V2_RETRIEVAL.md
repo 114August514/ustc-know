@@ -6,7 +6,7 @@
 - Whitespace-separated unquoted clauses use OR recall, with full clause coverage ranked first; Han phrases are checked against normalized text, quoted clauses are mandatory. Curated campus synonyms and compound queries are explicit. No arbitrary candidate cutoff.
 - Metadata filters precede ranking; exact count after exclusion, matching and dedup. Dedupe only same source + normalized title + identical body fingerprint, not title alone. Stable document ID tie-break. Offset paging for fixed query, snapshot and as-of date. Year uses trustworthy published date, not guessed future year.
 - Empty query can browse with metadata filters. Attachments means non-HTML indexed records, not guaranteed downloadable originals. Procurement and exact generic titles excluded in current student-facing reference search. Coverage counts include all indexed records.
-- Shared final rank/dedupe/page policy; backend lexical scores may differ. HBase must implement complete postings and metadata filter parity in Phase 03. Actual clustered validation is not claimed.
+- Shared final rank/dedupe/page policy; backend lexical scores may differ. HBase implements complete postings and shared final filtering in Phase 03; live standalone query totals match SQLite. Necessary anchors now intersect in both backends. Versioned phrase evidence reduces body I/O without changing match semantics. Distributed cluster validation is not claimed.
 - Index stored by snapshot kind and ID. Staged file, SQLite quick check, FTS integrity check during build, row count and canonical-record content hash verified before publish; no overwrite of existing artifact. Local-only.
 
 ## Acceptance and remaining work

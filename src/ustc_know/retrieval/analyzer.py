@@ -64,19 +64,41 @@ def plan_query(query: str) -> tuple[Clause, ...]:
 
 
 def anchors(variant: str) -> list[str]:
-    """Only a necessary subset is used for candidate recall, never truncation."""
+    """Necessary terms only, so intersection cannot remove an exact match.
+
+    Mixed Han/Latin phrases use Han anchors: literal Han matching does not
+    require the Latin part to be a standalone word.
+    """
     words = _WORD.findall(variant)
-    if not words:
-        return []
-    first = words[0]
-    return [first[:2] if _HAN.match(first) else first]
+    han = [w for w in words if _HAN.match(w)]
+    if han:
+        return sorted({t for w in han for t in (
+            [w] if len(w)==1 else [w[i:i+2] for i in range(len(w)-1)])})
+    return sorted(set(words))
+
+
+def exact_posting_proof(variant: str) -> bool:
+    """A literal Han unigram/bigram has no positional ambiguity."""
+    return len(variant) in (1,2) and all(_HAN.fullmatch(c) for c in variant) and variant!="大研"
+
+
+def anchor_groups(clauses):
+    return tuple(tuple(tuple(fts_token(t) for t in anchors(v)) for v in c.variants) for c in clauses)
+
+
+def fts_expression(clauses):
+    groups=anchor_groups(clauses)
+    parts=["("+" OR ".join("("+" AND ".join('"'+t+'"' for t in variant)+")" for variant in group)+")" for group in groups]
+    required=[part for c,part in zip(clauses,parts) if c.required]
+    # If required clauses exist, the OR group is redundant for recall but
+    # retain it so optional matches can contribute to BM25.
+    union="("+" OR ".join(parts)+")"
+    return " AND ".join([union,*required])
 
 
 def matches(variant: str, text: str) -> bool:
-    # Han strings use substring matching; ASCII terms use lexical boundaries.
-    # Check Latin boundaries even when a phrase also contains Chinese.
-    if variant.isascii():
-        return bool(re.search(r"(?<![a-z0-9+#])" + re.escape(variant) + r"(?![a-z0-9+#])", text))
+    if not _HAN.search(variant):
+        return bool(re.search(r"(?<![a-z0-9+#])" + re.escape(variant) + r"(?![a-z0-9+#])", text,re.I))
     if variant == "大研":
         return bool(re.search(r"(?<![科重])大研(?!委会|究)", text))
     return variant in text
