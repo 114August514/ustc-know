@@ -5,7 +5,7 @@ from pathlib import Path
 
 from test_snapshot import record
 from ustc_know.corpus.snapshot import build_snapshot
-from ustc_know.retrieval.analyzer import terms, plan_query
+from ustc_know.retrieval.analyzer import normalize, terms, plan_query
 from ustc_know.retrieval.contract import Query
 from ustc_know.retrieval.sqlite import build_index, SQLiteRetrieval
 
@@ -61,6 +61,17 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(plan_query("关于如何办理校园通行申请")[0].variants, ("关于如何办理校园通行申请",))
         with self.assertRaises(ValueError):
             plan_query('如何办理"校园通行申请')
+
+    def test_query_normalization_and_service_boundaries(self):
+        self.assertEqual(normalize("  Ａ\ue000\t校\uf8ff车\U000f0000\U000ffffd时\U00100000刻\U0010fffd表 "),
+                         "a 校车时刻表")
+        self.assertEqual(normalize("\ud7ff\uf900\U000ffffe\U0010fffe"),
+                         "\ud7ff豈\U000ffffe\U0010fffe")
+        self.assertTrue(all(c.required and c.nearby for c in plan_query(" 转专业申请表 ")))
+        for text in ("如何办理转专业申请表", "如何办理 转专业申请表", "怎么办理转专业申请表？"):
+            self.assertEqual(plan_query(text), plan_query("转专业申请表"))
+        for text in ('"转专业申请表"', "转专业 申请表", "推免申请 通知", "图书馆座位", "奖学金申请"):
+            self.assertFalse(any(c.nearby for c in plan_query(text)))
 
     def test_compound_and_ambiguous_abbreviation(self):
         r = self.index([dict(record(1),title="国防科大研委会"),

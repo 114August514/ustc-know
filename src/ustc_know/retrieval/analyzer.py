@@ -7,10 +7,13 @@ from dataclasses import dataclass
 
 ANALYZER_VERSION = "ngram-2"
 # Query planning changes independently of the persisted vocabulary.
-QUERY_PLAN_VERSION = "query-2"
+QUERY_PLAN_VERSION = "query-3"
 _CJK = r"\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U000323af"
 _WORD = re.compile(rf"[{_CJK}]+|[a-z0-9]+[+#]*", re.I)
 _HAN = re.compile(rf"[{_CJK}]")
+# Unicode category Co. HBase checks positions in full candidate bodies;
+# avoid a Python call per character when stripping private-use code points.
+_PRIVATE_USE = re.compile(r"[\ue000-\uf8ff\U000f0000-\U000ffffd\U00100000-\U0010fffd]")
 _QUERY = re.compile(r'"([^"]+)"|([^\s"]+)')
 _ALIASES = (
     ("保研", "推免", "推荐免试"),
@@ -29,10 +32,20 @@ _COMPOUNDS = {"图书馆座位": ("图书馆", "座位")}
 # Only explicit leading procedure-question frames; not a general tokenizer.
 _PROCEDURE = re.compile(rf"^(?:如何办理|怎么办理)\s*(?P<topic>[{_CJK}].*)$")
 
+# Only expand a complete, unquoted service query. Keep the topic literal:
+# aliases for a standalone topic can be much broader than the requested task.
+_SERVICES = {
+    "转专业申请表": (("转专业",), "申请表"),
+    "推免申请": (("推免",), "申请"),
+    "奖学金申请表": (("奖学金",), "申请表"),
+    "宿舍申请": (("宿舍",), "申请"),
+    "校车时刻表": (("校车", "校园班车"), "时刻表"),
+}
+
 
 def normalize(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).casefold()
-    return " ".join("".join(c for c in text if unicodedata.category(c) != "Co").split())
+    return " ".join(_PRIVATE_USE.sub("", text).split())
 
 
 def terms(text: str) -> list[str]:
@@ -56,6 +69,7 @@ def fts_token(term: str) -> str:
 class Clause:
     variants: tuple[str, ...]
     required: bool = False
+    nearby: bool = False
 
 
 def plan_query(query: str) -> tuple[Clause, ...]:
@@ -70,6 +84,11 @@ def plan_query(query: str) -> tuple[Clause, ...]:
             topic = frame["topic"].rstrip("? ")
             if terms(topic):
                 query = topic
+
+    if query in _SERVICES:
+        topics, action = _SERVICES[query]
+        return (Clause(topics, required=True, nearby=True),
+                Clause((action,), required=True, nearby=True))
     clauses = []
     for match in _QUERY.finditer(query):
         value = match.group(1) or match.group(2)
