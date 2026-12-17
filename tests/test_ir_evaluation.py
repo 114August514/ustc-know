@@ -6,7 +6,9 @@ from pathlib import Path
 from test_snapshot import record
 from ustc_know.corpus.snapshot import build_snapshot,verify_snapshot
 from ustc_know.retrieval.sqlite import build_index,SQLiteRetrieval
-from ustc_know.evaluation.ir import read_queries,read_qrels,evaluate,pool_runs,compare_candidate_sets
+from ustc_know.evaluation.ir import (read_queries,read_qrels,evaluate,evaluate_dataset,pool_runs,
+    compare_candidate_sets,VerifiedDataset,input_fingerprints,score_run_rows)
+from ustc_know.evaluation.saved import score_saved_run
 
 class IREvaluationTests(unittest.TestCase):
     def setUp(self):
@@ -53,6 +55,64 @@ class IREvaluationTests(unittest.TestCase):
         lines=run.read_text().splitlines()
         self.assertTrue(all(len(x.split())==6 for x in lines))
         self.assertEqual(json.loads(report.read_text())["snapshot_id"],self.snapshot.name)
+    def test_verified_run_has_receipt_and_can_be_rescored_offline(self):
+        queries=read_queries(self.query_path)
+        qrels=read_qrels(self.qrels,queries)
+        query_text=self.query_path.read_text(encoding="utf-8")
+        qrels_text=self.qrels.read_text(encoding="utf-8")
+        fingerprints=input_fingerprints(query_text,qrels_text)
+        metadata={"dataset_id":"synthetic-ir-v1","snapshot_id":self.snapshot.name,
+            "corpus_sha256":self.manifest["corpus_sha256"],**fingerprints,
+            "judgment_type":"silver"}
+        dataset=VerifiedDataset(queries,qrels,metadata)
+        run=self.root/"verified.run";report=self.root/"verified-report.json"
+        live=evaluate_dataset(self.engine,dataset,backend="sqlite",run_path=run,
+            report_path=report,tag="sqlite_test")
+        receipt=Path(str(run)+".manifest.json")
+        self.assertTrue(receipt.is_file())
+        saved=score_saved_run(dataset,run_path=run,run_manifest_path=receipt,
+            report_path=self.root/"saved-report.json")
+        self.assertEqual(saved["metrics"],live["metrics"])
+        self.assertEqual(saved["run_tag"],"sqlite_test")
+        self.assertEqual(saved["execution_receipt"]["executed_queries"],3)
+        self.assertEqual(saved["query_plan_version"],live["query_plan_version"])
+
+        original=run.read_bytes()
+        run.write_bytes(original+b"\n")
+        with self.assertRaisesRegex(ValueError,"fingerprint"):
+            score_saved_run(dataset,run_path=run,run_manifest_path=receipt,
+                report_path=self.root/"tampered-report.json")
+
+    def test_saved_run_requires_complete_per_query_execution_receipt(self):
+        queries=read_queries(self.query_path);qrels=read_qrels(self.qrels,queries)
+        fingerprints=input_fingerprints(self.query_path.read_text(),self.qrels.read_text())
+        metadata={"dataset_id":"synthetic-ir-v1","snapshot_id":self.snapshot.name,
+            "corpus_sha256":self.manifest["corpus_sha256"],**fingerprints,"judgment_type":"silver"}
+        dataset=VerifiedDataset(queries,qrels,metadata)
+        run=self.root/"receipt.run"
+        evaluate_dataset(self.engine,dataset,backend="sqlite",run_path=run,
+            report_path=self.root/"receipt-live.json",tag="sqlite_test")
+        receipt=Path(str(run)+".manifest.json")
+        value=json.loads(receipt.read_text())
+        value["result_counts"].pop(queries[-1]["qid"])
+        receipt.write_text(json.dumps(value))
+        with self.assertRaisesRegex(ValueError,"result-count receipt"):
+            score_saved_run(dataset,run_path=run,run_manifest_path=receipt,
+                report_path=self.root/"receipt-saved.json")
+
+    def test_zero_only_queries_are_not_misreported_as_rank_quality(self):
+        from ir_measures import Qrel
+        queries=[dict(qid="dev-zero",split="dev",family="policy_question",kind="retrieval"),
+                 dict(qid="dev-positive",split="dev",family="known_target",kind="retrieval"),
+                 dict(qid="held-unjudged",split="held_out",family="oral_synonym",kind="retrieval")]
+        qrels=[Qrel("dev-zero",self.ids[0],0),Qrel("dev-positive",self.ids[1],2)]
+        metrics=score_run_rows(queries,qrels,[],{"dev-zero":0,"dev-positive":0,"held-unjudged":0})
+        self.assertEqual(metrics["dev"]["zero_only_queries"],1)
+        self.assertEqual(metrics["dev"]["positive_qrel_queries"],1)
+        self.assertEqual(metrics["held_out"]["unjudged_queries"],1)
+        self.assertTrue(metrics["held_out"]["metrics_unavailable"])
+        self.assertEqual(metrics["dev"]["nDCG@10"],0.0)
+
     def test_context_and_qrels_fail_closed(self):
         queries=read_queries(self.query_path)
         with self.assertRaises(ValueError):

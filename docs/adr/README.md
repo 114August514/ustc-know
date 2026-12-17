@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-2026-12-17 用户确认的16项决策。Accepted 表示设计获确认，不代表已实现。后续变更以新的 ADR 说明依据与影响，不静默改写决策。
+2026-12-17 用户确认的17项决策。Accepted 表示设计获确认，不代表已实现。后续变更以新的 ADR 说明依据与影响，不静默改写决策。
 
 - [ADR-001：产品优先，兼顾课程](001-product-priority.md)
 - [ADR-002：独立双后端，共享契约](002-retrieval-backends.md)
@@ -18,3 +18,4 @@
 - [ADR-014：自适应优化与资源预算](014-performance.md)
 - [ADR-015：双轨并行，V2 优先，V1 保底](015-course-delivery.md)
 - [ADR-016：契约先行，多工作线并行](016-roadmap.md)
+- [ADR-017：版本化离线 AI 相关性判断与重评分](017-ai-judgment-pipeline.md)
