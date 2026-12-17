@@ -1,0 +1,97 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_snapshot import record
+from ustc_know.corpus.snapshot import build_snapshot,verify_snapshot
+from ustc_know.retrieval.sqlite import build_index,SQLiteRetrieval
+from ustc_know.evaluation.ir import read_queries,read_qrels,evaluate,pool_runs
+
+class IREvaluationTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)
+        rows=[dict(record(1),title="转专业申请办法",content_text="转专业申请办法规定提交成绩单。"),
+              dict(record(2),title="培养方案",content_text="培养方案包含课程要求和学分。"),
+              dict(record(3),title="旧版转专业通知",content_text="旧版转专业申请通知。")]
+        raw=self.root/"corpus.jsonl"
+        raw.write_text("".join(json.dumps(r,ensure_ascii=False)+"\n" for r in rows))
+        self.snapshot=build_snapshot(raw,self.root/"snapshots","full")
+        self.manifest=verify_snapshot(self.snapshot)
+        self.engine=SQLiteRetrieval(build_index(self.snapshot,self.root/"indexes"),self.snapshot.name)
+        self.ids=[r["doc_id"] for r in rows]
+        self.queries=[
+            dict(qid="dev-known-1",split="dev",family="known_target",group_id="doc-a",
+                 kind="retrieval",query="转专业申请办法",filters={},as_of="2026-12-17"),
+            dict(qid="dev-negative-1",split="dev",family="no_answer",group_id="negative-a",
+                 kind="no_answer",query="zzqzxvnonexistentterm",filters={},as_of="2026-12-17"),
+            dict(qid="held-policy-1",split="held_out",family="policy_question",group_id="doc-b",
+                 kind="retrieval",query="培养方案",filters={},as_of="2026-12-17")]
+        self.query_path=self.root/"queries.jsonl"
+        self.query_path.write_text("".join(json.dumps(q,ensure_ascii=False)+"\n" for q in self.queries))
+        self.qrels=self.root/"qrels.txt"
+        self.qrels.write_text(f"dev-known-1 0 {self.ids[0]} 3\n"
+                              f"dev-known-1 0 {self.ids[2]} 1\n"
+                              f"held-policy-1 0 {self.ids[1]} 3\n")
+    def test_standard_trec_metrics_and_negative_set(self):
+        queries=read_queries(self.query_path)
+        qrels=read_qrels(self.qrels,queries)
+        run=self.root/"sqlite.run";report=self.root/"report.json"
+        result=evaluate(self.engine,snapshot_id=self.snapshot.name,backend="sqlite",
+            queries=queries,qrels_path=self.qrels,run_path=run,report_path=report,
+            tag="sqlite_bm25",judgment_type="silver")
+        self.assertEqual(result["query_count"],3)
+        self.assertEqual(result["judgment_type"],"silver")
+        self.assertEqual(result["metrics"]["dev"]["retrieval_queries"],1)
+        self.assertGreater(result["metrics"]["dev"]["nDCG@10"],0.0)
+        self.assertEqual(result["metrics"]["dev"]["RR(rel=2)@10"],1.0)
+        self.assertEqual(result["metrics"]["held_out"]["R@50"],1.0)
+        self.assertEqual(result["metrics"]["no_answer"]["nonempty_queries"],0)
+        lines=run.read_text().splitlines()
+        self.assertTrue(all(len(x.split())==6 for x in lines))
+        self.assertEqual(json.loads(report.read_text())["snapshot_id"],self.snapshot.name)
+    def test_context_and_qrels_fail_closed(self):
+        queries=read_queries(self.query_path)
+        with self.assertRaises(ValueError):
+            evaluate(self.engine,snapshot_id="0"*64,backend="sqlite",queries=queries,
+                qrels_path=self.qrels,run_path=self.root/"r",report_path=self.root/"o",tag="x")
+        bad=self.root/"bad-qrels.txt";bad.write_text(f"dev-negative-1 0 {self.ids[0]} 3\n")
+        with self.assertRaises(ValueError):read_qrels(bad,queries)
+        bad.write_text(f"dev-known-1 0 {self.ids[0]} 4\n")
+        with self.assertRaises(ValueError):read_qrels(bad,queries)
+        bad.write_text(f"dev-known-1 0 {self.ids[0]} 3\nheld-policy-1 0 {self.ids[0]} 2\n")
+        with self.assertRaises(ValueError):read_qrels(bad,queries,strict_design=True)
+    def test_queries_reject_split_leakage_and_invalid_filters(self):
+        bad=self.root/"bad.jsonl"
+        bad.write_text(json.dumps(self.queries[0])+"\n"+
+            json.dumps(dict(self.queries[2],group_id="doc-a"))+"\n")
+        with self.assertRaises(ValueError):read_queries(bad)
+        bad.write_text(json.dumps(dict(self.queries[0],filters={"unexpected":True}))+"\n")
+        with self.assertRaises(ValueError):read_queries(bad)
+    def test_strict_design_counts(self):
+        rows=[]
+        families=["known_target","policy_question","oral_synonym","recency","multi_condition","no_answer"]
+        for family in families:
+            for i in range(10):
+                rows.append(dict(qid=f"{family}-{i}",split="dev" if i<6 else "held_out",
+                    family=family,group_id=f"{family}-{i}",kind="no_answer" if family=="no_answer" else "retrieval",
+                    query=f"query {family} {i}",filters={},as_of="2026-12-17"))
+        path=self.root/"strict.jsonl";path.write_text("".join(json.dumps(x)+"\n" for x in rows))
+        self.assertEqual(len(read_queries(path,strict_design=True)),60)
+    def test_pooling_deduplicates_and_keeps_audit(self):
+        a=self.root/"a.run";b=self.root/"b.run"
+        a.write_text(f"q1 Q0 {self.ids[0]} 1 50 a\nq1 Q0 {self.ids[1]} 2 49 a\n")
+        b.write_text(f"q1 Q0 {self.ids[0]} 2 50 b\nq1 Q0 {self.ids[2]} 1 49 b\n")
+        out=self.root/"pool.jsonl"
+        blind=self.root/"blind.tsv"
+        stats=pool_runs([a,b],out,depth=2,blind_output=blind)
+        self.assertEqual(stats,{"candidate_count":3,"query_count":1})
+        self.assertNotIn("systems",blind.read_text().splitlines()[1])
+        self.assertEqual(len(blind.read_text().splitlines()),4)
+        rows=[json.loads(x) for x in out.read_text().splitlines()]
+        first=next(x for x in rows if x["doc_id"]==self.ids[0])
+        self.assertEqual(first["systems"],["a","b"])
+        self.assertIsNone(first["relevance"])
+
+if __name__=="__main__":unittest.main()
