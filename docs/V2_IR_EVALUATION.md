@@ -49,6 +49,40 @@ point all three input paths at that directory. The v14 labeling rules
 and dataset ID are unchanged. Gold and mixed datasets also need both
 digests computed from their reviewed inputs.
 
+### Saved-run identity and offline re-scoring
+
+A verified `evaluate_dataset` execution now writes a sidecar receipt next to
+the TREC run: `<run-file>.manifest.json`. It binds the run bytes to the exact
+dataset and snapshot, records the query-plan and analyzer versions, code
+revision and dirty-tree state, and includes an execution receipt for every
+query (including queries that returned zero documents). The receipt also
+records each query's returned-document count and the total candidate count
+for no-answer queries. Override its location with `--run-manifest-out` when
+needed. Its SHA-256 is an integrity check, not a digital signature or an
+authorization grant. Keep the run and sidecar together.
+
+Re-score a saved run without starting SQLite or HBase:
+
+    python scripts/evaluate_ir_saved.py \
+      --snapshot data/snapshots/full/SNAPSHOT_ID \
+      --queries data/ir-eval/silver-60/queries.jsonl \
+      --qrels data/ir-eval/silver-60/qrels.txt \
+      --dataset-metadata data/ir-eval/silver-60/metadata.json \
+      --run data/ir-eval/silver-60/sqlite.run \
+      --report-out data/ir-eval/silver-60/sqlite-rescored-report.json
+
+The command verifies the snapshot and dataset fingerprints, run digest,
+manifest identity, complete per-query execution receipt, TREC row identities,
+rank continuity, and canonical rank-preserving scores before calculating
+metrics with `ir_measures`. A missing run row is accepted as an empty result
+only when the sidecar explicitly records that query as executed with zero
+returned documents. A run without a sidecar is not silently adopted: historical
+reports remain the evidence for runs created before execution receipts existed.
+
+The sidecar records the code revision available at execution time. If the
+working tree was modified, that fact is recorded explicitly; a revision hash
+alone must not be interpreted as identifying uncommitted source changes.
+
 ### Labeling rules
 
 The generator excludes restricted and knowledge-excluded documents. It uses

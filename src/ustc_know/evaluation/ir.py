@@ -4,14 +4,16 @@ from __future__ import annotations
 import json
 import math
 import re
+import subprocess
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime, timezone
 from io import StringIO
 from pathlib import Path
 
 from ustc_know.corpus.snapshot import digest
 from ustc_know.retrieval.contract import Query
+from ustc_know.retrieval.analyzer import ANALYZER_VERSION, QUERY_PLAN_VERSION
 
 QID_RE=re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 DOCID_RE=re.compile(r"^[0-9a-f]{16}$")
@@ -103,6 +105,7 @@ class VerifiedDataset:
     queries: list[dict]
     qrels: list
     metadata: dict
+    protocol: str = "silver_v14_legacy"
 
 
 def load_dataset(manifest, queries_path, qrels_path, metadata_path):
@@ -215,66 +218,78 @@ def evaluate(engine,*,snapshot_id,backend,queries,qrels_path,run_path,report_pat
         judgment_type=judgment_type,strict_design=strict_design)
 
 
-def evaluate_dataset(engine,dataset,*,backend,run_path,report_path,tag,top_k=50,candidate_set_parity=None):
-    """Evaluate the checked inputs, even if the files change while starting HBase."""
+def evaluate_dataset(engine,dataset,*,backend,run_path,report_path,tag,top_k=50,candidate_set_parity=None,
+                     run_manifest_path=None):
+    """Evaluate a verified dataset and persist a replayable execution receipt."""
     metadata=dataset.metadata
+    protocol=getattr(dataset,"protocol","silver_v14_legacy")
     fields={key:metadata[key] for key in ("dataset_id","corpus_sha256","queries_sha256","qrels_sha256")}
+    fields.update({"evaluation_protocol":protocol,"query_plan_version":QUERY_PLAN_VERSION,
+                   "analyzer_version":ANALYZER_VERSION})
     if candidate_set_parity is not None:
         fields["candidate_set_parity"]=candidate_set_parity
+    if run_manifest_path is None:
+        run_manifest_path=Path(str(run_path)+".manifest.json")
     return _evaluate(engine,snapshot_id=metadata["snapshot_id"],backend=backend,
         queries=dataset.queries,qrels=dataset.qrels,run_path=run_path,report_path=report_path,
-        tag=tag,top_k=top_k,judgment_type=metadata["judgment_type"],strict_design=True,
-        report_fields=fields)
+        tag=tag,top_k=top_k,judgment_type=metadata["judgment_type"],
+        strict_design=(protocol=="silver_v14_legacy"),report_fields=fields,run_manifest_path=run_manifest_path)
 
 
-def _evaluate(engine,*,snapshot_id,backend,queries,qrels,run_path,report_path,tag,
-              top_k,judgment_type,strict_design,report_fields=None):
-    """Execute one immutable backend and report standard TREC metrics per split."""
-    if (engine.context.snapshot_id,engine.context.backend)!=(snapshot_id,backend):
-        raise ValueError("evaluation backend/snapshot mismatch")
-    if type(top_k) is not int or not 50<=top_k<=100:raise ValueError("top_k must be 50..100")
-    if judgment_type not in JUDGMENT_TYPES:raise ValueError("invalid judgment type")
-    run_rows=[];scored=[];totals={}
-    from ir_measures import ScoredDoc
-    for item in queries:
-        result=engine.search(build_query(item,top_k))
-        if result.context!=engine.context:raise ValueError("retrieval result context mismatch")
-        if item["kind"]=="no_answer":
-            totals[item["qid"]]=result.total
-        previous=set()
-        for rank,hit in enumerate(result.hits,1):
-            if hit.document_id in previous:raise ValueError("duplicate document in retrieval run")
-            previous.add(hit.document_id)
-            run_rows.append((item["qid"],hit.document_id,rank))
-            scored.append(ScoredDoc(item["qid"],hit.document_id,float(100000-rank)))
-    write_trec_run(run_path,run_rows,tag)
-    from ir_measures import nDCG,RR,Recall,Judged,calc_aggregate
+def _git_identity():
+    """Best-effort source identity; a dirty tree is explicit, never implied clean."""
+    root=Path(__file__).resolve().parents[3]
+    try:
+        revision=subprocess.run(["git","rev-parse","HEAD"],cwd=root,text=True,
+                                capture_output=True,check=True).stdout.strip()
+        status=subprocess.run(["git","status","--porcelain=v1"],cwd=root,text=True,
+                              capture_output=True,check=True).stdout
+        return revision, bool(status.strip())
+    except (OSError,subprocess.CalledProcessError):
+        return None,None
+
+
+def score_run_rows(queries,qrels,run_rows,result_counts,*,no_answer_totals=None):
+    """Score an already executed TREC run without opening a retrieval backend."""
+    from ir_measures import ScoredDoc,nDCG,RR,Recall,Judged,calc_aggregate
+    scored=[ScoredDoc(qid,docid,float(100000-rank)) for qid,docid,rank in run_rows]
     qrel_by_query=defaultdict(dict)
     for q in qrels:qrel_by_query[q.query_id][q.doc_id]=q.relevance
     run_by_query=defaultdict(list)
     for qid,docid,rank in run_rows:run_by_query[qid].append((docid,rank))
-    from ir_measures import nDCG,RR,Recall,Judged,calc_aggregate
-    measures=[nDCG@10,RR(rel=2)@10,Recall@50,Judged@50]
 
     def summarize(selected):
         selected=set(selected)
         selected_qrels=[q for q in qrels if q.query_id in selected]
         selected_run=[r for r in scored if r.query_id in selected]
+        positive_qids={q.query_id for q in selected_qrels if q.relevance>0}
+        judged_qids={q.query_id for q in selected_qrels}
         result={"retrieval_queries":len(selected),"qrel_count":len(selected_qrels),
-                "returned":sum(len(run_by_query[qid]) for qid in selected)}
-        if not selected_qrels or not selected_run:
+                "positive_qrel_queries":len(positive_qids),
+                "zero_only_queries":len(judged_qids-positive_qids),
+                "unjudged_queries":len(selected-judged_qids),
+                "returned":sum(result_counts.get(qid,0) for qid in selected)}
+        if selected_qrels:
+            judged=calc_aggregate([Judged@50],selected_qrels,selected_run)
+            result["Judged@50"]=float(judged[Judged@50])
+        else:
+            result["Judged@50"]=None
+        positive_qrels=[q for q in selected_qrels if q.relevance>0]
+        positive_run=[r for r in scored if r.query_id in positive_qids]
+        if positive_qrels:
+            aggregate=calc_aggregate([nDCG@10,RR(rel=2)@10,Recall@50],positive_qrels,positive_run)
+            result.update({str(m):float(v) for m,v in aggregate.items()})
+        else:
             result["metrics_unavailable"]=True
-            return result
-        aggregate=calc_aggregate(measures,selected_qrels,selected_run)
-        result.update({str(m):float(v) for m,v in aggregate.items()})
-        stale=[];judged=[]
+        stale=[];judged_top5=[]
         for qid in selected:
             for docid,_ in run_by_query[qid][:5]:
                 if docid in qrel_by_query[qid]:
-                    judged.append(qrel_by_query[qid][docid])
-                    if qrel_by_query[qid][docid]==1:stale.append(1)
-        result["top5_stale_rate_among_judged"]=sum(stale)/len(judged) if judged else None
-        result["top5_judged_rate"]=len(judged)/max(1,sum(min(5,len(run_by_query[qid])) for qid in selected))
+                    grade=qrel_by_query[qid][docid]
+                    judged_top5.append(grade)
+                    if grade==1:stale.append(1)
+        result["top5_stale_rate_among_judged"]=sum(stale)/len(judged_top5) if judged_top5 else None
+        result["top5_judged_rate"]=len(judged_top5)/max(1,sum(min(5,result_counts.get(qid,0)) for qid in selected))
         return result
 
     metrics={}
@@ -287,20 +302,82 @@ def _evaluate(engine,*,snapshot_id,backend,queries,qrels,run_path,report_path,ta
         for split in ("dev","held_out"):
             selected={q["qid"] for q in queries if q["family"]==family and q["split"]==split}
             if family=="no_answer":
-                nonempty=sum(totals.get(qid,0)>0 for qid in selected)
+                totals=no_answer_totals or {}
+                nonempty=sum(totals.get(qid,result_counts.get(qid,0))>0 for qid in selected)
                 metrics["by_family"][family][split]={"queries":len(selected),
                     "nonempty_queries":nonempty,
                     "nonempty_result_rate":nonempty/len(selected) if selected else None}
             else:
                 metrics["by_family"][family][split]=summarize(selected)
     negative=[q for q in queries if q["kind"]=="no_answer"]
-    metrics["no_answer"]={"queries":len(negative),
-        "nonempty_result_rate":sum(totals.get(q["qid"],0)>0 for q in negative)/len(negative) if negative else None,
-        "nonempty_queries":sum(totals.get(q["qid"],0)>0 for q in negative)}
+    totals=no_answer_totals or {}
+    nonempty=sum(totals.get(q["qid"],result_counts.get(q["qid"],0))>0 for q in negative)
+    metrics["no_answer"]={"queries":len(negative),"nonempty_result_rate":nonempty/len(negative) if negative else None,
+        "nonempty_queries":nonempty}
+    return metrics
+
+
+def _write_run_manifest(path,*,run_path,report_fields,queries,run_rows,result_counts,
+                        no_answer_totals,snapshot_id,backend,tag,top_k):
+    revision,dirty=_git_identity()
+    manifest={"schema_version":1,"evaluation_protocol":report_fields["evaluation_protocol"],
+        "dataset_id":report_fields["dataset_id"],"snapshot_id":snapshot_id,
+        "corpus_sha256":report_fields["corpus_sha256"],
+        "queries_sha256":report_fields["queries_sha256"],"qrels_sha256":report_fields["qrels_sha256"],
+        "query_plan_version":QUERY_PLAN_VERSION,"analyzer_version":ANALYZER_VERSION,
+        "backend":backend,"run_tag":tag,"top_k":top_k,
+        "run_sha256":digest(Path(run_path).read_bytes()),"run_line_count":len(run_rows),
+        "query_count":len(queries),"executed_qids":[q["qid"] for q in queries],
+        "result_counts":{q["qid"]:result_counts[q["qid"]] for q in queries},
+        "no_answer_totals":{q["qid"]:no_answer_totals[q["qid"]] for q in queries if q["kind"]=="no_answer"},
+        "code_revision":revision,"working_tree_dirty":dirty,
+        "created_at":datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")}
+    target=Path(path);target.parent.mkdir(parents=True,exist_ok=True)
+    payload=(json.dumps(manifest,ensure_ascii=False,sort_keys=True,indent=2)+"\n").encode("utf-8")
+    temporary=target.with_name(target.name+".tmp")
+    temporary.write_bytes(payload)
+    temporary.replace(target)
+    return digest(target.read_bytes())
+
+
+def _evaluate(engine,*,snapshot_id,backend,queries,qrels,run_path,report_path,tag,
+              top_k,judgment_type,strict_design,report_fields=None,run_manifest_path=None):
+    """Execute one immutable backend and report standard TREC metrics per split."""
+    if run_manifest_path is not None and Path(run_manifest_path).resolve()==Path(run_path).resolve():
+        raise ValueError("run manifest must not overwrite the TREC run")
+    if (engine.context.snapshot_id,engine.context.backend)!=(snapshot_id,backend):
+        raise ValueError("evaluation backend/snapshot mismatch")
+    if type(top_k) is not int or not 50<=top_k<=100:raise ValueError("top_k must be 50..100")
+    if judgment_type not in JUDGMENT_TYPES:raise ValueError("invalid judgment type")
+    run_rows=[];result_counts={};no_answer_totals={}
+    for item in queries:
+        result=engine.search(build_query(item,top_k))
+        if result.context!=engine.context:raise ValueError("retrieval result context mismatch")
+        if item["kind"]=="no_answer":no_answer_totals[item["qid"]]=result.total
+        previous=set()
+        for rank,hit in enumerate(result.hits,1):
+            if hit.document_id in previous:raise ValueError("duplicate document in retrieval run")
+            previous.add(hit.document_id)
+            run_rows.append((item["qid"],hit.document_id,rank))
+        result_counts[item["qid"]]=len(result.hits)
+    write_trec_run(run_path,run_rows,tag)
+    metrics=score_run_rows(queries,qrels,run_rows,result_counts,no_answer_totals=no_answer_totals)
     report={"snapshot_id":snapshot_id,"backend":backend,"run_tag":tag,"top_k":top_k,
         "query_count":len(queries),"qrel_count":len(qrels),"qrels_grade_scale":"0=irrelevant,1=stale/weak,2=relevant,3=authoritative",
-        "judgment_type":judgment_type,"strict_design":strict_design,
-        "metrics":metrics,"no_answer_totals":totals}
+        "judgment_type":judgment_type,"strict_design":strict_design,"metrics":metrics,
+        "no_answer_totals":no_answer_totals,
+        "execution_receipt":{"executed_queries":len(result_counts),
+            "zero_result_queries":sum(count==0 for count in result_counts.values()),
+            "returned_documents":sum(result_counts.values())}}
     if report_fields:report.update(report_fields)
+    if run_manifest_path is not None:
+        if report_fields is None or not all(k in report_fields for k in
+                ("evaluation_protocol","dataset_id","corpus_sha256","queries_sha256","qrels_sha256")):
+            raise ValueError("a verified dataset identity is required for a run manifest")
+        manifest_sha=_write_run_manifest(run_manifest_path,run_path=run_path,report_fields=report_fields,
+            queries=queries,run_rows=run_rows,result_counts=result_counts,no_answer_totals=no_answer_totals,
+            snapshot_id=snapshot_id,backend=backend,tag=tag,top_k=top_k)
+        report["run_manifest"]={"file":Path(run_manifest_path).name,"sha256":manifest_sha}
+    Path(report_path).parent.mkdir(parents=True,exist_ok=True)
     Path(report_path).write_text(json.dumps(report,ensure_ascii=False,sort_keys=True,indent=2)+"\n",encoding="utf-8")
     return report

@@ -18,6 +18,7 @@ def main():
     p.add_argument("--qrels",type=Path,required=True)
     p.add_argument("--dataset-metadata",type=Path,required=True)
     p.add_argument("--run-out",type=Path,required=True)
+    p.add_argument("--run-manifest-out",type=Path,help="execution receipt path (default: <run-out>.manifest.json)")
     p.add_argument("--report-out",type=Path,required=True)
     p.add_argument("--tag",required=True)
     p.add_argument("--top-k",type=int,default=50)
@@ -42,7 +43,8 @@ def main():
             store=RestStore(args.endpoint,args.table)
             engine=HBaseRetrieval(store,manifest["snapshot_id"])
         report=evaluate_dataset(engine,dataset,backend=args.backend,run_path=args.run_out,
-            report_path=args.report_out,tag=args.tag,top_k=args.top_k)
+            report_path=args.report_out,tag=args.tag,top_k=args.top_k,
+            run_manifest_path=args.run_manifest_out)
         print(json.dumps(report,ensure_ascii=False,indent=2))
     finally:
         if store is not None:store.close()
