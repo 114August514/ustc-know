@@ -2,7 +2,7 @@
 
 Clean-slate rewrite on `rewrite/v2`. V1 remains at `main` (baseline 0096e5e). No backward-compatible API, index or runtime layer. Course delivery #7 remains independent until V2 passes all gates.
 
-**Current scope:** immutable local corpus snapshot foundation only. Search, cluster pipeline, API and UI are not yet implemented in V2.
+**Current scope:** immutable corpus snapshots and local SQLite reference retrieval. Cluster pipeline, API and UI are not yet implemented in V2.
 
 ## Local validation (Python 3.12)
 
@@ -16,3 +16,15 @@ PYTHONPATH=src python -m ustc_know.cli snapshot-build \
 Use the printed path with `snapshot-verify`. Snapshots are local-only pending privacy review; do not upload or serve them. `data/` is ignored. Smoke/full outputs are isolated. V1 source and runtime remain untouched.
 
 See [architecture](docs/V2_ARCHITECTURE.md) and [issue acceptance matrix](docs/V2_ACCEPTANCE.md).
+
+## Local reference retrieval (Phase 02)
+
+```bash
+# SNAPSHOT is the path printed by snapshot-build.
+PYTHONPATH=src python -m ustc_know.cli index-build "$SNAPSHOT" --root data/indexes
+# INDEX is the path printed by index-build; ID is the snapshot directory name.
+PYTHONPATH=src python -m ustc_know.cli search --index "$INDEX" --snapshot "$ID" '转专业' --limit 10
+```
+
+The reference engine is local-only; no public serving or restricted data release is enabled.
+See [retrieval semantics](docs/V2_RETRIEVAL.md).
