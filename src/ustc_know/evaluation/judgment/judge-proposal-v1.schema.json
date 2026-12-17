@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ustc-know.invalid/schemas/judge-proposal-v1.schema.json",
+  "title": "Judge Adapter Proposal v1",
+  "description": "Untrusted, non-authoritative proposal returned by a local Judge Adapter.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": "judge-proposal-1"},
+    "status": {"enum": ["judged", "unjudged"]},
+    "grade": {
+      "anyOf": [
+        {"type": "integer", "minimum": 0, "maximum": 3},
+        {"type": "null"}
+      ]
+    },
+    "confidence": {
+      "anyOf": [
+        {"type": "number", "minimum": 0, "maximum": 1},
+        {"type": "null"}
+      ]
+    },
+    "rationale": {
+      "anyOf": [
+        {"type": "string", "minLength": 1, "maxLength": 400, "pattern": "\\S"},
+        {"type": "null"}
+      ]
+    },
+    "reason_code": {
+      "enum": ["supported", "insufficient", "invalid_evidence", "invalid_output", "timeout", "budget", "conflict", "pending"]
+    },
+    "evidence": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "field": {"enum": ["body", "title", "published_date", "source_name", "format", "source_id", "department_type"]},
+          "start": {"type": "integer", "minimum": 0},
+          "end": {"type": "integer", "minimum": 1},
+          "quote": {"type": "string", "minLength": 1, "maxLength": 800, "pattern": "\\S"},
+          "role": {"enum": ["topic", "action", "audience", "time", "exclusion", "identity", "contradiction"]}
+        },
+        "required": ["field", "start", "end", "quote", "role"]
+      }
+    }
+  },
+  "required": ["schema_version", "status", "grade", "confidence", "rationale", "reason_code", "evidence"],
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "judged"}}, "required": ["status"]},
+      "then": {
+        "properties": {
+          "grade": {"type": "integer", "minimum": 0, "maximum": 3},
+          "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+          "rationale": {"type": "string", "minLength": 1, "maxLength": 400, "pattern": "\\S"},
+          "reason_code": {"const": "supported"},
+          "evidence": {"minItems": 1, "maxItems": 6}
+        }
+      },
+      "else": {
+        "properties": {
+          "grade": {"type": "null"},
+          "confidence": {"type": "null"},
+          "rationale": {"type": "null"},
+          "reason_code": {"enum": ["insufficient", "invalid_evidence", "invalid_output", "timeout", "budget", "conflict", "pending"]},
+          "evidence": {"maxItems": 0}
+        }
+      }
+    }
+  ]
+}
