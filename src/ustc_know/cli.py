@@ -63,16 +63,19 @@ def main(argv=None):
     feed.add_argument("--limit",type=int,default=20)
     feed.add_argument("--offset",type=int,default=0)
     feed.add_argument("--include-internal",action="store_true")
-    for name in ("document-analyze","document-ask","document-text","attachments","file-locate"):
+    for name in ("document-analyze","document-ask","document-text","attachments","file-locate","file-preview"):
         command=knowledge_command(name)
         command.add_argument("document_id")
         if name=="document-ask":command.add_argument("question")
         if name=="attachments":
             command.add_argument("--offset",type=int,default=0)
             command.add_argument("--limit",type=int,default=20)
-        if name=="file-locate":
+        if name in {"file-locate","file-preview"}:
             command.add_argument("--files-root",type=Path,required=True)
             command.add_argument("--inventory",type=Path,required=True)
+        if name=="file-preview":
+            command.add_argument("--cache",type=Path,required=True)
+            command.add_argument("--timeout",type=int,default=45)
     select=knowledge_command("selected-summary")
     select.add_argument("ids",nargs="+")
     parse=sub.add_parser("parse-local")
@@ -90,7 +93,7 @@ def main(argv=None):
         result=parse_file(args.path,args.format,trusted_local=args.trusted_local)
         print(json.dumps(asdict(result),ensure_ascii=False,indent=2))
         return 0 if result.status!="failed" else 1
-    if args.command in {"knowledge-feed","document-analyze","document-ask","document-text","attachments","selected-summary","file-locate"}:
+    if args.command in {"knowledge-feed","document-analyze","document-ask","document-text","attachments","selected-summary","file-locate","file-preview"}:
         manifest = verify_snapshot(args.snapshot) if args.verify_deep else read_manifest(args.snapshot)
         if args.verify_deep:
             verify_index(args.index,manifest)
@@ -102,9 +105,15 @@ def main(argv=None):
         elif args.command=="document-ask":result=ask(service,args.document_id,args.question)
         elif args.command=="attachments":result=service.attachments(args.document_id,args.offset,args.limit)
         elif args.command=="selected-summary":result=summarize_selected(service,args.ids)
-        elif args.command=="file-locate":
-            path=Files(service,args.files_root,load_inventory(args.inventory,manifest)).locate(args.document_id)
-            result={"context":service.context.__dict__,"path":str(path) if path else None}
+        elif args.command in {"file-locate","file-preview"}:
+            files=Files(service,args.files_root,load_inventory(args.inventory,manifest))
+            if args.command=="file-locate":
+                path=files.locate(args.document_id)
+                result={"context":service.context.__dict__,"path":str(path) if path else None}
+            else:
+                path=files.preview(args.document_id,args.cache,timeout=args.timeout)
+                result={"context":service.context.__dict__,"path":str(path) if path else None,
+                        "status":"available" if path else "preview_unavailable"}
         else:
             pair=service.document(args.document_id)
             result=None if pair is None else {"context":service.context.__dict__,"paragraphs":clean_view(pair[0])}

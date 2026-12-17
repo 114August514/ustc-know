@@ -10,7 +10,7 @@ Knowledge is a write-once local derived artifact, `data/knowledge/<kind>/<snapsh
 - Revision edges are candidates only: same source/format, exact normalized family, known source suffix or explicit revision marker, strictly later explicit valid publication date, changed body. No guessed dates, cross-source edges or forced title similarity. Full corpus currently yields zero version edges; do not invent any. Event/form deduplication is scoped to source ID plus content fingerprint to preserve identical notices from independent sources.
 - Parent URL is retained even when the parent page is absent from the index. Attachment listing uses natural title order and explicit total/next offset. Selected summary requires exactly 1–12 unique ordered document IDs and rejects missing IDs rather than truncating or rerunning search.
 - Ask/analyze are extractive: ranked original spans, bounded input (up to 8 candidates / 6,000 evidence characters, 3 selected citations). Optional caller-provided selector accepts JSON evidence IDs only; invalid output falls back to extractive. It cannot supply unsupported prose, and restricted documents never reach the selector. No actual external LLM integration, async scheduler, HTTP API or network transmission in this phase. Any external transmission requires privacy approval. Suggested questions are body-cue heuristics, not guaranteed answerable questions.
-- File inventory is a distinct write-once `files-1.json` artifact. Explicit local root, safe path resolution, exact size and SHA-256 at inventory and access. The legacy snapshot lacks original download digests: this verifies local bytes observed during inventory, not historical origin. Office preview uses unique temp/profile, process-group timeout cleanup, atomic hard-link publication, and snapshot/file fingerprint cache key. Preview conversion is only for explicitly trusted local input. It is not a security sandbox and no real campus Office file was executed for preview. HTTP file serving and cache lifecycle are later work.
+- File inventory is a distinct write-once `files-1.json` artifact. Explicit local root, safe path resolution, exact size and SHA-256 at inventory and access. The legacy snapshot lacks original download digests: this verifies local bytes observed during inventory, not historical origin. Office preview uses unique temp/profile, process-group timeout cleanup, atomic hard-link publication, and snapshot/file fingerprint cache key. Phase 04 historical preview required explicitly trusted local input; superseded by the default sandbox preview below. No real campus Office file was executed for preview. HTTP file serving and cache lifecycle are later work.
 
 ## Parser and collector
 
@@ -174,3 +174,42 @@ path merely to adopt a new tool.
 
 These alternatives are evaluated candidates, not installed or benchmarked
 dependencies. No external document service or corpus upload is authorized.
+
+
+## Phase 05: default isolated Office preview
+
+Office preview now requires LibreOffice, bubblewrap and util-linux prlimit on a
+supported POSIX host. It never falls back to unsandboxed conversion. Missing
+tools, converter errors/timeouts and unsupported formats yield no preview;
+the original download path remains separate. This is still local-only, not
+authorization to serve a campus file. Use:
+
+```sh
+python -m ustc_know.cli file-preview DOCUMENT_ID --snapshot "$SNAPSHOT" \
+  --index "$SQLITE_INDEX" --knowledge "$KNOWLEDGE" --files-root "$FILES_ROOT" \
+  --inventory "$INVENTORY" --cache data/previews
+```
+
+Reuse the bubblewrap builder from legacy parsing, with isolated network and
+namespaces, cleared environment, no host home or full /etc mount, selected
+read-only runtime paths, read-only copied input, writable private work
+directory, process-group timeout, 64 MiB input limit, 128 MiB output file limit,
+1 GiB data limit, CPU and file-descriptor limits. The sandbox is not a VM;
+these are per-process limits, not an aggregate RAM or disk quota. A separate
+deployment-level resource boundary is still needed for untrusted public traffic.
+
+Preview cache key includes snapshot, input SHA-256, format, conversion policy
+version and actual LibreOffice version. Old trusted-local cache is not reused.
+Single-flight file lock bounds concurrent duplicate conversion; lock wait and
+conversion have separate bounded timeouts. Output must be a regular non-symlink
+file with a PDF header and bounded size before atomic publication. This is not
+a full PDF security validation; browser/API integration and cache lifecycle
+remain pending. The parser source fingerprint now includes the shared sandbox
+and preview module, so future reparses require new cache context; prior
+candidate/release evidence is not modified.
+
+Local Arch Linux real synthetic tests: DOC/DOCX/PPT/PPTX/XLS/XLSX each produced
+a bounded PDF-header-bearing file in 1.244–1.399s; four concurrent DOCX preview
+requests returned one cache result in 1.404s; mocked test confirms one
+conversion. No real campus file was used in this test. Security limits and
+compatibility on other hosts are not established by these fixtures.
