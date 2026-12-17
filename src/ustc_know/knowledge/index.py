@@ -80,21 +80,35 @@ class Knowledge:
         if [d["document_id"] for d in docs]!=page:raise ValueError("missing attachment")
         return {"context":self.context.__dict__,"total":len(ids),"next_offset":offset+limit if offset+limit<len(ids) else None,
                 "items":[{"document_id":d["document_id"],"title":d["title"],"format":d["format"],"parent_url":d["parent_url"]} for d in docs]}
-    def feed(self,as_of,kind="deadline",source_id=None,offset=0,limit=20):
-        if kind not in {"deadline","form"} or offset<0 or not 1<=limit<=100:raise ValueError("invalid feed query")
-        items=[]
-        seen=set()
+    def feed(self,as_of,kind="deadline",source_id=None,offset=0,limit=20,include_internal=False):
+        if kind not in {"deadline","undated_deadline","form"} or offset<0 or not 1<=limit<=100:
+            raise ValueError("invalid feed query")
+        items=[];seen=set()
         for key,r in self.rows.items():
             if r["excluded"] or source_id is not None and source_id!=r["source_id"]:continue
             if kind=="form" and r["is_form"]:
+                dedupe=("form",r["source_id"],r["body_sha256"],normalize(r["title"]))
+                if dedupe in seen:continue
+                seen.add(dedupe)
                 items.append({"document_id":key,"title":r["title"],"date":r["published"],"source_id":r["source_id"]})
-            elif kind=="deadline":
+            elif kind in {"deadline","undated_deadline"}:
                 for event in r["deadlines"]:
-                    event_key=(key,event["date"],event.get("time"))
-                    if event["date"] and event["date"]>=as_of.isoformat() and event_key not in seen:
-                        seen.add(event_key)
-                        items.append({"document_id":key,"title":r["title"],"source_id":r["source_id"],**event})
-        if kind=="deadline":items.sort(key=lambda x:(x["date"],x.get("time") or "",x["document_id"],x["evidence"]["start"]))
+                    if event.get("audience")=="institutional" and not include_internal:continue
+                    if kind=="deadline" and (not event["date"] or event["date"]<as_of.isoformat()):continue
+                    if kind=="undated_deadline" and event["date"] is not None:continue
+                    dedupe=(r["source_id"],r["body_sha256"],event["date"],event.get("time"),event["evidence"]["quote"])
+                    if dedupe in seen:continue
+                    seen.add(dedupe)
+                    parent=self.rows.get(r.get("parent_id"))
+                    display_title=parent["title"] if parent and r["title"].strip() in {"附件下载","附件","附件1","附件2","附件3","附件4","附件5"} else r["title"]
+                    item={"document_id":key,"title":display_title,"source_id":r["source_id"],
+                          "parent_url":r["parent_url"],**event}
+                    if display_title!=r["title"]:item["document_title"]=r["title"]
+                    items.append(item)
+        if kind=="deadline":
+            items.sort(key=lambda x:(x["date"],x.get("time") or "",x["document_id"],x["evidence"]["start"]))
+        elif kind=="undated_deadline":
+            items.sort(key=lambda x:(x["month_day"],x["document_id"],x["evidence"]["start"]))
         else:
             items.sort(key=lambda x:x["document_id"]);items.sort(key=lambda x:x["date"] or "",reverse=True)
         return {"context":self.context.__dict__,"total":len(items),"items":items[offset:offset+limit],

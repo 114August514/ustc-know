@@ -42,6 +42,7 @@ def main():
     ap.add_argument("--as-of",type=date.fromisoformat,required=True)
     ap.add_argument("--reparse",action="store_true")
     ap.add_argument("--preview-test",action="store_true")
+    ap.add_argument("--parser-workers",type=int,default=4)
     args=ap.parse_args()
     s=args.snapshot;m=verify_snapshot(s);verify_index(args.index,m)
     start=time.perf_counter();p=build_knowledge(s,args.artifact_root)
@@ -62,7 +63,7 @@ def main():
             if not check_evidence(r,Evidence(**e)):raise ValueError("bad evidence")
             n+=1
     emit(stage="evidence",verified=n)
-    for kind in ("deadline","form"):
+    for kind in ("deadline","undated_deadline","form"):
         times=[]
         for _ in range(30):
             t=time.perf_counter();res=svc.feed(args.as_of,kind);times.append((time.perf_counter()-t)*1000)
@@ -70,14 +71,24 @@ def main():
     t=time.perf_counter();meta=load_inventory(build_inventory(s,args.files_root,args.artifact_root),m)
     emit(stage="files",matched=len(meta["files"]),missing=meta["missing"],size_mismatch=meta["size_mismatch"],seconds=round(time.perf_counter()-t,3))
     if args.reparse:
-        for fmt in ("xlsx","docx","pdf","xls","pptx"):
-            selected=[r for r in records if r["format"]==fmt and r["document_id"] in meta["files"]]
-            if fmt!="xlsx":selected=sorted((r for r in selected if r["source_type"]!="restricted"),key=lambda r:r["file_size"])[:3]
-            counts=collections.Counter();reasons=collections.Counter()
-            for r in selected:
-                parsed=parse_file(resolve(args.files_root,r),fmt)
-                counts[parsed.status]+=1;reasons.update(parsed.reasons)
-            emit(stage="reparse",format=fmt,documents=len(selected),status=dict(counts),reasons=dict(reasons))
+        selected=[r for r in records if r["format"]!="html" and r["document_id"] in meta["files"]]
+        counts=collections.defaultdict(collections.Counter);reasons=collections.defaultdict(collections.Counter)
+        def parse_one(record):
+            return record["format"],parse_file(resolve(args.files_root,record),record["format"])
+        done=0
+        with ThreadPoolExecutor(max_workers=max(1,min(args.parser_workers,8))) as pool:
+            for fmt,parsed in pool.map(parse_one,selected):
+                counts[fmt][parsed.status]+=1;reasons[fmt].update(parsed.reasons);done+=1
+                if done%100==0:emit(stage="reparse_progress",done=done,total=len(selected))
+        for fmt in sorted(counts):
+            emit(stage="reparse",format=fmt,documents=sum(counts[fmt].values()),
+                 status=dict(counts[fmt]),reasons=dict(reasons[fmt]))
+        emit(stage="reparse_total",documents=len(selected),
+             complete=sum(v["complete"] for v in counts.values()),
+             partial=sum(v["partial"] for v in counts.values()),
+             unreadable_scan=sum(v["unreadable_scan"] for v in counts.values()),
+             metadata_only=sum(v["metadata_only"] for v in counts.values()),
+             failed=sum(v["failed"] for v in counts.values()))
     if args.preview_test:preview_test(args.artifact_root)
 
 if __name__=="__main__":main()

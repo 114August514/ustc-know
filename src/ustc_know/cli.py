@@ -57,10 +57,11 @@ def main(argv=None):
         return command
     feed=knowledge_command("knowledge-feed")
     feed.add_argument("--as-of",type=date.fromisoformat,required=True)
-    feed.add_argument("--kind",choices=["deadline","form"],default="deadline")
+    feed.add_argument("--kind",choices=["deadline","undated_deadline","form"],default="deadline")
     feed.add_argument("--source")
     feed.add_argument("--limit",type=int,default=20)
     feed.add_argument("--offset",type=int,default=0)
+    feed.add_argument("--include-internal",action="store_true")
     for name in ("document-analyze","document-ask","document-text","attachments","file-locate"):
         command=knowledge_command(name)
         command.add_argument("document_id")
@@ -92,7 +93,7 @@ def main(argv=None):
         manifest=verify_snapshot(args.snapshot)
         verify_index(args.index,manifest)
         service=Knowledge(args.knowledge,manifest,SQLiteRetrieval(args.index,manifest["snapshot_id"]))
-        if args.command=="knowledge-feed":result=service.feed(args.as_of,args.kind,args.source,args.offset,args.limit)
+        if args.command=="knowledge-feed":result=service.feed(args.as_of,args.kind,args.source,args.offset,args.limit,args.include_internal)
         elif args.command=="document-analyze":result=analyze(service,args.document_id)
         elif args.command=="document-ask":result=ask(service,args.document_id,args.question)
         elif args.command=="attachments":result=service.attachments(args.document_id,args.offset,args.limit)

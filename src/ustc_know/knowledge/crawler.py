@@ -6,7 +6,7 @@ from datetime import datetime,timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit,urljoin,urldefrag,unquote
-import hashlib,io,re,time,zipfile
+import hashlib,io,re,time,zipfile,os,tempfile
 from .discovery import discover
 from .evidence import clean,is_noise
 from .parsing import parse_file,Budget
@@ -31,9 +31,9 @@ class Article(HTMLParser):
         self.stack=[];self.skip=0;self.lines=[];self.heading=[];self.title=[];self.links=[]
     def handle_starttag(self,tag,attrs):
         a=dict(attrs)
-        if tag=="a" and a.get("href"):self.links.append(a["href"])
-        if tag in self.BLOCK and not self.skip:self.lines.append("\n" if tag not in {"td","th"} else "\t")
         hidden=tag in self.SKIP or "hidden" in a or a.get("aria-hidden")=="true"
+        if tag=="a" and a.get("href") and not self.skip and not hidden:self.links.append(a["href"])
+        if tag in self.BLOCK and not self.skip:self.lines.append("\n" if tag not in {"td","th"} else "\t")
         if tag not in self.VOID:
             self.stack.append((tag,hidden))
             self.skip+=int(hidden)
@@ -98,6 +98,21 @@ def format_of(url,headers,raw):
         return {"application/msword":"doc","application/vnd.ms-excel":"xls","application/vnd.ms-powerpoint":"ppt"}.get(mime.split(";")[0],"other")
     return None
 
+
+def atomic_write(path,data):
+    fd,name=tempfile.mkstemp(prefix=".download-",dir=path.parent)
+    try:
+        with os.fdopen(fd,"wb") as f:
+            f.write(data);f.flush();os.fsync(f.fileno())
+        os.replace(name,path)
+        if hasattr(os,"O_DIRECTORY"):
+            directory=os.open(path.parent,os.O_DIRECTORY)
+            try:os.fsync(directory)
+            finally:os.close(directory)
+    finally:
+        try:os.unlink(name)
+        except FileNotFoundError:pass
+
 def raw_record(url,site,title,fmt,body,status,size,parent=None,note=None):
     return {"doc_id":hashlib.sha1(url.encode()).hexdigest()[:16],"canonical_url":url,"site_id":site[0],
             "site_name":site[1],"dept_type":site[2],"title":title,"doc_type":fmt,
@@ -141,7 +156,7 @@ def collect_site(client,seeds,allowed_hosts,site,files_root,budget=CrawlBudget()
             name=clean(name)[:300] or "附件"
             row=raw_record(final,site,name,fmt,"","metadata_only",len(raw),parent)
             path=root/site[0]/(row["doc_id"]+"."+fmt)
-            with path.open("xb") as f:f.write(raw)
+            atomic_write(path,raw)
             parsed=parse_file(path,fmt,parse_budget)
             row.update(content_text=parsed.body,parse_status=parsed.status,parse_note=";".join(parsed.reasons) or None)
             rows.append(row);emitted.add(final);stats["attachments_saved"]+=1

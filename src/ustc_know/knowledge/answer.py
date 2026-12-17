@@ -15,7 +15,7 @@ def candidate_windows(record):
 
 def questions(record,knowledge):
     suggestions=[]
-    if knowledge["deadlines"]:suggestions.append("申请或提交的截止时间是什么？")
+    if any(e.get("audience")!="institutional" for e in knowledge["deadlines"]):suggestions.append("申请或提交的截止时间是什么？")
     if knowledge["contacts"]:suggestions.append("如何联系相关负责部门？")
     body="\n".join(clean(e.quote) for e in paragraphs(record))
     for pattern,q in [(r"申请条件|报名条件|申报条件|资格要求","申请资格和条件是什么？"),

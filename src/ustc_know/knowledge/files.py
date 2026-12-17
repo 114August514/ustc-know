@@ -1,7 +1,25 @@
 """Explicit snapshot-bound local file inventory and atomic trusted-local preview."""
-import hashlib,json,os,re,shutil,subprocess,tempfile
+import hashlib,json,os,re,shutil,subprocess,tempfile,signal
 from pathlib import Path
 from ustc_know.corpus.snapshot import verify_snapshot,encoded,digest
+
+
+def run_isolated(args,timeout):
+    """Run a converter in its own process group and reap the whole group."""
+    process=subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                              start_new_session=os.name=="posix")
+    try:
+        process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if os.name=="posix":
+            try:os.killpg(process.pid,signal.SIGKILL)
+            except ProcessLookupError:pass
+        else:
+            process.kill()
+        process.communicate()
+        raise
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode,args)
 
 def file_hash(path):
     h=hashlib.sha256()
@@ -59,7 +77,7 @@ class Files:
         with tempfile.TemporaryDirectory(prefix=".preview-",dir=base) as tmp:
             tmp=Path(tmp);copy=tmp/("input."+fmt);shutil.copyfile(p,copy)
             if file_hash(copy)!=sha:raise ValueError("file changed during copy")
-            subprocess.run([binary,"-env:UserInstallation="+(tmp/"profile").as_uri(),"--headless","--convert-to","pdf","--outdir",str(tmp),str(copy)],check=True,timeout=timeout,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            run_isolated([binary,"-env:UserInstallation="+(tmp/"profile").as_uri(),"--headless","--convert-to","pdf","--outdir",str(tmp),str(copy)],timeout)
             out=tmp/"input.pdf"
             with out.open("rb") as f:
                 if f.read(5)!=b"%PDF-":raise ValueError("invalid converted preview")

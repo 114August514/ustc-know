@@ -1,7 +1,11 @@
 """Bounded local parsing; never silently report a truncated workbook as complete."""
 from dataclasses import dataclass
 from pathlib import Path
-import shutil,subprocess,tempfile,zipfile,json,os,signal,sys
+import shutil,subprocess,tempfile,zipfile,json,os,signal,sys,re
+try:
+    import resource
+except ImportError:
+    resource=None
 from .evidence import clean
 
 @dataclass(frozen=True)
@@ -12,6 +16,9 @@ class Budget:
     chars:int=2_000_000
     bytes:int=64*1024*1024
     expanded_bytes:int=256*1024*1024
+    archive_members:int=50
+    ocr_pages:int=20
+    ocr_dpi:int=150
     seconds:int=30
     def __post_init__(self):
         if any(type(v) is not int or v<=0 for v in self.__dict__.values()):raise ValueError("invalid parsing budget")
@@ -54,9 +61,13 @@ def xlsx(path,budget):
         if len(book.worksheets)>budget.sheets:c.reasons.add("sheet_budget")
         for sheet in book.worksheets[:budget.sheets]:
             units+=1;c.add("[工作表] "+sheet.title)
-            # Dimensions supplied by the producer are not authoritative.
+            # Treat oversized declared dimensions conservatively, but cap
+            # materialized cells per row so a malicious XFD dimension cannot
+            # allocate an entire 16,384-cell row before we enforce the budget.
+            declared_columns=sheet.max_column
+            if declared_columns and declared_columns>budget.columns:c.reasons.add("column_budget")
             sheet.reset_dimensions()
-            for i,cells in enumerate(sheet.iter_rows(values_only=False),1):
+            for i,cells in enumerate(sheet.iter_rows(max_col=budget.columns+1,values_only=False),1):
                 row=tuple(cell.value for cell in cells)
                 if i<=budget.rows_per_sheet and any(v is not None and str(v).strip() for v in row[:budget.columns]):has_cells=True
                 if any(cell.data_type=="f" for cell in cells if hasattr(cell,"data_type")):c.reasons.add("formula_not_evaluated")
@@ -69,12 +80,156 @@ def xlsx(path,budget):
     if not has_cells and not c.reasons:return Parsed("","metadata_only",("empty_workbook",),units)
     return c.finish(units)
 
+
+def _ocr_pdf(path,budget):
+    pdfinfo=shutil.which("pdfinfo");renderer=shutil.which("pdftoppm");tesseract=shutil.which("tesseract")
+    if not pdfinfo or not renderer or not tesseract:
+        return Parsed("","unreadable_scan",("ocr_tools_unavailable",))
+    info=subprocess.run([pdfinfo,str(path)],check=True,capture_output=True,text=True,
+                        encoding="utf-8",errors="replace",timeout=budget.seconds)
+    match=re.search(r"^Pages:\s*(\d+)",info.stdout,re.M)
+    if not match:return Parsed("","unreadable_scan",("pdf_page_count_unavailable",))
+    pages=int(match.group(1))
+    if pages<1:return Parsed("","unreadable_scan",("empty_pdf",))
+    count=min(pages,budget.ocr_pages);collector=Collector(budget)
+    with tempfile.TemporaryDirectory(prefix="ustc-ocr-") as directory:
+        prefix=Path(directory)/"page"
+        subprocess.run([renderer,"-f","1","-l",str(count),"-r",str(budget.ocr_dpi),
+                        "-scale-to","1800","-gray","-png",str(path),str(prefix)],
+                       check=True,timeout=budget.seconds,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        images=sorted(Path(directory).glob("page-*.png"),key=lambda x:int(x.stem.rsplit("-",1)[1]))
+        if len(images)!=count:collector.reasons.add("ocr_page_missing")
+        for i,image in enumerate(images,1):
+            result=subprocess.run([tesseract,str(image),"stdout","-l","chi_sim+eng","--psm","6"],
+                check=True,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=budget.seconds)
+            collector.add(f"[PDF 第{i}页 OCR]")
+            collector.add(result.stdout)
+            if "character_budget" in collector.reasons:break
+    parsed=collector.finish(len(images))
+    if not parsed.body.strip():return Parsed("","unreadable_scan",("ocr_empty",),len(images))
+    reasons=set(parsed.reasons);reasons.add("ocr_applied")
+    if pages>count:reasons.add("ocr_page_budget")
+    status="partial" if pages>count or len(images)!=count or "character_budget" in reasons else "complete"
+    return Parsed(parsed.body,status,tuple(sorted(reasons)),len(images))
+
+
+def _parse_archive(path,budget):
+    check_zip(path,budget)
+    supported={"pdf","doc","docx","xls","xlsx","ppt","pptx"}
+    c=Collector(budget);units=0;unsupported=0
+    with zipfile.ZipFile(path) as archive,tempfile.TemporaryDirectory(prefix="ustc-archive-") as directory:
+        files=[info for info in archive.infolist() if not info.is_dir()]
+        if len(files)>budget.archive_members:
+            c.reasons.add("archive_member_budget")
+        for i,info in enumerate(files[:budget.archive_members],1):
+            suffix=Path(info.filename).suffix.lower().lstrip(".")
+            if suffix not in supported:
+                unsupported+=1;continue
+            if info.file_size>budget.bytes:
+                c.reasons.add("archive_member_file_budget");continue
+            target=Path(directory)/f"member-{i}.{suffix}"
+            written=0
+            with archive.open(info) as source,target.open("wb") as output:
+                for chunk in iter(lambda:source.read(1024*1024),b""):
+                    written+=len(chunk)
+                    if written>budget.bytes:raise ValueError("archive_member_file_budget")
+                    output.write(chunk)
+            if written!=info.file_size:
+                c.reasons.add("archive_member_size_mismatch");continue
+            parsed=_parse_file(target,suffix,budget,False)
+            units+=parsed.units or 1
+            if parsed.body:
+                c.add(f"[压缩包成员] {Path(info.filename).name}")
+                c.add(parsed.body)
+            if parsed.status in {"failed","partial","unreadable_scan"} or parsed.reasons:
+                c.reasons.add("archive_member_partial")
+            if parsed.status=="metadata_only":
+                c.reasons.add("archive_member_metadata_only")
+            if "character_budget" in c.reasons:break
+    if unsupported:c.reasons.add("archive_unsupported_members")
+    if not units or not c.lines:
+        return Parsed("","metadata_only",tuple(sorted(c.reasons|{"no_supported_archive_members"})),units)
+    parsed=c.finish(units)
+    # A fully read archive may still contain unsupported sidecar assets. Keep
+    # it partial so consumers never mistake an incomplete archive for complete.
+    return parsed
+
+
+def _legacy_text(path,fmt,budget):
+    binary=shutil.which("antiword") if fmt=="doc" else shutil.which("catppt")
+    sandbox=shutil.which("bwrap")
+    if not binary:return Parsed("","metadata_only",("legacy_text_extractor_unavailable",))
+    if not sandbox:return Parsed("","metadata_only",("sandbox_unavailable",))
+    with tempfile.TemporaryDirectory(prefix="ustc-legacy-text-") as directory:
+        work=Path(directory)/"work";work.mkdir();(work/"home").mkdir()
+        copy=work/("input."+fmt);shutil.copyfile(path,copy)
+        args=[binary,"-m","UTF-8.txt", "/work/"+copy.name]
+        command=[sandbox,"--unshare-all","--die-with-parent","--new-session",
+                 "--ro-bind","/usr","/usr","--ro-bind","/etc","/etc"]
+        for mount in ("/lib","/lib64","/bin"):
+            if os.path.islink(mount):command.extend(["--symlink",os.readlink(mount),mount])
+            elif Path(mount).exists():command.extend(["--ro-bind",mount,mount])
+        command.extend(["--dev","/dev","--proc","/proc","--tmpfs","/tmp",
+            "--bind",str(work),"/work","--chdir","/work","--clearenv",
+            "--setenv","HOME","/work/home","--setenv","TMPDIR","/tmp",
+            "--setenv","PATH","/usr/bin:/bin","--setenv","DISPLAY","",
+            "--setenv","WAYLAND_DISPLAY","","--",*args])
+        result=subprocess.run(command,check=True,capture_output=True,text=True,
+            encoding="utf-8",errors="replace",timeout=budget.seconds)
+        collector=Collector(budget);collector.add(result.stdout)
+        parsed=collector.finish(1)
+        if not parsed.body:return Parsed("","metadata_only",("legacy_extractor_empty",),1)
+        return Parsed(parsed.body,"partial",tuple(sorted(set(parsed.reasons)|{"legacy_text_extractor"})),1)
+
+
+def _legacy_office(path,fmt,budget,trusted_local=False):
+    if not trusted_local:
+        return _legacy_text(path,fmt,budget)
+    binary=shutil.which("libreoffice") or shutil.which("soffice")
+    if not binary:return Parsed("","metadata_only",("libreoffice_unavailable",))
+    sandbox=shutil.which("bwrap")
+    with tempfile.TemporaryDirectory(prefix="ustc-legacy-") as directory:
+        work=Path(directory)/"work";work.mkdir();(work/"home").mkdir()
+        copy=work/("input."+fmt);shutil.copyfile(path,copy)
+        base=[binary,"-env:UserInstallation=file:///work/profile" if sandbox else "-env:UserInstallation="+(work/"profile").as_uri(),
+              "--headless","--convert-to","pdf","--outdir","/work" if sandbox else str(work),str(copy) if not sandbox else "/work/"+copy.name]
+        if sandbox:
+            command=[sandbox,"--unshare-all","--die-with-parent","--new-session",
+                     "--ro-bind","/usr","/usr","--ro-bind","/etc","/etc"]
+            for mount in ("/lib","/lib64","/bin"):
+                if os.path.islink(mount):command.extend(["--symlink",os.readlink(mount),mount])
+                elif Path(mount).exists():command.extend(["--ro-bind",mount,mount])
+            command.extend(["--dev","/dev","--proc","/proc","--tmpfs","/tmp",
+                "--bind",str(work),"/work","--chdir","/work","--clearenv",
+                "--setenv","HOME","/work/home","--setenv","TMPDIR","/tmp",
+                "--setenv","PATH","/usr/bin:/bin","--setenv","DISPLAY","",
+                "--setenv","WAYLAND_DISPLAY","","--",*base])
+        else:
+            command=base
+        previous_limit=None
+        if resource is not None and os.name=="posix":
+            previous_limit=resource.getrlimit(resource.RLIMIT_AS)
+            resource.setrlimit(resource.RLIMIT_AS,(previous_limit[1],previous_limit[1]))
+        try:
+            subprocess.run(command,check=True,timeout=budget.seconds,
+                           stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        finally:
+            if previous_limit is not None:resource.setrlimit(resource.RLIMIT_AS,previous_limit)
+        output=work/"input.pdf"
+        with output.open("rb") as f:
+            if f.read(5)!=b"%PDF-":raise ValueError("invalid legacy conversion")
+        parsed=_parse_file(output,"pdf",budget)
+        if not parsed.body:return parsed
+        reason="legacy_sandbox_conversion" if sandbox else "legacy_trusted_conversion"
+        return Parsed(parsed.body,"partial",tuple(sorted(set(parsed.reasons)|{reason})),parsed.units)
+
 def _parse_file(path,fmt,budget=Budget(),trusted_local=False):
     path=Path(path)
     if not path.is_file():return Parsed("","failed",("missing_file",))
     if path.stat().st_size>budget.bytes:return Parsed("","metadata_only",("file_budget",))
     try:
         if fmt=="xlsx":return xlsx(path,budget)
+        if fmt=="zip":return _parse_archive(path,budget)
         c=Collector(budget)
         if fmt=="docx":
             check_zip(path,budget)
@@ -116,31 +271,22 @@ def _parse_file(path,fmt,budget=Budget(),trusted_local=False):
             return c.finish(min(book.nsheets,budget.sheets))
         if fmt=="pdf":
             binary=shutil.which("pdftotext")
-            if not binary:return Parsed("","metadata_only",("pdftotext_unavailable",))
-            with tempfile.TemporaryDirectory() as tmp:
-                out=Path(tmp)/"body.txt"
-                subprocess.run([binary,"-layout","-enc","UTF-8",str(path.resolve()),str(out)],check=True,timeout=budget.seconds,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-                with out.open(encoding="utf-8",errors="replace") as f:text=f.read(budget.chars+1)
-                if len(text)>budget.chars:c.reasons.add("character_budget")
-                c.add(text[:budget.chars])
-                parsed=c.finish(1)
-                return Parsed("","unreadable_scan",("no_extracted_text",)) if not parsed.body and not parsed.reasons else parsed
+            if binary:
+                with tempfile.TemporaryDirectory() as tmp:
+                    out=Path(tmp)/"body.txt"
+                    subprocess.run([binary,"-layout","-enc","UTF-8",str(path.resolve()),str(out)],check=True,timeout=budget.seconds,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                    with out.open(encoding="utf-8",errors="replace") as f:text=f.read(budget.chars+1)
+                    if len(text)>budget.chars:c.reasons.add("character_budget")
+                    c.add(text[:budget.chars])
+                    parsed=c.finish(1)
+                    if parsed.body.strip() or parsed.reasons:return parsed
+            return _ocr_pdf(path,budget)
         if fmt in {"doc","ppt"}:
-            if not trusted_local:return Parsed("","metadata_only",("legacy_conversion_requires_trusted_local",))
-            binary=shutil.which("libreoffice") or shutil.which("soffice")
-            if not binary:return Parsed("","metadata_only",("libreoffice_unavailable",))
-            with tempfile.TemporaryDirectory() as tmp:
-                tmp=Path(tmp);copy=tmp/("input."+fmt);shutil.copyfile(path,copy)
-                subprocess.run([binary,"-env:UserInstallation="+(tmp/"profile").as_uri(),"--headless","--convert-to","pdf","--outdir",str(tmp),str(copy)],check=True,timeout=budget.seconds,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-                parsed=_parse_file(tmp/"input.pdf","pdf",budget)
-                if parsed.status in {"complete","partial"}:
-                    return Parsed(parsed.body,"partial",tuple(sorted(set(parsed.reasons)|{"legacy_pdf_conversion"})),parsed.units)
-                return parsed
-        # Archives are intentionally not extracted.
+            return _legacy_office(path,fmt,budget,trusted_local)
         return Parsed("","metadata_only",("unsupported_format",))
     except ImportError:return Parsed("","metadata_only",("optional_parser_unavailable",))
     except subprocess.TimeoutExpired:return Parsed("","failed",("parser_timeout",))
-    except Exception as exc:return Parsed("","failed",(type(exc).__name__,str(exc) if str(exc) in {"expanded_archive_budget","encrypted_archive"} else "parse_error"))
+    except Exception as exc:return Parsed("","failed",(type(exc).__name__,str(exc) if str(exc) in {"expanded_archive_budget","encrypted_archive","archive_member_file_budget"} else "parse_error"))
 
 def parse_file(path,fmt,budget=Budget(),*,trusted_local=False):
     """Isolate parsers in a bounded child process; no network sandbox implied."""

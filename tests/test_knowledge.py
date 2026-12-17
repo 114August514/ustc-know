@@ -11,8 +11,8 @@ from ustc_know.knowledge.extract import extract
 from ustc_know.knowledge.index import build_knowledge,Knowledge
 from ustc_know.knowledge.answer import analyze,ask,answer,summarize_selected
 from ustc_know.knowledge.discovery import discover
-from ustc_know.knowledge.parsing import parse_file,Budget
-from ustc_know.knowledge.files import inventory,Files,build_inventory,load_inventory
+from ustc_know.knowledge.parsing import parse_file,Budget,_ocr_pdf,_legacy_office,Parsed
+from ustc_know.knowledge.files import inventory,Files,build_inventory,load_inventory,run_isolated
 
 class KnowledgeTests(unittest.TestCase):
     def setUp(self):
@@ -79,9 +79,10 @@ class KnowledgeTests(unittest.TestCase):
         self.assertEqual(ask(svc,key,"什么？")["status"],"insufficient_evidence")
     def test_discovery_dynamic_parent_quota_and_scope(self):
         parent="https://example.edu.cn/list"
-        html='<a href="download.php?id=1">文件</a><iframe src="/a.pdf"></iframe><object data="/b.docx"></object><span data-file-url="/handler?id=3"></span><a onclick="go(\'/download/4\')">下载</a><a href="https://evil.test/file.pdf">x</a>'
+        html='<nav><a href="/nav.pdf">导航附件</a></nav><a href="download.php?id=1">文件</a><iframe src="/a.pdf"></iframe><object data="/b.docx"></object><span data-file-url="/handler?id=3"></span><a onclick="go(\'/download/4\')">下载</a><a href="https://evil.test/file.pdf">x</a>'
         out=discover(html,parent,{"example.edu.cn"})
         self.assertEqual(len(out["links"]),5)
+        self.assertNotIn("https://example.edu.cn/nav.pdf",[x.url for x in out["links"]])
         self.assertTrue(all(x.parent_url==parent for x in out["links"]))
         self.assertTrue(discover(html,parent,{"example.edu.cn"},2)["truncated"])
         self.assertEqual(len(discover('<a href="/ordinary">x</a>',parent,{"example.edu.cn"})["links"]),0)
@@ -107,9 +108,12 @@ class KnowledgeTests(unittest.TestCase):
         meta=inventory(s,root);files=Files(svc,root,meta)
         self.assertEqual(files.locate(r["doc_id"]),p)
         with self.assertRaises(ValueError):files.preview(r["doc_id"],self.root/"cache")
-        def convert(args,**kw):
-            dest=Path(args[args.index("--outdir")+1]);(dest/"input.pdf").write_bytes(b"%PDF-1.4\nsynthetic")
-        with patch("ustc_know.knowledge.files.shutil.which",return_value="/mock/soffice"),patch("ustc_know.knowledge.files.subprocess.run",side_effect=convert):
+        class FakeConverter:
+            returncode=0
+            def __init__(self,args,**kw):
+                dest=Path(args[args.index("--outdir")+1]);(dest/"input.pdf").write_bytes(b"%PDF-1.4\nsynthetic")
+            def communicate(self,timeout=None):return (b"",b"")
+        with patch("ustc_know.knowledge.files.shutil.which",return_value="/mock/soffice"),patch("ustc_know.knowledge.files.subprocess.Popen",side_effect=FakeConverter):
             with ThreadPoolExecutor(max_workers=4) as pool:
                 paths=list(pool.map(lambda _:files.preview(r["doc_id"],self.root/"cache",trusted_local=True),range(4)))
             self.assertEqual(len(set(paths)),1);self.assertTrue(paths[0].read_bytes().startswith(b"%PDF-"))
@@ -169,7 +173,9 @@ class KnowledgeTests(unittest.TestCase):
         b=io.BytesIO();book.save(b);file=b.getvalue()
         def handler(req):
             if req.url.path=="/":
-                return httpx.Response(200,text='<html><h1>校园</h1><nav>保研</nav><a href="/download-center">下载中心</a></html>',headers={"content-type":"text/html"})
+                return httpx.Response(200,text='<html><h1>校园</h1><nav><a href="/nav-only.pdf">保研</a></nav><a href="/download-center">下载中心</a></html>',headers={"content-type":"text/html"})
+            if req.url.path=="/nav-only.pdf":
+                self.fail("navigation attachment must not consume crawler budget")
             if req.url.path=="/download-center":
                 return httpx.Response(200,text='<h1>下载中心</h1><a href="/guide.xlsx">指南</a><a href="/FileDownload.php?id=1">动态下载</a><a href="/download/invalid">失效</a>',headers={"content-type":"text/html"})
             if req.url.path in ("/guide.xlsx","/FileDownload.php"):
@@ -232,3 +238,207 @@ class KnowledgeTests(unittest.TestCase):
         self.assertEqual(hb.feed(date(2026,12,17))["items"],sq.feed(date(2026,12,17))["items"])
         self.assertEqual(hb.attachments(rows[0]["doc_id"])["items"],sq.attachments(rows[0]["doc_id"])["items"])
         self.assertEqual(ask(hb,rows[0]["doc_id"],"申请材料")["context"]["backend"],"hbase")
+
+    def test_deadline_semantics_internal_and_dedup(self):
+        student="报名截止时间为2026年12月20日18:00。"
+        rows=[
+            dict(record(1),title="硕士留学项目奖学金",content_text="截至2027年9月1日，申请者须未满30周岁。"),
+            dict(record(2),title="本科留学项目奖学金",content_text="至2027年9月1日之前未满18周岁的申请者须提交材料。"),
+            dict(record(3),title="优秀大学生夏令营报名人数",content_text="截至6月28日，夏令营报名网站共收到有效报名6400余人。"),
+            dict(record(4),title="学校财务年终决算通知",content_text="各单位应认真清理款项，并于2026年12月20日前提交财务处进行账务结算处理。"),
+            dict(record(5),title="学生先进班集体申报通知",content_text="申报材料由班主任上传后，学院审核截止时间为9月30日。"),
+            dict(record(6),title="学生报名通知",content_text=student),
+            dict(record(7),title="学生报名通知副本",content_text=student),
+            dict(record(8),title="学生报名通知（无年份）",content_text="报名截止时间为12月20日。"),
+        ]
+        _,_,svc=self.service(rows)
+        self.assertEqual(svc.document(rows[0]["doc_id"])[1]["deadlines"],[])
+        self.assertEqual(svc.document(rows[1]["doc_id"])[1]["deadlines"],[])
+        self.assertEqual(svc.document(rows[2]["doc_id"])[1]["deadlines"],[])
+        events=svc.feed(date(2026,12,17))
+        self.assertEqual(events["total"],1)
+        self.assertEqual(events["items"][0]["document_id"],rows[5]["doc_id"])
+        self.assertEqual(events["items"][0]["audience"],"general")
+        self.assertEqual(svc.feed(date(2026,12,17),include_internal=True)["total"],2)
+        unknown=svc.feed(date(2026,12,17),"undated_deadline")
+        self.assertEqual(unknown["total"],1)
+        self.assertEqual(unknown["items"][0]["certainty"],"year_unknown")
+
+    def test_excel_column_budget_is_bounded_and_visible(self):
+        from openpyxl import Workbook
+        p=self.root/"wide.xlsx";book=Workbook();sheet=book.active
+        sheet["A1"]="visible";sheet["XFD1"]="outside-budget";book.save(p)
+        parsed=parse_file(p,"xlsx",Budget(columns=256))
+        self.assertEqual(parsed.status,"partial")
+        self.assertIn("column_budget",parsed.reasons)
+        self.assertIn("visible",parsed.body)
+        self.assertNotIn("outside-budget",parsed.body)
+
+    def test_deadline_statistics_ranges_and_title_year_evidence(self):
+        rows=[
+            dict(record(1),title="多措并举，精准宣传，夏令营报名人数再创新高",content_text="截止7月13日，我校优秀大学生夏令营共收到来自全国百余所高校1.8万余人的申请，报名人数再创新高。"),
+            dict(record(2),title="2026年秋季学期本科生选课通知",content_text="放弃课程修读开放申请时间为春季3-16周，秋季3-18周。课程最后一次课堂授课结束当天截止申请。"),
+            dict(record(3),title="数学学科学位授予标准",content_text="博士生开题评议组由3-5名专家组成，最迟应于第四学期完成。"),
+            dict(record(4),title="关于开展2027年寒假返家乡社会实践活动的通知",content_text="请于1月4日前报名，2月19日前提交总结材料。"),
+            dict(record(5),title="国家同步辐射实验室2021年研究生复试公告",content_text="学生需要在3月23日前提交以下材料。"),
+            dict(record(6),title="2025-2026学年研究生通知",content_text="报名截止时间为3月23日。"),
+            dict(record(7),title="厦门市2027届选拔公告",content_text="报名截止时间为12月19日。"),
+            dict(record(8),title="厦门市2027届优培生选拔公告",content_text="须在2027年12月31日前完成博士后出站。"),
+        ]
+        _,_,svc=self.service(rows)
+        for r in rows[:3]+[rows[7]]:
+            self.assertEqual(svc.document(r["doc_id"])[1]["deadlines"],[])
+        inferred=svc.document(rows[3]["doc_id"])[1]["deadlines"]
+        self.assertEqual([e["date"] for e in inferred],["2027-01-04","2027-02-19"])
+        self.assertTrue(all(e["certainty"]=="inferred_title_year" and e["year_evidence"]=={"title":rows[3]["title"]} for e in inferred))
+        self.assertEqual(svc.document(rows[4]["doc_id"])[1]["deadlines"][0]["date"],"2021-03-23")
+        self.assertEqual(svc.document(rows[4]["doc_id"])[1]["deadlines"][0]["certainty"],"inferred_title_year")
+        self.assertIsNone(svc.document(rows[5]["doc_id"])[1]["deadlines"][0]["date"])
+        self.assertIsNone(svc.document(rows[6]["doc_id"])[1]["deadlines"][0]["date"])
+
+    def test_attachment_deadline_uses_parent_title(self):
+        parent=record(1);parent["title"]="2027年学生奖学金申请通知"
+        child=dict(record(2),doc_type="pdf",title="附件下载",parent_page_url=parent["canonical_url"],
+                   content_text="申请材料于2026年12月20日前提交。")
+        _,_,svc=self.service([parent,child])
+        item=svc.feed(date(2026,12,17))["items"][0]
+        self.assertEqual(item["title"],parent["title"])
+        self.assertEqual(item["document_title"],"附件下载")
+        self.assertEqual(item["document_id"],child["doc_id"])
+
+    def test_scanned_pdf_ocr_page_budget(self):
+        import subprocess
+        p=self.root/"scan.pdf";p.write_bytes(b"%PDF-1.4 synthetic")
+        def which(name):return {"pdfinfo":"/pdfinfo","pdftoppm":"/pdftoppm","tesseract":"/tesseract"}.get(name)
+        def run(args,**kwargs):
+            if args[0]=="/pdfinfo":
+                return subprocess.CompletedProcess(args,0,stdout="Pages:          2\n")
+            if args[0]=="/pdftoppm":
+                count=int(args[args.index("-l")+1]);prefix=Path(args[-1])
+                for i in range(1,count+1):(prefix.parent/f"page-{i}.png").write_bytes(b"image")
+                return subprocess.CompletedProcess(args,0,stdout="")
+            if args[0]=="/tesseract":
+                return subprocess.CompletedProcess(args,0,stdout="奖学金申请表\n")
+            self.fail(f"unexpected command {args[0]}")
+        with patch("ustc_know.knowledge.parsing.shutil.which",side_effect=which),patch("ustc_know.knowledge.parsing.subprocess.run",side_effect=run):
+            full=_ocr_pdf(p,Budget(ocr_pages=2))
+            partial=_ocr_pdf(p,Budget(ocr_pages=1))
+        self.assertEqual(full.status,"complete")
+        self.assertIn("ocr_applied",full.reasons)
+        self.assertIn("奖学金申请表",full.body)
+        self.assertEqual(partial.status,"partial")
+        self.assertIn("ocr_page_budget",partial.reasons)
+
+    def test_zip_safe_member_parsing_and_limits(self):
+        import io,zipfile
+        from openpyxl import Workbook
+        book=Workbook();book.active["A1"]="压缩包内唯一课程关键词"
+        stream=io.BytesIO();book.save(stream)
+        p=self.root/"bundle.zip"
+        with zipfile.ZipFile(p,"w") as archive:
+            archive.writestr("forms/application.xlsx",stream.getvalue())
+            archive.writestr("../../outside.txt","must not be extracted")
+        parsed=parse_file(p,"zip")
+        self.assertEqual(parsed.status,"partial")
+        self.assertIn("压缩包内唯一课程关键词",parsed.body)
+        self.assertIn("archive_unsupported_members",parsed.reasons)
+        self.assertFalse((self.root.parent/"outside.txt").exists())
+        limited=parse_file(p,"zip",Budget(archive_members=1))
+        self.assertEqual(limited.status,"partial")
+        self.assertIn("archive_member_budget",limited.reasons)
+
+    def test_published_year_inference_is_nearby_and_not_recurring(self):
+        rows=[
+            dict(record(1),title="学生报名通知",published_at="2026-12-17",collected_at="2026-12-18T00:00:00Z",content_text="请于1月4日前报名。"),
+            dict(record(2),title="学生报名通知",published_at="2026-01-02",content_text="请于12月22日前提交。"),
+            dict(record(3),title="年度报名通知",published_at="2026-06-20",content_text="每年7月1日前报名。"),
+        ]
+        _,_,svc=self.service(rows)
+        a=svc.document(rows[0]["doc_id"])[1]["deadlines"][0]
+        b=svc.document(rows[1]["doc_id"])[1]["deadlines"][0]
+        c=svc.document(rows[2]["doc_id"])[1]["deadlines"][0]
+        self.assertEqual((a["date"],a["certainty"]),("2027-01-04","inferred_published_year"))
+        self.assertEqual((b["date"],b["certainty"]),(None,"year_unknown"))
+        self.assertEqual((c["date"],c["certainty"]),(None,"year_unknown"))
+        short=dict(record(4),title="学生报名通知",content_text="报名截止日期为27年5月20日。")
+        short_result=extract(import_record(short))["deadlines"][0]
+        self.assertEqual((short_result["date"],short_result["certainty"]),("2027-05-20","explicit_short_year"))
+
+    def test_shortest_period_not_submission_deadline_and_title_bracket_year(self):
+        rows=[
+            dict(record(1),title="毕业论文住宿申请通知",content_text="住宿时间最迟到27年5月20日。"),
+            dict(record(2),title="学字〔2026〕23号先进毕业班通知",content_text="报送材料截止时间为5月27日。"),
+            dict(record(3),title="关于报名参加大学生创新大赛（2026）的通知",content_text="报名截止时间为9月15日。"),
+            dict(record(4),title="2015暑期补课通知 [2015-06-25]",content_text="报名截止日期为7月1日。"),
+        ]
+        _,_,svc=self.service(rows)
+        self.assertEqual(svc.document(rows[0]["doc_id"])[1]["deadlines"],[])
+        for r,expected in zip(rows[1:],("2026-05-27","2026-09-15","2015-07-01")):
+            event=svc.document(r["doc_id"])[1]["deadlines"][0]
+            self.assertEqual(event["date"],expected)
+            self.assertEqual(event["certainty"],"inferred_title_year")
+
+    def test_converter_timeout_kills_process_group(self):
+        import subprocess,signal
+        class Hanging:
+            pid=43210
+            returncode=None
+            def __init__(self):self.calls=0
+            def communicate(self,timeout=None):
+                self.calls+=1
+                if self.calls==1:raise subprocess.TimeoutExpired(["soffice"],timeout)
+                self.returncode=-signal.SIGKILL
+                return (b"",b"")
+        process=Hanging()
+        with patch("ustc_know.knowledge.files.subprocess.Popen",return_value=process),patch("ustc_know.knowledge.files.os.killpg") as killpg:
+            with self.assertRaises(subprocess.TimeoutExpired):run_isolated(["soffice"],1)
+        killpg.assert_called_once_with(process.pid,signal.SIGKILL)
+        self.assertEqual(process.calls,2)
+
+    def test_legacy_text_requires_sandbox_and_runs_network_isolated(self):
+        import subprocess
+        source=self.root/"legacy.doc";source.write_bytes(b"synthetic OLE")
+        def which(name):return {"bwrap":"/usr/bin/bwrap","antiword":"/usr/bin/antiword"}.get(name)
+        def convert(args,**kwargs):return subprocess.CompletedProcess(args,0,stdout="legacy text")
+        with patch("ustc_know.knowledge.parsing.shutil.which",side_effect=which),patch("ustc_know.knowledge.parsing.subprocess.run",side_effect=convert) as run:
+            result=_legacy_office(source,"doc",Budget())
+        command=run.call_args.args[0]
+        self.assertIn("--unshare-all",command)
+        self.assertIn("--ro-bind",command)
+        self.assertEqual(result.status,"partial")
+        self.assertIn("legacy_text_extractor",result.reasons)
+        with patch("ustc_know.knowledge.parsing.shutil.which",side_effect=lambda name:"/usr/bin/bwrap" if name=="bwrap" else None):
+            unavailable=_legacy_office(source,"doc",Budget())
+        self.assertEqual(unavailable.status,"metadata_only")
+        self.assertIn("legacy_text_extractor_unavailable",unavailable.reasons)
+
+    @unittest.skipUnless(__import__("shutil").which("libreoffice") and __import__("shutil").which("bwrap"),"sandboxed LibreOffice not installed")
+    def test_real_sandboxed_legacy_doc_conversion(self):
+        import subprocess
+        from docx import Document
+        docx=self.root/"synthetic.docx";doc=Document();doc.add_paragraph("旧版 Word 沙箱解析专用关键词");doc.save(docx)
+        subprocess.run(["libreoffice","-env:UserInstallation="+(self.root/"profile").as_uri(),"--headless","--convert-to","doc","--outdir",str(self.root),str(docx)],check=True,timeout=30,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        parsed=parse_file(self.root/"synthetic.doc","doc",Budget(seconds=30),trusted_local=True)
+        self.assertEqual(parsed.status,"partial")
+        self.assertIn("legacy_sandbox_conversion",parsed.reasons)
+        self.assertIn("旧版 Word 沙箱解析专用关键词",parsed.body)
+
+    def test_review_export_redacts_contacts_and_identity_numbers(self):
+        from scripts.export_knowledge_review import redact
+        raw="name@example.edu.cn 13812345678 0551-63601234 340102199001011234"
+        cleaned=redact(raw)
+        self.assertNotIn("name@example.edu.cn",cleaned)
+        self.assertNotIn("13812345678",cleaned)
+        self.assertNotIn("0551-63601234",cleaned)
+        self.assertNotIn("340102199001011234",cleaned)
+        self.assertEqual(cleaned.count("[REDACTED]"),4)
+
+    def test_deduplication_never_collapses_distinct_sources(self):
+        content="姓名\n学号\n申请理由\n报名截止时间为2026年12月20日。"
+        rows=[
+            dict(record(1,"cs"),doc_type="docx",title="奖学金申请表",content_text=content),
+            dict(record(2,"teach"),doc_type="docx",title="奖学金申请表",content_text=content),
+        ]
+        _,_,svc=self.service(rows)
+        self.assertEqual(svc.feed(date(2026,12,17),"form")["total"],2)
+        self.assertEqual(svc.feed(date(2026,12,17),"deadline")["total"],2)
