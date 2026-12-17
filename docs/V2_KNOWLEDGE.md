@@ -107,3 +107,70 @@ Refs #18 #19 #22 #23 #25 #26. Do not automatically close original issues. Remain
 7. #19 external LLM integration, async scheduling, recommendation quality and privacy approval remain open.
 
 No `contrib/` edits or V1 changes. No issue is auto-closed.
+
+## Candidate snapshot: conservative recovery and local A/B comparison
+
+The recovery candidate is separate from the existing released artifacts. The
+parent snapshot is ba39fd4d73edc3f2fba627d9007f842512820e9c55293a7ef80ac361b695a4e7;
+candidate d053d76cb69feecb1244bffd07a0e4cb01c6d8ee85a2f8640e6cf6b0d5bb8e69.
+Candidate data remains local-only under data/candidates/phase04-250a97c/.
+The parser revision is 250a97c, source fingerprint
+68782c1fd24e36d0c21bd99a35aefdda8e5e03d31001570501185f66c265d953.
+Use scripts/reparse_candidate.py and scripts/build_candidate.py with explicit
+snapshot, file root, cache, original index and knowledge paths. Both support
+--selection recovery; --selection all requires every attachment checkpoint.
+Recovery includes all previously incomplete attachments and all DOCX, XLS,
+XLSX, PPTX and archives. Complete nonempty DOC/PDF are preserved. Checkpoints
+are private and bound to the file hash, parent snapshot and parser budget;
+candidate output records every selection decision. A nonempty reparse must
+contain the normalized prior body to replace it; incompatible results are
+retained in the private cache for review, not concatenated into canonical text.
+
+Actual recovery run: 944 reparsed, 1,154 not reparsed. 182 empty bodies recovered
+(130 PDF, 35 archive, 13 DOC, 2 DOCX, 1 PPTX, 1 PPT); 1 expanded, 190 equivalent,
+562 non-superset results retained as prior text, 9 unavailable or empty.
+All 8,169 document IDs and 74 source counts retained. Text-bearing attachments
+1,907 -> 2,089 / 2,098; characters 8,554,595 -> 12,371,600. Remaining nine:
+5 archives, 2 DOC, 2 DOCX. Selected status counts are inherited or candidate
+statuses, not an all-format reparse accuracy score.
+
+Candidate SQLite index: 344,875,008 bytes, 12.581s build and verification.
+Knowledge and inventory build/verification: 11.136s; 141 deadline and 3,955
+contact evidence spans verified. Original snapshot and index reverified.
+20 fixed queries in each of two scopes (all documents, attachments only):
+12 increased result counts and 8 unchanged in each scope; none decreased.
+Median across per-query P50 latency (five alternating sequential repetitions):
+all 1.566 -> 2.126ms, attachment 1.241 -> 1.886ms. Worst candidate per-query
+P50: 25.543ms all, 11.194ms attachments. Ten body-only recovery probes, selected
+from public recovered text, now retrieve the target within ranks 1–4 using
+source/format filters. These selected probes establish retrieval of new text,
+not representative recall or relevance. Top-ten membership changed for some
+queries; no labeled ranking improvement is claimed. Default dated/undated/form
+feed counts 6/14/231 -> 7/17/233. Candidate knowledge still needs fresh human
+labels; HBase rebuild and actual backend parity remain pending. No release
+pointer moved.
+
+## Reuse-first engineering policy
+
+Retain existing SQLite FTS5, Kafka/Hadoop/Spark/HBase and supported parser
+libraries. New dependencies require a documented gap, license/security review,
+a bounded local test, comparison against the existing baseline and a rollback
+path. Do not replace the course-required distributed backend or stable fast
+path merely to adopt a new tool.
+
+- Apache Tika / POI is the first alternative to evaluate for legacy Office and
+  mixed-format extraction; use a version-pinned local isolated worker.
+  https://tika.apache.org/
+- Docling is a candidate for difficult PDF layout/table/image cases; benchmark
+  local CPU/memory/time and Chinese extraction quality before adoption.
+  https://docling-project.github.io/docling/
+- Scrapy is the preferred candidate for production crawl scheduling,
+  retries, throttling and robots policy; keep campus-specific discovery and
+  source rules separate. https://docs.scrapy.org/en/latest/topics/autothrottle.html
+- Reuse the existing evaluation contract with independently labeled relevant
+  IDs for Hit@5/MRR rather than treating match counts as retrieval quality.
+- Keep snapshot identity, privacy boundaries, campus aliases, actionable
+  deadline semantics and evidence validation as project-specific contracts.
+
+These alternatives are evaluated candidates, not installed or benchmarked
+dependencies. No external document service or corpus upload is authorized.
