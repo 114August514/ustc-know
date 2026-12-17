@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 from ustc_know.corpus.snapshot import encoded
-from ustc_know.pipeline.postings import contributions, pack_shard, pack_term, shard_key, term_key
+from ustc_know.pipeline.postings import contributions, pack_term_rows
 
 
 def main():
@@ -43,12 +43,8 @@ def main():
             raise ValueError("Spark input differs from snapshot")
         frame = spark.read.json(args.input).withColumn("snapshot_id", lit(m["snapshot_id"]))
         frame.write.mode("errorifexists").parquet(output+"/documents")
-        # Bounded by shard, never truncate postings; no driver-wide collect.
-        shards = docs.values().flatMap(contributions).groupByKey().mapValues(pack_shard).persist()
-        term_refs = shards.map(lambda kv: (kv[0][0], (kv[0][1],kv[1]))).groupByKey().mapValues(pack_term)
-        shard_rows = shards.map(lambda kv: (shard_key(*kv[0]), kv[1]))
-        term_rows = term_refs.map(lambda kv: (term_key(kv[0]), kv[1]))
-        shard_rows.union(term_rows).map(lambda kv: encoded({"key":kv[0],"value":kv[1]}).decode().rstrip("\n")).saveAsTextFile(output+"/postings")
+        # Group complete terms; compact inline rows or bounded posting chunks.
+        docs.values().flatMap(contributions).groupByKey().flatMap(pack_term_rows).map(lambda kv: encoded({"key":kv[0],"value":kv[1]}).decode().rstrip("\n")).saveAsTextFile(output+"/postings")
         stats = frame.groupBy("source_id","format","parse_status").count()
         stats.write.mode("errorifexists").parquet(output+"/stats")
         if stats.agg({"count":"sum"}).first()[0] != count:

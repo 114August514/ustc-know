@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 
 from ustc_know.corpus.snapshot import verify_snapshot
-from .analyzer import ANALYZER_VERSION, anchors, fts_token, normalize, plan_query, terms
+from .analyzer import ANALYZER_VERSION, fts_expression, fts_token, normalize, plan_query, terms
 from .contract import Context, Query, Result
 from .policy import rank_candidate, finish, valid_date, excluded_title
 
@@ -148,8 +148,7 @@ class SQLiteRetrieval:
         if query.attachments_only:
             filters.append("d.format <> 'html'")
         if clauses:
-            tokens = sorted({fts_token(t) for c in clauses for v in c.variants for t in anchors(v)})
-            expr = " OR ".join('"' + t + '"' for t in tokens)
+            expr = fts_expression(clauses)
             sql = ("SELECT d.id,d.source,d.title,d.format,d.published,d.collected,d.title_norm,d.body_norm,d.body_sha,"
                    "-bm25(lex,5.0,1.0) AS score FROM lex JOIN docs d ON lex.rowid=d.rowid WHERE lex MATCH ? AND ")
             values.insert(0, expr)

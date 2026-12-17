@@ -5,12 +5,12 @@ Every attempt is unique: Kafka topic ustc.v2.<kind>.<attempt>, HDFS /ustc-v2/<ki
 
 Kafka is intentionally single partition (simple precise order for the current corpus), idempotent producer with acks=all; replication factor 1 for course single-node environment. All delivery callbacks and offsets must match. Consumer waits for exact count, rejects wrong offsets/keys/watermarks, verifies SHA-256 and fails on deadline, not idle polls. HDFS writes to fresh path, reads bytes back, validates and writes manifest last. Production durability/multi-partition throughput not claimed.
 
-Spark reads explicit URI and verifies sorted canonical content hash. Output uses error-if-exists, full postings with 16 document-ID prefix shards, Parquet docs/stats. Hadoop Streaming independently counts by source/format/status. HBase publisher verifies every posting against independently computed counts and commutative cryptographic fingerprints, verifies row readback and writes commit last. Term/doc catalogs anchor hashes; missing expected rows fail rather than silently reduce recall. HBase and SQLite share query analyzer and final filter/order/page policy. Lexical scores differ. HBase source attachment counts are derived from the same snapshot. An HBase commit marks only its own artifact, NOT full pipeline release.
+Spark reads explicit URI and verifies sorted canonical content hash. Output uses error-if-exists, full postings with adaptive compact 1024-entry blocks and hash directories, Parquet docs/stats. Hadoop Streaming independently counts by source/format/status. HBase publisher verifies every posting against independently computed counts and commutative cryptographic fingerprints, verifies row readback and writes commit last. Term/doc catalogs anchor hashes; missing expected rows fail rather than silently reduce recall. HBase and SQLite share query analyzer and final filter/order/page policy. Lexical scores differ. HBase source attachment counts are derived from the same snapshot. An HBase commit marks only its own artifact, NOT full pipeline release.
 
 Evaluation is fail-closed for backend/snapshot mismatch, error, missing labels or empty cases; reports Hit@5 and MRR@limit. Real relevance judgments and HTTP evaluation still required. No Issue closure yet.
 
 ## Running against an isolated cluster
-Use V2 working directory; configure separate runtime/services, no V1 storage directories or ports. Install optional pipeline dependency into V2 venv only. Set PYTHONPATH to V2 src (package source must also be distributed to Spark workers when not using local mode). The commands below are integration instructions, not proof of live services.
+Use V2 working directory; configure separate runtime/services, no V1 storage directories or ports. Install optional pipeline dependency into V2 venv only. Set PYTHONPATH to V2 src (package source must also be distributed to Spark workers when not using local mode). The commands below are integration instructions, not proof of a live end-to-end cluster.
 
 ```bash
 export PYTHONPATH="$PWD/src"
@@ -30,10 +30,10 @@ python -m ustc_know.pipeline.cli hbase-publish "$SNAPSHOT" --attempt "$ATTEMPT" 
 The workflow is deliberately explicit; orchestration, cluster bootstrap and global release manifest still need implementation. Failed attempts remain isolated for diagnosis, not promoted. Do not expose any restricted corpus outside local environment.
 
 ## Validation at this PR
-- Real Spark 3.5.10 in local mode: smoke 56 docs / 9495 terms / 29264 postings, full 8169 docs / 365742 terms / 5387632 postings. Full ~21.9s process time; smoke ~7.1s. First local attempt hit inherited HDFS config; explicit file:// URI and fs.defaultFS=file:/// resolved it.
-- Actual Hadoop Streaming 3.4.3 local mode: 8169 docs; initial composite-key grouping was rejected by cross-check, fixed to encode composite key before first tab. Rerun verified all 334 source/format/status groups exactly match Spark and canonical raw; full Parquet canonical hash matches the input. Hive not run.
-- Actual Spark output independently validated through in-memory HBase store: full 1660141 rows including catalogs/documents/commit; full publication verification ~56.3s in memory, not network. Seven query totals match SQLite on each of smoke/full.
-- REST transport, real Kafka broker/HDFS/HBase/Hive integration NOT executed; services were stopped. No V1 runtime mutated. No external privacy audit.
-- Important scalability limitation: 1.66 million HBase rows with 32-row REST batches is expensive. Adaptive packing/bulk load, catalog sizing, Region splits, real throughput and REST multiget compatibility must be measured before cluster acceptance. Local mode does not establish distributed runtime correctness.
+- Real Spark 3.5.10 local mode: smoke 56 docs and full 8169 docs. Final adaptive full build: 365742 terms, 5387632 postings, ~15.1s. Initial fixed-shard output is obsolete.
+- Actual Hadoop Streaming 3.4.3 local mode: 8169 docs; corrected composite-key grouping and all 334 source/format/status groups match Spark and raw; full Parquet canonical hash matches input.
+- Actual isolated HBase 2.6.7 standalone: final full 14829 rows, every row read back, ~32.45s publication, 8 representative query totals match SQLite. Full posting fingerprints verified independently. See [HBase performance](V2_HBASE_PERFORMANCE.md) for methodology and reproducible benchmark.
+- 22 local unit tests pass. No live Kafka broker/HDFS/Hive end-to-end or multi-region HBase test yet. Standalone HBase and Spark local mode do not establish distributed cluster correctness. No V1 runtime mutated.
+- Native HFile bulk loading is unnecessary for the measured 14829-row standalone workload (99 REST PUTs), but larger-scale and concurrent performance still need measurement.
 
-Refs #20 #21 #23 #24 #27 #28. Phase 03 PR is a foundation with actual local compute and fault tests, not complete cluster release. #7 still needs end-to-end real cluster evidence and course delivery.
+Refs #20 #21 #23 #24 #27 #28. Phase 03 PR remains a draft until live pipeline and release gates are completed; #7 still needs end-to-end real cluster evidence and course delivery.

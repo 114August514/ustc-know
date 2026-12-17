@@ -1,0 +1,80 @@
+# Phase 03 HBase performance refinement
+
+## Workload and scope
+Same local full corpus snapshot ba39fd4d73edc3f2fba627d9007f842512820e9c55293a7ef80ac361b695a4e7:
+8,169 documents, 74 actual sources, 365,742 distinct terms and 5,387,632 document-level postings.
+No posting truncation, no corpus or vocabulary deletion. The SQLite index vocabulary is unchanged.
+These are local measurements, not a claim of globally optimal performance or distributed production SLOs.
+
+## Physical design (hbase-3, breaking schema)
+- Fixed 16-byte posting entry: 64-bit document ID, 32-bit title TF, 32-bit body TF. Lossless Zlib compression; bounded decompression and exact count/order validation. Each block contains at most 1024 postings.
+- Hash directory: 4096 term buckets. All term descriptors are embedded in the authenticated bucket; terms with df <= 1024 also embed their posting payload, while large terms reference separate chunks. No independent term row round-trip.
+- 364,952 terms are inline; 790 terms use 2,307 chunks. 8,169 compressed document rows, 256 document metadata buckets, 1 commit row: 14,829 total.
+- A versioned, small campus phrase-evidence vocabulary is calculated from the original normalized body, using the same matching predicate. Exact Han unigram/bigram postings prove literal matches except ambiguous abbreviations. Required clauses and all necessary anchors intersect before document I/O. Metadata filters precede body reads. Arbitrary unresolved phrases still use exact normalized text verification.
+- Metadata is authenticated by commit catalog hashes. Immutable catalog LRU (512 buckets), no result cache; no caching of posting chunks. A loaded catalog is treated as immutable until a new run/engine is selected; this is not continuous storage scrubbing.
+- Full document record is losslessly compressed; direct lookup verifies the compressed row digest and document identity/body fingerprint. Retrieval is lossless.
+- Persistent HTTP pool, up to 8 concurrent read requests, 128 row reads per request, writes capped at 256 rows and approximately 2 MiB JSON payload. Every published row is read back and compared. Per-term independent binary SHA-256 accumulators preserve the full posting set. Failure leaves no final commit row.
+- REST publication uses fresh run tables, not in-place migration. Actual HBase standalone table is local filesystem based, not a distributed HDFS/HBase cluster. Native HFile bulk-load and multi-region throughput remain options for larger workloads.
+
+## Design selection
+Measured distribution of the original full term set: df <=16: 332,261 (90.85%); df <=1024: 364,952 (99.78%). Candidate threshold scan using actual packed values and hashed directories:
+
+| Inline threshold | Estimated total rows (separate high-DF descriptor model) | Bucket p95 KiB | Largest bucket KiB |
+| --- | ---: | ---: | ---: |
+| 16 | 48,310 | 11.6 | 13.8 |
+| 32 | 33,295 | 13.1 | 16.0 |
+| 64 | 24,912 | 14.9 | 19.1 |
+| 128 | 19,992 | 17.3 | 22.4 |
+| 256 | 17,580 | 20.0 | 28.1 |
+| 512 | 16,344 | 23.1 | 33.3 |
+| 1024 | 15,619 | 28.5 | 44.9 |
+
+Final layout additionally embeds the 790 high-DF descriptors, yielding 14,829 measured rows. This avoids a separate term request. Thresholds are workload-specific; much larger corpora require reassessing bucket sizing and Spark per-term group memory.
+
+## Measurements
+| Metric | Initial phase 03 | Adaptive/final |
+| --- | ---: | ---: |
+| HBase logical rows | 1,660,141 (memory) | 14,829 (live) |
+| Spark postings output | ~322.2 MB | ~103.7 MB |
+| Spark local full job wall time | 21.91 s | 15.11 s |
+| In-memory full publish/verify (before final phrase/doc refinement) | 56.31 s | 22.8 s |
+| Live REST PUT calls | not measured (at least 51,880 at 32 rows/batch) | 99 |
+| Live REST GET calls during publish | not measured | 147 |
+| Live publish/verify wall time | not measured | 32.45 s |
+| Live publish PUT JSON bytes | not measured | 167,520,757 |
+| Live publish GET JSON bytes | not measured | 167,906,679 |
+| Standalone HBase full table data directory bytes after shutdown | not measured | 125,647,159 |
+
+Real HBase 2.6.7 standalone on loopback, JDK 17, isolated V2-only dirs and ports. No V1 runtime services started or modified. Full live publication verified every row. First startup returned 503 before master readiness; readiness gate now waits for nonexistent probe-table schema 404. Probe and both later full publications passed. All benchmark processes stopped afterward.
+
+### Live query measurements
+Each query executed four times sequentially; first call uses the cache state left by preceding queries, then median of three repeats. Timings include instrumented client/JSON/hash work; no HTTP API frontend, no concurrent load, no result cache. Both layouts already use anchor intersection/short-posting proof; final additionally uses exact domain phrase evidence and compressed documents. SQLite total checked on every representative query.
+
+| Query | Result total | Adaptive hbase-2 warm ms | Final hbase-3 first ms | Final warm ms |
+| --- | ---: | ---: | ---: | ---: |
+| 转专业 | 76 | 188.06 | 60.73 | 6.84 |
+| 保研 | 364 | 81.03 | 93.72 | 4.25 |
+| 培养方案 | 1696 | 663.99 | 56.55 | 23.19 |
+| 申请 + teach + attachments | 72 | 10.17 | 13.53 | 9.72 |
+| GPA | 88 | 52.89 | 14.22 | 4.74 |
+| 图书馆座位 | 6 | 31.52 | 9.53 | 5.09 |
+| cs browse newest | 119 | 6.49 | 5.97 | 5.30 |
+| 申请 | 2026 | 17.78 | 19.25 | 18.71 |
+
+All eight final warm queries require zero document body reads; arbitrary non-catalog phrases can still require body reads. Final live publication took 32.45 s vs 29.69 s for hbase-2: modest build-time tradeoff for phrase evidence and document compression. Live wire JSON PUT decreased from 187,293,997 to 167,520,757 bytes; actual full table directory from 140,497,035 to 125,647,159 bytes. Do not compare warm query numbers against the old memory-store-only timings.
+
+## Reproduction
+Use new Spark output from current source, not the obsolete fixed-shard format. Run from V2, using the existing binary runtime read-only and explicit fresh ignored data paths. Install optional pipeline dependency into a separate environment. The script is Linux-only, checks process-owned listeners are loopback, probes REST, publishes the explicit local snapshot and stops its own subprocess groups in finally. It never reuses V1 configuration. Logs and data stay local.
+
+```bash
+export PYTHONPATH="$PWD/src"
+python scripts/bench_hbase_local.py --runtime "$HBASE_RUNTIME" \
+  --root "$PWD/data/hbase-bench/new-attempt" --snapshot "$SNAPSHOT" \
+  --postings "$SPARK_OUTPUT/postings" --index "$SQLITE_INDEX" --port-base 28380
+```
+
+Full canonical Spark output also republished to an in-memory HBase store (24.26 s); all 21 complete paginated result ID sets matched SQLite, covering the 14 #17 queries, explicit quoted phrases, combined constraints, and source-filtered browse. This is stronger than the eight live REST total comparisons, but is not a live REST full-ID-set test.
+
+22 local tests pass, including 1023/1024/1025/2001 block boundaries, truncated compressed payload, corrupt catalog/chunk, wrong df, exact phrase evidence, unknown phrase fallback, 2001-candidate filter parity and full document round-trip.
+
+Outstanding gates: live Kafka/HDFS/Hive end-to-end, distributed region/bulk-load throughput and concurrency p95/p99, global run release manifest, labeled relevance evaluation. Do not close Issues or merge Phase 03 solely on these results.

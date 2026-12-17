@@ -2,7 +2,7 @@
 
 Clean-slate rewrite on `rewrite/v2`. V1 remains at `main` (baseline 0096e5e). No backward-compatible API, index or runtime layer. Course delivery #7 remains independent until V2 passes all gates.
 
-**Current scope:** immutable corpus snapshots, SQLite reference retrieval and isolated pipeline contracts. Local Spark/Hadoop computation verified; live cluster integration, API and UI are not yet complete.
+**Current scope:** immutable corpus snapshots, SQLite reference retrieval and isolated pipeline contracts. Local Spark/Hadoop computation and standalone HBase verified; full cluster integration, API and UI are not yet complete.
 
 ## Local validation (Python 3.12)
 
@@ -30,3 +30,5 @@ The reference engine is local-only; no public serving or restricted data release
 See [retrieval semantics](docs/V2_RETRIEVAL.md).
 
 See [pipeline contracts and validation](docs/V2_PIPELINE.md) for Phase 03.
+
+See [HBase physical layout and performance measurements](docs/V2_HBASE_PERFORMANCE.md) for the optimized Phase 03 design.

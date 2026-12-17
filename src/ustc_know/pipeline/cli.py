@@ -28,7 +28,11 @@ def main():
     else:
         m=verify_snapshot(args.snapshot)
         run=Run(m["snapshot_id"],m["kind"],args.attempt)
-        meta=publish(RestStore(args.endpoint,run.table),run,args.snapshot,load_postings(args.postings))
+        store=RestStore(args.endpoint,run.table)
+        try:
+            meta=publish(store,run,args.snapshot,load_postings(args.postings))
+        finally:
+            store.close()
         print(json.dumps({"run":asdict(run),"table":run.table,"term_count":meta["term_count"],"posting_count":meta["posting_count"]}))
 
 

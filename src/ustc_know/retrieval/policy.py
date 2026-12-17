@@ -29,11 +29,11 @@ def excluded_title(title):
     return clean_title(title) in _NAV or bool(_PROCUREMENT.search(title))
 
 
-def rank_candidate(row, clauses, query, as_of):
+def rank_candidate(row, clauses, query, as_of, proven=()):
     matched = title_hits = 0
-    for clause in clauses:
+    for i, clause in enumerate(clauses):
         title_match = any(matches(v, row["title_norm"]) for v in clause.variants)
-        body_match = title_match or any(matches(v, row["body_norm"]) for v in clause.variants)
+        body_match = title_match or i in proven or any(matches(v, row["body_norm"]) for v in clause.variants)
         if clause.required and not body_match:
             return None
         matched += int(body_match)

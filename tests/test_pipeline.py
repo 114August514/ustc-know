@@ -10,7 +10,7 @@ from test_snapshot import record
 from ustc_know.corpus.snapshot import build_snapshot,verify_snapshot
 from ustc_know.pipeline.batch import Run,send,receive,check_payload
 from ustc_know.pipeline.hbase import publish
-from ustc_know.pipeline.postings import contributions,pack_shard,pack_term,shard_key,term_key
+from ustc_know.pipeline.postings import contributions,pack_term_rows
 from ustc_know.pipeline.mr_stats import mapper,reducer
 from ustc_know.retrieval.contract import Query
 from ustc_know.retrieval.sqlite import build_index,SQLiteRetrieval
@@ -35,13 +35,8 @@ def posting_rows(snapshot):
     for line in (snapshot/"documents.jsonl").read_text().splitlines():
         for key,entry in contributions(json.loads(line)):
             groups[key].append(entry)
-    refs=defaultdict(list)
-    for (term,shard),entries in groups.items():
-        packed=[list(x) for x in pack_shard(entries)]
-        refs[term].append((shard,packed))
-        yield shard_key(term,shard),packed
-    for term,shards in refs.items():
-        yield term_key(term),pack_term(shards)
+    for term,entries in groups.items():
+        yield from pack_term_rows((term,entries))
 
 
 def message(topic,offset,line):
@@ -157,6 +152,100 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(HBaseRetrieval(fresh,s.name).search(Query()).total,1) # exact duplicate body/title
         with self.assertRaises(ValueError):
             publish(fresh,Run.new(m),s,rows)
+
+    def test_compact_posting_boundaries_and_corruption(self):
+        from ustc_know.pipeline.postings import CHUNK_SIZE,unpack_entries
+        for n in (1,16,17,CHUNK_SIZE-1,CHUNK_SIZE,CHUNK_SIZE+1,2001):
+            rows=[(f"{i:016x}",i%7+1,i%11) for i in range(n)]
+            packed=dict(pack_term_rows(("t_test",rows)))
+            desc=packed["t_t_test"]
+            self.assertEqual(desc["df"],n)
+            if n<=CHUNK_SIZE:
+                self.assertEqual(len(packed),1)
+                self.assertEqual(unpack_entries(desc["inline"]),rows)
+            else:
+                blocks=[packed["p_t_test_"+i] for i in sorted(desc["chunks"],key=int)]
+                self.assertEqual([x for b in blocks for x in unpack_entries(b)],rows)
+            block=desc["inline"] if n<=CHUNK_SIZE else blocks[0]
+            with self.assertRaises(ValueError):
+                unpack_entries(dict(block,n=0))
+            with self.assertRaises(Exception):
+                unpack_entries(dict(block,b=block["b"][:-4]))
+        with self.assertRaises(ValueError):
+            list(pack_term_rows(("t_test",[("0000000000000001",1,0)]*2)))
+
+    def test_exact_proof_and_anchor_intersection_reduce_reads(self):
+        class Meter(MemoryStore):
+            def __init__(self):
+                super().__init__();self.doc_reads=0
+            def get_many(self,keys):
+                self.doc_reads+=sum(k.startswith("d_") for k in keys)
+                return super().get_many(keys)
+        rows=[dict(record(1),title="申请入口",content_text="图书馆阅读座位"),
+              dict(record(2),title="校园通知",content_text="申请材料 转专业"),
+              dict(record(3),title="转专报道",content_text="专业 其他"),
+              dict(record(4),title="图书馆介绍",content_text="图书馆座位"),
+              dict(record(5),title="课程",content_text="GPA绩点")]
+        s=self.snapshot(rows);store=Meter()
+        meta=publish(store,Run.new(verify_snapshot(s)),s,posting_rows(s))
+        self.assertEqual(meta["inline_term_count"],meta["term_count"])
+        self.assertFalse(any(k.startswith("t_") for k in store.rows))
+        h=HBaseRetrieval(store,s.name)
+        sq=SQLiteRetrieval(build_index(s,self.root/"indexes"),s.name)
+        store.doc_reads=0
+        self.assertEqual(h.search(Query("申请")).total,2)
+        self.assertEqual(store.doc_reads,0)
+        for q in (Query("转专业"),Query("图书馆座位"),Query('"图书馆座位"'),Query("GPA绩点"),Query('"转专业" 申请')):
+            a,b=h.search(q),sq.search(q)
+            self.assertEqual(a.total,b.total)
+            self.assertEqual({x.document_id for x in a.hits},{x.document_id for x in b.hits})
+        catalog=next(k for k in store.rows if k.startswith("tc_"))
+        del store.rows[catalog]
+        fresh=HBaseRetrieval(store,s.name)
+        with self.assertRaises(ValueError):
+            fresh.checked({catalog:fresh.meta["term_catalog"][catalog[3:]]})
+
+    def test_compressed_documents_and_phrase_evidence(self):
+        from ustc_know.pipeline.hbase import pack_document,unpack_document
+        raw={"body":"培养方案 正文"*500,"document_id":"a"}
+        packed=pack_document(raw)
+        self.assertEqual(unpack_document(packed),raw)
+        with self.assertRaises(ValueError):
+            unpack_document(dict(packed,n=1))
+        class Meter(MemoryStore):
+            def __init__(self):
+                super().__init__();self.doc_reads=0
+            def get_many(self,keys):
+                self.doc_reads+=sum(k.startswith("d_") for k in keys)
+                return super().get_many(keys)
+        rows=[dict(record(1),title="通知",content_text="培养方案 其他自定义长句"),
+              dict(record(2),title="课程",content_text="培养 养方 方案"),
+              dict(record(3),title="招生",content_text="推荐免试")]
+        s=self.snapshot(rows);store=Meter()
+        publish(store,Run.new(verify_snapshot(s)),s,posting_rows(s))
+        h=HBaseRetrieval(store,s.name)
+        sq=SQLiteRetrieval(build_index(s,self.root/"indexes"),s.name)
+        store.doc_reads=0
+        self.assertEqual(h.search(Query("培养方案")).total,1)
+        self.assertEqual(h.search(Query("保研")).total,1)
+        self.assertEqual(store.doc_reads,0)
+        self.assertEqual(h.search(Query("其他自定义长句")).total,1)
+        self.assertGreater(store.doc_reads,0)
+        for q in (Query("培养方案"),Query("保研"),Query("其他自定义长句")):
+            self.assertEqual(h.search(q).total,sq.search(q).total)
+        self.assertEqual(h.document(rows[0]["doc_id"])["body"],rows[0]["content_text"])
+
+    def test_wrong_high_df_cannot_publish(self):
+        rows=[dict(record(i),title="needle") for i in range(1025)]
+        s=self.snapshot(rows);m=verify_snapshot(s);store=MemoryStore()
+        altered=[]
+        for key,value in posting_rows(s):
+            if key=="t_t6e6565646c65":
+                value=dict(value,df=value["df"]+1)
+            altered.append((key,value))
+        with self.assertRaises(ValueError):
+            publish(store,Run.new(m),s,altered)
+        self.assertNotIn("commit",store.rows)
 
     def test_evaluation_fails_closed(self):
         from ustc_know.pipeline.evaluate import evaluate
