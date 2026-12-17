@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from ustc_know.corpus.snapshot import build_snapshot, read_manifest, verify_snapshot
+from ustc_know.corpus.publication import build_publication_candidate
 
 
 from ustc_know.retrieval.contract import Query
@@ -24,6 +25,10 @@ def main(argv=None):
     build.add_argument("--input", type=Path, required=True)
     build.add_argument("--root", type=Path, required=True)
     build.add_argument("--kind", choices=["smoke", "full"], required=True)
+    pub = sub.add_parser("publication-candidate-build", help="Build local-only explicitly approved projection; never activates a release")
+    pub.add_argument("--snapshot",type=Path,required=True)
+    pub.add_argument("--approvals",type=Path,required=True)
+    pub.add_argument("--root",type=Path,required=True)
     verify = sub.add_parser("snapshot-verify")
     verify.add_argument("path", type=Path)
     index = sub.add_parser("index-build")
@@ -83,6 +88,9 @@ def main(argv=None):
     parse.add_argument("--format",required=True)
     parse.add_argument("--trusted-local",action="store_true")
     args = parser.parse_args(argv)
+    if args.command == "publication-candidate-build":
+        print(json.dumps(build_publication_candidate(args.snapshot,args.approvals,args.root),ensure_ascii=False,indent=2))
+        return 0
     if args.command == "knowledge-build":
         print(build_knowledge(args.snapshot,args.root))
         return 0
