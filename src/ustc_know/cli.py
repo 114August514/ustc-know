@@ -9,7 +9,12 @@ from ustc_know.corpus.snapshot import build_snapshot, verify_snapshot
 
 
 from ustc_know.retrieval.contract import Query
-from ustc_know.retrieval.sqlite import build_index, SQLiteRetrieval
+from ustc_know.retrieval.sqlite import build_index, SQLiteRetrieval, verify_index
+from ustc_know.knowledge.index import build_knowledge, Knowledge
+from ustc_know.knowledge.answer import analyze, ask, summarize_selected
+from ustc_know.knowledge.files import build_inventory, load_inventory, Files
+from ustc_know.knowledge.evidence import clean_view
+from ustc_know.knowledge.parsing import parse_file
 
 
 def main(argv=None):
@@ -37,7 +42,69 @@ def main(argv=None):
     search.add_argument("--offset", type=int, default=0)
     search.add_argument("--limit", type=int, default=20)
     search.add_argument("--as-of", type=date.fromisoformat)
+    know = sub.add_parser("knowledge-build")
+    know.add_argument("snapshot", type=Path)
+    know.add_argument("--root", type=Path, required=True)
+    inv = sub.add_parser("file-inventory-build")
+    inv.add_argument("snapshot", type=Path)
+    inv.add_argument("--files-root", type=Path, required=True)
+    inv.add_argument("--root", type=Path, required=True)
+    def knowledge_command(name):
+        command=sub.add_parser(name)
+        command.add_argument("--snapshot",type=Path,required=True)
+        command.add_argument("--index",type=Path,required=True)
+        command.add_argument("--knowledge",type=Path,required=True)
+        return command
+    feed=knowledge_command("knowledge-feed")
+    feed.add_argument("--as-of",type=date.fromisoformat,required=True)
+    feed.add_argument("--kind",choices=["deadline","form"],default="deadline")
+    feed.add_argument("--source")
+    feed.add_argument("--limit",type=int,default=20)
+    feed.add_argument("--offset",type=int,default=0)
+    for name in ("document-analyze","document-ask","document-text","attachments","file-locate"):
+        command=knowledge_command(name)
+        command.add_argument("document_id")
+        if name=="document-ask":command.add_argument("question")
+        if name=="attachments":
+            command.add_argument("--offset",type=int,default=0)
+            command.add_argument("--limit",type=int,default=20)
+        if name=="file-locate":
+            command.add_argument("--files-root",type=Path,required=True)
+            command.add_argument("--inventory",type=Path,required=True)
+    select=knowledge_command("selected-summary")
+    select.add_argument("ids",nargs="+")
+    parse=sub.add_parser("parse-local")
+    parse.add_argument("path",type=Path)
+    parse.add_argument("--format",required=True)
+    parse.add_argument("--trusted-local",action="store_true")
     args = parser.parse_args(argv)
+    if args.command == "knowledge-build":
+        print(build_knowledge(args.snapshot,args.root))
+        return 0
+    if args.command == "file-inventory-build":
+        print(build_inventory(args.snapshot,args.files_root,args.root))
+        return 0
+    if args.command == "parse-local":
+        result=parse_file(args.path,args.format,trusted_local=args.trusted_local)
+        print(json.dumps(asdict(result),ensure_ascii=False,indent=2))
+        return 0 if result.status!="failed" else 1
+    if args.command in {"knowledge-feed","document-analyze","document-ask","document-text","attachments","selected-summary","file-locate"}:
+        manifest=verify_snapshot(args.snapshot)
+        verify_index(args.index,manifest)
+        service=Knowledge(args.knowledge,manifest,SQLiteRetrieval(args.index,manifest["snapshot_id"]))
+        if args.command=="knowledge-feed":result=service.feed(args.as_of,args.kind,args.source,args.offset,args.limit)
+        elif args.command=="document-analyze":result=analyze(service,args.document_id)
+        elif args.command=="document-ask":result=ask(service,args.document_id,args.question)
+        elif args.command=="attachments":result=service.attachments(args.document_id,args.offset,args.limit)
+        elif args.command=="selected-summary":result=summarize_selected(service,args.ids)
+        elif args.command=="file-locate":
+            path=Files(service,args.files_root,load_inventory(args.inventory,manifest)).locate(args.document_id)
+            result={"context":service.context.__dict__,"path":str(path) if path else None}
+        else:
+            pair=service.document(args.document_id)
+            result=None if pair is None else {"context":service.context.__dict__,"paragraphs":clean_view(pair[0])}
+        print(json.dumps(result,ensure_ascii=False,indent=2))
+        return 0 if result is not None else 1
     if args.command == "index-build":
         print(build_index(args.snapshot, args.root))
         return 0
