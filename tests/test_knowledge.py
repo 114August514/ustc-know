@@ -11,7 +11,7 @@ from ustc_know.knowledge.extract import extract
 from ustc_know.knowledge.index import build_knowledge,Knowledge
 from ustc_know.knowledge.answer import analyze,ask,answer,summarize_selected
 from ustc_know.knowledge.discovery import discover
-from ustc_know.knowledge.parsing import parse_file,Budget,_ocr_pdf,_legacy_office,Parsed
+from ustc_know.knowledge.parsing import parse_file,Budget,_ocr_pdf,_legacy_office,_parse_external_archive,Parsed
 from ustc_know.knowledge.files import inventory,Files,build_inventory,load_inventory,run_isolated
 
 class KnowledgeTests(unittest.TestCase):
@@ -442,3 +442,107 @@ class KnowledgeTests(unittest.TestCase):
         _,_,svc=self.service(rows)
         self.assertEqual(svc.feed(date(2026,12,17),"form")["total"],2)
         self.assertEqual(svc.feed(date(2026,12,17),"deadline")["total"],2)
+
+    def test_ocr_empty_pages_are_not_falsely_complete(self):
+        import subprocess
+        p=self.root/"blank-scan.pdf";p.write_bytes(b"%PDF-1.4 synthetic")
+        def which(name):return {"pdfinfo":"/pdfinfo","pdftoppm":"/pdftoppm","tesseract":"/tesseract"}.get(name)
+        def run(args,**kwargs):
+            if args[0]=="/pdfinfo":return subprocess.CompletedProcess(args,0,stdout="Pages: 2\n")
+            if args[0]=="/pdftoppm":
+                prefix=Path(args[-1])
+                for i in (1,2):(prefix.parent/f"page-{i}.png").write_bytes(b"image")
+                return subprocess.CompletedProcess(args,0,stdout="")
+            return subprocess.CompletedProcess(args,0,stdout="")
+        with patch("ustc_know.knowledge.parsing.shutil.which",side_effect=which),patch("ustc_know.knowledge.parsing.subprocess.run",side_effect=run):
+            parsed=_ocr_pdf(p,Budget(ocr_pages=2))
+        self.assertEqual(parsed.status,"unreadable_scan")
+        self.assertIn("ocr_empty",parsed.reasons)
+
+    def test_pdf_timeout_automatically_retries_small_ocr_budget(self):
+        import json,subprocess
+        p=self.root/"retry.pdf";p.write_bytes(b"%PDF-1.4 synthetic")
+        class Fake:
+            def __init__(self,pid,mode):self.pid=pid;self.mode=mode;self.returncode=0;self.calls=0
+            def communicate(self,timeout=None):
+                self.calls+=1
+                if self.mode=="timeout" and timeout==60:raise subprocess.TimeoutExpired(["python"],timeout)
+                if self.mode=="timeout":return (b"",b"")
+                payload={"body":"first five pages","status":"partial","reasons":["ocr_applied","ocr_page_budget"],"units":5}
+                return (json.dumps(payload).encode(),b"")
+            def kill(self):self.returncode=-9
+        first=Fake(43211,"timeout");second=Fake(43212,"success")
+        with patch("ustc_know.knowledge.parsing.subprocess.Popen",side_effect=[first,second]) as popen,patch("ustc_know.knowledge.parsing.os.killpg") as killpg:
+            parsed=parse_file(p,"pdf")
+        self.assertEqual(parsed.status,"partial")
+        self.assertIn("ocr_page_budget",parsed.reasons)
+        self.assertEqual(popen.call_count,2)
+        first_args=popen.call_args_list[0].args[0]
+        second_args=popen.call_args_list[1].args[0]
+        self.assertEqual(json.loads(first_args[5])["ocr_dpi"],100)
+        fallback=json.loads(second_args[5])
+        self.assertEqual((fallback["seconds"],fallback["ocr_pages"],fallback["ocr_dpi"]),(90,5,80))
+        killpg.assert_called_once_with(first.pid,__import__("signal").SIGKILL)
+
+    def test_rar_members_are_streamed_without_path_extraction(self):
+        import io,subprocess
+        archive=self.root/"legacy.rar";archive.write_bytes(b"Rar!\x1a\x07synthetic")
+        def listing(args,**kwargs):
+            return subprocess.CompletedProcess(args,0,stdout="forms/application.docx\n../../escape.txt\n")
+        class Member:
+            def __init__(self,*args,**kwargs):self.stdout=io.BytesIO(b"member bytes")
+            def wait(self,timeout=None):return 0
+            def kill(self):pass
+        with patch("ustc_know.knowledge.parsing.shutil.which",return_value="/usr/bin/bsdtar"),patch("ustc_know.knowledge.parsing.subprocess.run",side_effect=listing),patch("ustc_know.knowledge.parsing.subprocess.Popen",side_effect=Member) as popen,patch("ustc_know.knowledge.parsing._parse_file",return_value=Parsed("申请表内容","complete",(),1)):
+            parsed=_parse_external_archive(archive,Budget())
+        self.assertEqual(parsed.status,"partial")
+        self.assertIn("申请表内容",parsed.body)
+        self.assertIn("archive_unsupported_members",parsed.reasons)
+        self.assertEqual(popen.call_args.args[0][-2:],["--","forms/application.docx"])
+        self.assertFalse((self.root.parent/"escape.txt").exists())
+
+    def test_rar_archive_member_budget_and_missing_bsdtar(self):
+        import io,subprocess
+        archive=self.root/"many.rar";archive.write_bytes(b"Rar!\x1a\x07synthetic")
+        names="".join(f"doc{i}.docx\n" for i in range(4))
+        class Member:
+            def __init__(self,*args,**kwargs):self.stdout=io.BytesIO(b"member bytes")
+            def wait(self,timeout=None):return 0
+            def kill(self):pass
+        with patch("ustc_know.knowledge.parsing.shutil.which",return_value="/usr/bin/bsdtar"),patch("ustc_know.knowledge.parsing.subprocess.run",return_value=subprocess.CompletedProcess([],0,stdout=names)),patch("ustc_know.knowledge.parsing.subprocess.Popen",side_effect=Member) as popen,patch("ustc_know.knowledge.parsing._parse_file",return_value=Parsed("body","complete",(),1)):
+            parsed=_parse_external_archive(archive,Budget(archive_members=2))
+        self.assertIn("archive_member_budget",parsed.reasons)
+        self.assertEqual(popen.call_count,2)
+        with patch("ustc_know.knowledge.parsing.shutil.which",return_value=None):
+            missing=_parse_external_archive(archive,Budget())
+        self.assertEqual(missing.status,"metadata_only")
+        self.assertIn("external_archive_tool_unavailable",missing.reasons)
+
+    def test_collector_sniffs_rar_gzip_and_7z(self):
+        from ustc_know.knowledge.crawler import format_of
+        self.assertEqual(format_of("https://example.edu.cn/a.rar",{},b"Rar!\x1a\x07payload"),"zip")
+        self.assertEqual(format_of("https://example.edu.cn/a.gz",{},b"\x1f\x8bpayload"),"zip")
+        self.assertEqual(format_of("https://example.edu.cn/a.7z",{},b"7z\xbc\xaf\x27\x1cpayload"),"zip")
+
+    def test_ole_legacy_word_mislabeled_docx_is_detected(self):
+        from ustc_know.knowledge.parsing import _parse_file
+        path=self.root/"legacy.docx";path.write_bytes(bytes.fromhex("d0cf11e0a1b11ae1")+b"synthetic")
+        with patch("ustc_know.knowledge.parsing._legacy_office",return_value=Parsed("legacy body","metadata_only",("legacy_text_extractor_unavailable",),0)) as convert:
+            parsed=_parse_file(path,"docx",Budget())
+        convert.assert_called_once_with(path,"doc",Budget(),False)
+        self.assertEqual(parsed.status,"metadata_only")
+        self.assertIn("format_signature_mismatch",parsed.reasons)
+
+    def test_crawler_detects_ole_docx_as_legacy_doc(self):
+        from ustc_know.knowledge.crawler import format_of
+        raw=bytes.fromhex("d0cf11e0a1b11ae1")+b"legacy"
+        self.assertEqual(format_of("https://example.edu.cn/download.docx",{"content-type":"application/vnd.openxmlformats-officedocument.wordprocessingml.document"},raw),"doc")
+
+    def test_mislabeled_legacy_conversion_timeout_is_structured(self):
+        from ustc_know.knowledge.parsing import _parse_file
+        import subprocess
+        path=self.root/"legacy.docx";path.write_bytes(bytes.fromhex("d0cf11e0a1b11ae1")+b"synthetic")
+        with patch("ustc_know.knowledge.parsing._legacy_office",side_effect=subprocess.TimeoutExpired(["antiword"],60)):
+            parsed=_parse_file(path,"docx",Budget())
+        self.assertEqual(parsed.status,"failed")
+        self.assertIn("parser_timeout",parsed.reasons)

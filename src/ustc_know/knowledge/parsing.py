@@ -18,8 +18,8 @@ class Budget:
     expanded_bytes:int=256*1024*1024
     archive_members:int=50
     ocr_pages:int=20
-    ocr_dpi:int=150
-    seconds:int=30
+    ocr_dpi:int=100
+    seconds:int=60
     def __post_init__(self):
         if any(type(v) is not int or v<=0 for v in self.__dict__.values()):raise ValueError("invalid parsing budget")
 
@@ -91,7 +91,7 @@ def _ocr_pdf(path,budget):
     if not match:return Parsed("","unreadable_scan",("pdf_page_count_unavailable",))
     pages=int(match.group(1))
     if pages<1:return Parsed("","unreadable_scan",("empty_pdf",))
-    count=min(pages,budget.ocr_pages);collector=Collector(budget)
+    count=min(pages,budget.ocr_pages);collector=Collector(budget);empty_pages=0
     with tempfile.TemporaryDirectory(prefix="ustc-ocr-") as directory:
         prefix=Path(directory)/"page"
         subprocess.run([renderer,"-f","1","-l",str(count),"-r",str(budget.ocr_dpi),
@@ -102,6 +102,9 @@ def _ocr_pdf(path,budget):
         for i,image in enumerate(images,1):
             result=subprocess.run([tesseract,str(image),"stdout","-l","chi_sim+eng","--psm","6"],
                 check=True,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=budget.seconds)
+            if not result.stdout.strip():
+                empty_pages+=1
+                continue
             collector.add(f"[PDF 第{i}页 OCR]")
             collector.add(result.stdout)
             if "character_budget" in collector.reasons:break
@@ -109,12 +112,65 @@ def _ocr_pdf(path,budget):
     if not parsed.body.strip():return Parsed("","unreadable_scan",("ocr_empty",),len(images))
     reasons=set(parsed.reasons);reasons.add("ocr_applied")
     if pages>count:reasons.add("ocr_page_budget")
-    status="partial" if pages>count or len(images)!=count or "character_budget" in reasons else "complete"
+    if empty_pages:reasons.add("ocr_empty_pages")
+    status="partial" if pages>count or len(images)!=count or empty_pages or "character_budget" in reasons else "complete"
     return Parsed(parsed.body,status,tuple(sorted(reasons)),len(images))
 
 
+
+def _parse_external_archive(path,budget):
+    binary=shutil.which("bsdtar")
+    if not binary:return Parsed("","metadata_only",("external_archive_tool_unavailable",))
+    listing=subprocess.run([binary,"-tf",str(path)],check=True,capture_output=True,text=True,
+        encoding="utf-8",errors="replace",timeout=budget.seconds)
+    if len(listing.stdout)>4_000_000:return Parsed("","metadata_only",("archive_listing_budget",))
+    names=[name for name in listing.stdout.splitlines() if name and not name.endswith("/")]
+    if len(names)>10000:return Parsed("","metadata_only",("archive_listing_budget",))
+    supported={"pdf","doc","docx","xls","xlsx","ppt","pptx"}
+    collector=Collector(budget);units=0;unsupported=0;expanded=0
+    if len(names)>budget.archive_members:collector.reasons.add("archive_member_budget")
+    with tempfile.TemporaryDirectory(prefix="ustc-external-archive-") as directory:
+        for i,name in enumerate(names[:budget.archive_members],1):
+            suffix=Path(name.replace("\\","/")).suffix.lower().lstrip(".")
+            if suffix not in supported:
+                unsupported+=1;continue
+            target=Path(directory)/f"member-{i}.{suffix}"
+            process=subprocess.Popen([binary,"-xOf",str(path),"--",name],
+                stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+            member_size=0;exceeded=False
+            with target.open("wb") as output:
+                while True:
+                    chunk=process.stdout.read(65536)
+                    if not chunk:break
+                    member_size+=len(chunk);expanded+=len(chunk)
+                    if member_size>budget.bytes or expanded>budget.expanded_bytes:
+                        process.kill();exceeded=True
+                        collector.reasons.add("archive_member_file_budget" if member_size>budget.bytes else "expanded_archive_budget")
+                        break
+                    output.write(chunk)
+            try:status=process.wait(timeout=budget.seconds)
+            except subprocess.TimeoutExpired:
+                process.kill();process.wait();collector.reasons.add("archive_member_timeout");continue
+            if exceeded:break
+            if status!=0:
+                collector.reasons.add("archive_member_extract_failed");continue
+            parsed=_parse_file(target,suffix,budget,False)
+            units+=parsed.units or 1
+            if parsed.body:
+                collector.add(f"[压缩包成员] {Path(name.replace('\\','/')).name}")
+                collector.add(parsed.body)
+            if parsed.status in {"failed","partial","unreadable_scan"} or parsed.reasons:
+                collector.reasons.add("archive_member_partial")
+            if parsed.status=="metadata_only":collector.reasons.add("archive_member_metadata_only")
+            if "character_budget" in collector.reasons:break
+    if unsupported:collector.reasons.add("archive_unsupported_members")
+    if not units or not collector.lines:
+        return Parsed("","metadata_only",tuple(sorted(collector.reasons|{"no_supported_archive_members"})),units)
+    return collector.finish(units)
+
 def _parse_archive(path,budget):
-    check_zip(path,budget)
+    try:check_zip(path,budget)
+    except zipfile.BadZipFile:return _parse_external_archive(path,budget)
     supported={"pdf","doc","docx","xls","xlsx","ppt","pptx"}
     c=Collector(budget);units=0;unsupported=0
     with zipfile.ZipFile(path) as archive,tempfile.TemporaryDirectory(prefix="ustc-archive-") as directory:
@@ -227,6 +283,18 @@ def _parse_file(path,fmt,budget=Budget(),trusted_local=False):
     path=Path(path)
     if not path.is_file():return Parsed("","failed",("missing_file",))
     if path.stat().st_size>budget.bytes:return Parsed("","metadata_only",("file_budget",))
+    with path.open("rb") as source:signature=source.read(8)
+    # Some legacy Word files are mislabeled with a .docx extension. Detect
+    # their OLE container before attempting OOXML ZIP parsing.
+    legacy={"docx":"doc","pptx":"ppt"}
+    if signature.startswith(bytes.fromhex("d0cf11e0a1b11ae1")) and fmt in legacy:
+        try:parsed=_legacy_office(path,legacy[fmt],budget,trusted_local)
+        except subprocess.TimeoutExpired:return Parsed("","failed",("parser_timeout",))
+        except Exception:return Parsed("","failed",("legacy_conversion_error",))
+        return Parsed(parsed.body,parsed.status,tuple(sorted(set(parsed.reasons)|{"format_signature_mismatch"})),parsed.units)
+    if signature.startswith(bytes.fromhex("d0cf11e0a1b11ae1")) and fmt=="xlsx":
+        parsed=_parse_file(path,"xls",budget,trusted_local)
+        return Parsed(parsed.body,"partial" if parsed.body else parsed.status,tuple(sorted(set(parsed.reasons)|{"format_signature_mismatch"})),parsed.units)
     try:
         if fmt=="xlsx":return xlsx(path,budget)
         if fmt=="zip":return _parse_archive(path,budget)
@@ -288,8 +356,8 @@ def _parse_file(path,fmt,budget=Budget(),trusted_local=False):
     except subprocess.TimeoutExpired:return Parsed("","failed",("parser_timeout",))
     except Exception as exc:return Parsed("","failed",(type(exc).__name__,str(exc) if str(exc) in {"expanded_archive_budget","encrypted_archive","archive_member_file_budget"} else "parse_error"))
 
-def parse_file(path,fmt,budget=Budget(),*,trusted_local=False):
-    """Isolate parsers in a bounded child process; no network sandbox implied."""
+def parse_file(path,fmt,budget=Budget(),*,trusted_local=False,_fallback=False):
+    """Isolate parsers; a timed-out PDF gets one smaller OCR retry."""
     path=Path(path).resolve()
     if not path.is_file():return Parsed("","failed",("missing_file",))
     if path.stat().st_size>budget.bytes:return Parsed("","metadata_only",("file_budget",))
@@ -298,17 +366,22 @@ def parse_file(path,fmt,budget=Budget(),*,trusted_local=False):
     p=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=os.name=="posix")
     try:
         raw,_=p.communicate(timeout=budget.seconds)
+        if p.returncode!=0 or len(raw)>budget.chars*12+65536:
+            result=Parsed("","failed",("worker_failed_or_budget",))
+        else:
+            try:
+                value=json.loads(raw)
+                result=Parsed(value["body"],value["status"],tuple(value["reasons"]),value["units"])
+            except (ValueError,KeyError,TypeError):
+                result=Parsed("","failed",("invalid_worker_result",))
     except subprocess.TimeoutExpired:
         if os.name=="posix":
             try:os.killpg(p.pid,signal.SIGKILL)
             except ProcessLookupError:pass
         else:p.kill()
         p.communicate()
-        return Parsed("","failed",("parser_timeout",))
-    if p.returncode!=0 or len(raw)>budget.chars*12+65536:
-        return Parsed("","failed",("worker_failed_or_budget",))
-    try:
-        result=json.loads(raw)
-        return Parsed(result["body"],result["status"],tuple(result["reasons"]),result["units"])
-    except (ValueError,KeyError,TypeError):
-        return Parsed("","failed",("invalid_worker_result",))
+        result=Parsed("","failed",("parser_timeout",))
+    if fmt=="pdf" and not _fallback and result.status=="failed" and "parser_timeout" in result.reasons:
+        fallback=Budget(**{**budget.__dict__,"seconds":90,"ocr_pages":5,"ocr_dpi":80})
+        return parse_file(path,fmt,fallback,trusted_local=trusted_local,_fallback=True)
+    return result

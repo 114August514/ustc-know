@@ -14,9 +14,9 @@ Knowledge is a write-once local derived artifact, `data/knowledge/<kind>/<snapsh
 
 ## Parser and collector
 
-Optional Python extra: `pip install '.[parsing]'` (OpenPyXL, python-docx, python-pptx, xlrd, httpx). Local PDF extraction uses Poppler `pdftotext`; scanned PDF OCR uses `pdfinfo`, `pdftoppm` and Tesseract with `chi_sim+eng`. OCR defaults to at most 20 pages at 150 DPI, with a character budget and worker deadline. OCR-derived text is marked with `ocr_applied`; recognition is not equivalent to human transcription.
+Optional Python extra: `pip install '.[parsing]'` (OpenPyXL, python-docx, python-pptx, xlrd, httpx). Local PDF extraction uses Poppler `pdftotext`; scanned PDF OCR uses `pdfinfo`, `pdftoppm` and Tesseract with `chi_sim+eng`. OCR defaults to at most 20 pages at 100 DPI with a 60-second worker deadline. A timed-out PDF gets one automatic fallback at 80 DPI, at most 5 pages and 90 seconds; fallback output is always marked partial. Empty OCR pages are not treated as successful text. OCR-derived text is marked with `ocr_applied`; recognition is not equivalent to human transcription.
 
-ZIP files are inspected without path extraction. Supported PDF/Office members are copied to generated temporary names and parsed under member-count, compressed-size, expanded-size, per-file and character budgets. Nested archives and unsupported sidecars remain partial/metadata-only. ZIP paths are never used as filesystem paths.
+ZIP files are inspected without path extraction. Supported PDF/Office members are copied to generated temporary names and parsed under member-count, compressed-size, expanded-size, per-file and character budgets. When a file has a RAR/gzip/7z signature despite a ZIP-like source record, `bsdtar` lists and streams supported members to stdout; member names are never used as filesystem paths. Nested archives and unsupported sidecars remain partial/metadata-only. ZIP/RAR paths are never extracted to disk.
 
 Legacy binary DOC/PPT:
 - Default untrusted-file path uses `antiword` (DOC) or `catppt` from `catdoc` (PPT), if installed, inside a bubblewrap network-isolated sandbox. Those system packages are **not installed on the current host**, so the 587 DOC and 1 PPT files remain metadata-only for now.
@@ -25,7 +25,7 @@ Legacy binary DOC/PPT:
 
 DOCX covers body paragraphs and tables; PPTX covers text frames and tables. Headers/footers, embedded images, SmartArt, chart labels, speaker notes, OCR of Office images and some hidden objects are not guaranteed. No claim of extracting every possible object.
 
-Parsers run in isolated child processes with a deadline and POSIX resource limits. Default XLSX/XLS budgets: 128 sheets, 10,000 rows/sheet, 256 columns, 2M characters, 64 MiB input, 256 MiB expanded bytes, 50 archive members, 20 OCR pages, 150 DPI, 30 seconds. Actual cutoff sets partial and preserves reasons. XLSX resets producer dimensions, caps materialized columns, preserves formula expressions but does not evaluate them (partial), and treats empty workbooks as metadata-only. Malformed/oversize/timeout states are explicit. Resource limits are defense-in-depth, not a general-purpose hostile-file sandbox.
+Parsers run in isolated child processes with a deadline and POSIX resource limits. Default XLSX/XLS budgets: 128 sheets, 10,000 rows/sheet, 256 columns, 2M characters, 64 MiB input, 256 MiB expanded bytes, 50 archive members, 20 OCR pages, 100 DPI, 60 seconds; a single PDF timeout fallback is 5 pages at 80 DPI / 90 seconds. Actual cutoff sets partial and preserves reasons. XLSX resets producer dimensions, caps materialized columns, preserves formula expressions but does not evaluate them (partial), and treats empty workbooks as metadata-only. Malformed/oversize/timeout states are explicit. Resource limits are defense-in-depth, not a general-purpose hostile-file sandbox.
 
 `collect_site(client, seeds, allowed_hosts, site, files_root, budget)` is a bounded single-site collector with injectable HTTP client; the destination files root must be new. Page indexing quota is independent of discovery and attachment quotas. Dynamic candidates are confirmed by file signatures/OOXML entries; no JavaScript execution. Embedded iframe/object/attribute/literal download paths are recognized. Redirect host/scheme/port validation, response byte/time budgets and diagnostics are enforced. TLS verification must remain enabled in the supplied client. DNS rebinding/private-IP filtering and a network sandbox are not claimed. No live campus crawl or multi-site scheduler has been run. MockTransport tests exercise page quotas 1 and 2, two real synthetic XLSX attachments, retained parent URL, cross-sheet search and external redirect rejection. Collection returns raw import records for the existing snapshot builder and never mutates a prior snapshot.
 
@@ -80,27 +80,27 @@ The smoke corpus contains one missing local attachment; this is explicitly recor
 | Format | Documents | Complete | Partial | Metadata-only | Failed |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | DOC | 587 | 0 | 0 | 587 | 0 |
-| DOCX | 558 | 554 | 0 | 2 | 2 |
-| PDF | 767 | 731 | 0 | 0 | 36 |
+| DOCX | 558 | 554 | 0 | 4 | 0 |
+| PDF | 767 | 758 | 9 | 0 | 0 |
 | PPT | 1 | 0 | 0 | 1 | 0 |
 | PPTX | 32 | 32 | 0 | 0 | 0 |
 | XLS | 45 | 45 | 0 | 0 | 0 |
 | XLSX | 68 | 55 | 13 | 0 | 0 |
-| ZIP | 40 | 12 | 8 | 4 | 16 |
-| **Total** | **2,098** | **1,429** | **21** | **594** | **54** |
+| ZIP / RAR / gzip | 40 | 13 | 18 | 9 | 0 |
+| **Total** | **2,098** | **1,457** | **40** | **601** | **0** |
 
-Of 130 PDFs that originally had no text layer, 94 were OCR-complete at the initial 150-DPI/20-page pass; 36 exceeded the 30-second worker deadline. A lower-DPI retry of all 130 scanned PDFs (100 DPI, 20 pages, 60-second worker budget) is in progress; 50/130 had completed at the time of this revision. DOCX failures include malformed/non-ZIP files and parse errors; two DOCX files have no extractable body text. XLSX partial reasons overlap: formula_not_evaluated (6), row_budget (3), column_budget (4), character_budget (3). ZIP failures include malformed/non-ZIP archives; partial/metadata-only members are never promoted to complete.
+Of 130 PDFs that originally had no text layer, the 100-DPI/60-second pass produced 121 complete and 2 partial results; 7 timed out. All 7 then produced text with the 80-DPI/5-page/90-second fallback and were explicitly marked partial. Combined PDF result: 758 complete, 9 partial, zero failed. Of 16 non-ZIP archives, 15 were RAR and one gzip: bsdtar yielded 1 complete, 10 partial and 5 metadata-only; combined ZIP/RAR/gzip result is 13 complete, 18 partial and 9 metadata-only. Two files named .docx were actually OLE legacy DOC; signature detection now routes them to the legacy parser rather than reporting a corrupt OOXML file. They remain metadata-only because antiword is not installed. Two other DOCX files have no extractable body text. XLSX partial reasons overlap: formula_not_evaluated (6), row_budget (3), column_budget (4), character_budget (3). There are no hard parser failures in the combined audit; metadata-only is still not content extraction.
 
 A local redacted review template was exported to `data/knowledge-review/phase04-review.csv`: 243 form candidates, 125 public-source deadline candidates, 50 form controls and 50 deadline controls (468 rows). Duplicate suppression is scoped to source ID, so identical notices from different sources are not silently collapsed. Restricted-source documents are excluded; email, phone and ID-number patterns are redacted. Ground-truth cells are blank and require human annotation. This file is local-only and is not committed.
 
-Synthetic tests: 53 passing, including exact Unicode/line offsets, eligibility/statistical date rejection, year inference evidence, unresolved-year feed, internal deadline filtering, duplicate dedupe, selected IDs, invalid model output, restricted selector, 23-attachment pagination, immutable inventory/tamper, converter process-group cleanup, OCR page budgets, ZIP member/path limits, 10/11 sheet and 1,500/1,501 row boundaries, 256-column cap, formula status, dynamic download-center quotas, cross-sheet keyword search and same-backend service parity. The real synthetic legacy DOC conversion is exercised only with explicit trusted-local opt-in and bubblewrap network isolation. CI installs optional Python parser dependencies and uses synthetic data only.
+Synthetic tests: 61 passing, including exact Unicode/line offsets, eligibility/statistical date rejection, year inference evidence, unresolved-year feed, internal deadline filtering, duplicate dedupe, selected IDs, invalid model output, restricted selector, 23-attachment pagination, immutable inventory/tamper, converter process-group cleanup, OCR page budgets, ZIP member/path limits, 10/11 sheet and 1,500/1,501 row boundaries, 256-column cap, formula status, dynamic download-center quotas, cross-sheet keyword search and same-backend service parity. The real synthetic legacy DOC conversion is exercised only with explicit trusted-local opt-in and bubblewrap network isolation. CI installs optional Python parser dependencies and uses synthetic data only.
 
 ## Acceptance boundary
 
 Refs #18 #19 #22 #23 #25 #26. Do not automatically close original issues. Remaining blockers:
 1. Human-labeled form/deadline/recommendation quality evaluation. The <5% false-positive target is not certified.
-2. OCR retry for all 130 scanned PDFs (36 timed out in the first pass); install `antiword` and `catdoc` (system packages) to safely parse the 588 legacy DOC/PPT files by default. The current host does not have these binaries. Explicit trusted-local LibreOffice conversion is available but not the default for downloaded files.
-3. Repair/review malformed DOCX and ZIP archives; OCR of embedded Office images and complete extraction of headers/footers/SmartArt/notes are not guaranteed.
+2. OCR retry is complete: all 130 scanned PDFs now have complete or explicit partial status (121 complete, 9 partial). Install `antiword` and `catdoc` (system packages) to safely parse the 588 legacy DOC/PPT files by default. The current host does not have these binaries. Explicit trusted-local LibreOffice conversion is available but not the default for downloaded files.
+3. Review 601 metadata-only files (587 DOC, 1 PPT, 4 DOCX and 9 archives). Install antiword/catdoc to extract the 588 legacy DOC/PPT files. Five archive members/containers remain metadata-only or unsupported; OCR of embedded Office images and complete extraction of headers/footers/SmartArt/notes are not guaranteed.
 4. Build a **new candidate full snapshot** from reparsed content, rebuild SQLite and a real HBase index, and validate cross-backend parity before any release. Original snapshots/indexes remain untouched. No live HBase service was available during this acceptance; HBase parity is synthetic MemoryStore only.
 5. Live-site crawler coverage across the actual source list, DNS/private-IP safeguards and rate-limit/backpressure validation.
 6. #22/#23 frontend and HTTP integration, request-race handling, preview/highlight/copy, and production file serving belong to the next API/Web phase; they are not completed by this core-service PR.

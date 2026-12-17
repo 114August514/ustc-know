@@ -82,6 +82,7 @@ def fetch(client,url,hosts,budget):
 
 def format_of(url,headers,raw):
     if raw.startswith(b"%PDF-"):return "pdf"
+    if raw.startswith((b"Rar!\x1a\x07",b"\x1f\x8b",b"7z\xbc\xaf\x27\x1c")) or len(raw)>262 and raw[257:262]==b"ustar":return "zip"
     if raw.startswith(b"PK"):
         try:
             with zipfile.ZipFile(io.BytesIO(raw)) as z:
@@ -92,10 +93,13 @@ def format_of(url,headers,raw):
         except zipfile.BadZipFile:return None
     if raw.startswith(bytes.fromhex("d0cf11e0a1b11ae1")):
         hint=unquote(headers.get("content-disposition","")+" "+urlsplit(url).path).lower()
-        m=re.search(r"\.(doc|xls|ppt)(?:[\s\"';]|$)",hint)
-        if m:return m.group(1)
+        m=re.search(r"\.(docx?|xlsx?|pptx?)(?:[\s\"';]|$)",hint)
+        if m:return {"docx":"doc","doc":"doc","xlsx":"xls","xls":"xls","pptx":"ppt","ppt":"ppt"}[m.group(1)]
         mime=headers.get("content-type","").lower()
-        return {"application/msword":"doc","application/vnd.ms-excel":"xls","application/vnd.ms-powerpoint":"ppt"}.get(mime.split(";")[0],"other")
+        return {"application/msword":"doc","application/vnd.ms-excel":"xls","application/vnd.ms-powerpoint":"ppt",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document":"doc",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"xls",
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation":"ppt"}.get(mime.split(";")[0],"other")
     return None
 
 
