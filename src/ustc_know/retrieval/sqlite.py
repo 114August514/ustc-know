@@ -4,35 +4,18 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import sqlite3
 import tempfile
 from contextlib import closing
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
 
 from ustc_know.corpus.snapshot import verify_snapshot
 from .analyzer import ANALYZER_VERSION, anchors, fts_token, normalize, plan_query, terms
 from .contract import Context, Query, Result
-from .policy import rank_candidate, finish
+from .policy import rank_candidate, finish, valid_date, excluded_title
 
 INDEX_VERSION = "sqlite-1"
-_NAV = {"通知公告", "文档下载", "新闻动态", "规章制度", "首页", "个人简介", "下载中心", "网站首页"}
-_PROCUREMENT = re.compile("采购|招标|询价|中标|成交公告")
-
-
-def clean_title(title: str) -> str:
-    return normalize(title).strip(" :：-")
-
-
-def valid_date(rec: dict) -> str | None:
-    value = rec.get("published_date")
-    if not value:
-        return None
-    collected = datetime.fromisoformat(rec["collected_at"].replace("Z", "+00:00")).date()
-    return value if date.fromisoformat(value) <= collected else None
-
-
 def connect_read(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
     conn.row_factory = sqlite3.Row
@@ -68,7 +51,7 @@ def build_index(snapshot: Path, root: Path) -> Path:
                 for line in stream:
                     r = json.loads(line)
                     title, body = normalize(r["title"]), normalize(r["body"])
-                    excluded = int(clean_title(title) in _NAV or bool(_PROCUREMENT.search(title)))
+                    excluded = int(excluded_title(title))
                     cur = conn.execute("INSERT INTO docs VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                         (r["document_id"], r["source_id"], r["department_type"], r["format"],
                          r["title"], title, body, valid_date(r), r["collected_at"],

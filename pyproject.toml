@@ -9,6 +9,9 @@ description = "Snapshot-first campus information retrieval"
 requires-python = ">=3.12,<3.13"
 dependencies = []
 
+[project.optional-dependencies]
+pipeline = ["confluent-kafka==2.16.2"]
+
 [project.scripts]
 ustc-know = "ustc_know.cli:main"
 
