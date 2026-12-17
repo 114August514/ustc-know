@@ -40,6 +40,28 @@ class RetrievalTests(unittest.TestCase):
         self.assertIn("放弃课程修读",plan_query("退课")[0].variants)
         self.assertIn("专业调整",plan_query("转专业")[0].variants)
 
+    def test_procedure_question_spacing_and_literal_contract(self):
+        r = self.index([dict(record(1), title="校园通行申请"),
+                        dict(record(2), title="如何办理其他手续"),
+                        dict(record(3), title="校园通行", content_text="申请"),
+                        dict(record(4), title="推免办法"),
+                        dict(record(5), title="实验室预约", content_text="如何办理实验室预约")])
+        for q in ("如何办理 校园通行申请", "如何办理校园通行申请",
+                  "怎么办理校园通行申请？", "如何办理　校园通行申请?"):
+            with self.subTest(q=q):
+                self.assertEqual(plan_query(q), plan_query("校园通行申请"))
+                self.assertEqual([h.document_id for h in r.search(Query(q)).hits], [record(1)["doc_id"]])
+        self.assertEqual(r.search(Query('"如何办理校园通行申请"')).total, 0)
+        self.assertEqual(r.search(Query('"如何办理实验室预约"')).total, 1)
+        self.assertEqual(r.search(Query('如何办理 "校园通行申请"')).total, 1)
+        self.assertEqual(r.search(Query("如何办理保研")).total, 1)
+        self.assertEqual(r.search(Query("如何办理不存在的主题")).total, 0)
+        self.assertEqual(plan_query("如何办理")[0].variants, ("如何办理",))
+        self.assertEqual(plan_query("如何办理 C++")[0].variants, ("如何办理",))
+        self.assertEqual(plan_query("关于如何办理校园通行申请")[0].variants, ("关于如何办理校园通行申请",))
+        with self.assertRaises(ValueError):
+            plan_query('如何办理"校园通行申请')
+
     def test_compound_and_ambiguous_abbreviation(self):
         r = self.index([dict(record(1),title="国防科大研委会"),
                         dict(record(2),title="大研申请"),

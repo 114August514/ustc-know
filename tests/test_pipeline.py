@@ -157,6 +157,30 @@ class PipelineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             HBaseRetrieval(store,s.name).search(Query("needle"))
 
+    def test_procedure_question_candidate_parity(self):
+        rows = [dict(record(1), title="校园通行申请"),
+                dict(record(2), title="如何办理其他手续"),
+                dict(record(3), title="校园通行", content_text="申请"),
+                dict(record(4, "teach"), title="校园通行申请", doc_type="pdf"),
+                dict(record(5), title="推免办法")]
+        s = self.snapshot(rows)
+        store = MemoryStore()
+        publish(store, Run.new(verify_snapshot(s)), s, posting_rows(s))
+        h = HBaseRetrieval(store, s.name)
+        sq = SQLiteRetrieval(build_index(s, self.root/"indexes"), s.name)
+        for text in ("如何办理 校园通行申请", "如何办理校园通行申请",
+                     "怎么办理校园通行申请？", '"如何办理校园通行申请"',
+                     "如何办理保研", "如何办理不存在的主题"):
+            for filters in ({}, {"source_id": "teach", "attachments_only": True}):
+                with self.subTest(text=text, filters=filters):
+                    query = Query(text, limit=100, **filters)
+                    a, b = sq.search(query), h.search(query)
+                    self.assertEqual(a.total, b.total)
+                    self.assertEqual({x.document_id for x in a.hits}, {x.document_id for x in b.hits})
+        for backend in (sq, h):
+            self.assertEqual(backend.search(Query("如何办理校园通行申请")).total, 2)
+            self.assertEqual(backend.search(Query("如何办理校园通行申请", source_id="teach", attachments_only=True)).total, 1)
+
     def test_missing_postings_no_commit_and_rerun_isolated(self):
         s=self.snapshot([record(1),record(2)])
         m=verify_snapshot(s)
