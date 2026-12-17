@@ -21,6 +21,16 @@ from ustc_know.knowledge.parsing import parse_file
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="ustc-know")
     sub = parser.add_subparsers(dest="command", required=True)
+    api = sub.add_parser("api-serve", help="Start the loopback-only FastAPI operator API")
+    api.add_argument("--snapshot",type=Path,required=True)
+    api.add_argument("--knowledge",type=Path,required=True)
+    api.add_argument("--publication-receipt",type=Path,required=True)
+    api.add_argument("--backend",choices=["sqlite","hbase"],required=True)
+    api.add_argument("--index",type=Path)
+    api.add_argument("--endpoint")
+    api.add_argument("--table")
+    api.add_argument("--host",choices=["127.0.0.1","::1"],default="127.0.0.1")
+    api.add_argument("--port",type=int,default=8000)
     build = sub.add_parser("snapshot-build")
     build.add_argument("--input", type=Path, required=True)
     build.add_argument("--root", type=Path, required=True)
@@ -88,6 +98,38 @@ def main(argv=None):
     parse.add_argument("--format",required=True)
     parse.add_argument("--trusted-local",action="store_true")
     args = parser.parse_args(argv)
+    if args.command == "api-serve":
+        if not 1 <= args.port <= 65535:
+            parser.error("--port must be between 1 and 65535")
+        manifest = verify_snapshot(args.snapshot) if args.verify_deep else read_manifest(args.snapshot)
+        if args.backend == "sqlite":
+            if args.index is None or args.endpoint is not None or args.table is not None:
+                parser.error("SQLite requires --index and does not accept --endpoint/--table")
+            if args.verify_deep:
+                verify_index(args.index,manifest)
+            else:
+                verify_index_identity(args.index,manifest)
+            engine = SQLiteRetrieval(args.index,manifest["snapshot_id"])
+        else:
+            if args.endpoint is None or args.table is None or args.index is not None:
+                parser.error("HBase requires --endpoint and --table and does not accept --index")
+            from ustc_know.pipeline.hbase import RestStore
+            from ustc_know.retrieval.hbase import HBaseRetrieval
+            store = RestStore(args.endpoint,args.table)
+            try:
+                engine = HBaseRetrieval(store,manifest["snapshot_id"])
+            except Exception:
+                store.close()
+                raise
+        knowledge = Knowledge(args.knowledge,manifest,engine)
+        receipt = json.loads(args.publication_receipt.read_bytes())
+        from ustc_know.api.app import create_app
+        import uvicorn
+        application = create_app(engine,knowledge,receipt)
+        if args.backend == "hbase":
+            application.add_event_handler("shutdown",store.close)
+        uvicorn.run(application,host=args.host,port=args.port,log_level="info",access_log=False)
+        return 0
     if args.command == "publication-candidate-build":
         print(json.dumps(build_publication_candidate(args.snapshot,args.approvals,args.root),ensure_ascii=False,indent=2))
         return 0
