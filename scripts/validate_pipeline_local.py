@@ -244,7 +244,7 @@ def main():
                 start=time.perf_counter()
                 meta=publish(store,r,snapshot,load_postings(local))
                 print("HBASE_PUBLISH_OK",r.kind,meta["row_count"],round(time.perf_counter()-start,2),flush=True)
-                idx=args.indexes.resolve()/r.kind/r.snapshot_id/"sqlite-1.sqlite"
+                idx=args.indexes.resolve()/r.kind/r.snapshot_id/"sqlite-2.sqlite"
                 verify_index(idx,m)
                 sq=SQLiteRetrieval(idx,r.snapshot_id)
                 h=HBaseRetrieval(store,r.snapshot_id)

@@ -140,10 +140,16 @@ cache bounds and write-once assumptions.
 
 ### Phase 2A kickoff: standard IR benchmark
 
-The initial ADR-004 evaluation harness is implemented with TREC qrels/runs
-and ir_measures. A private snapshot-bound Silver dataset contains 60 queries
-(36/24, six families), 82 rule-provenance qrels, and a separate no-answer set.
-SQLite and live standalone HBase were evaluated on the same corpus and
-judgments; Top-20 multi-system pooling yields 809 blind candidates. Judged@50
-is still only 13%–20%, so these are diagnostic Silver metrics, not Gold or
-release gates. See V2_IR_EVALUATION.md.
+ADR-004 now has a reproducible TREC/ir_measures harness and private Silver v13
+baseline: 60 queries (36 Dev / 24 Held-Out; six families), 271 qrel entries
+(grades 1/2/3: 10/84/177), and ten separate no-answer negatives. Labels use
+title aliases, curated body-policy evidence, valid publication dates and the
+retrieval dedupe key; generic body substring labels were removed. SQLite and
+live standalone HBase 2.6.7 were evaluated on the same snapshot. Complete
+paginated candidate-ID sets matched for all 60 queries (2,990 document
+appearances); the Top-20 multi-system blind pool contains 602 candidates.
+SQLite/HBase Dev/Held-Out nDCG@10 is 0.926/0.923 vs 0.919/0.942; no-answer
+nonempty is 0/10 for both. Judged@50 is 49.2% / 47.1%, so these remain
+diagnostic Silver metrics, not Gold or release gates. Oral-synonym Held-Out
+is the weakest ranking slice. Gold annotation remains outstanding; see
+V2_IR_EVALUATION.md.

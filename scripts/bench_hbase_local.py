@@ -208,11 +208,13 @@ def main():
                 if all_ids(h,q)!=all_ids(sq,q):raise ValueError("complete ID set mismatch")
             print("LIVE_HBASE_OK",flush=True)
             if args.ir_queries:
-                from ustc_know.evaluation.ir import read_queries,evaluate
+                from ustc_know.evaluation.ir import read_queries,evaluate,compare_candidate_sets
                 dataset=json.loads(args.ir_metadata.read_text(encoding="utf-8"))
                 if dataset.get("snapshot_id")!=m["snapshot_id"] or dataset.get("corpus_sha256")!=m["corpus_sha256"]:
                     raise ValueError("IR dataset/snapshot mismatch")
                 ir_queries=read_queries(args.ir_queries,strict_design=True)
+                parity=compare_candidate_sets(sq,h,ir_queries,page_size=100)
+                print("LIVE_IR_CANDIDATE_PARITY",json.dumps(parity,sort_keys=True),flush=True)
                 args.ir_run_out.parent.mkdir(parents=True,exist_ok=True)
                 args.ir_report_out.parent.mkdir(parents=True,exist_ok=True)
                 report=evaluate(h,snapshot_id=m["snapshot_id"],backend="hbase",
@@ -221,6 +223,7 @@ def main():
                     judgment_type=dataset["judgment_type"],strict_design=True)
                 report["dataset_id"]=dataset["dataset_id"]
                 report["corpus_sha256"]=m["corpus_sha256"]
+                report["candidate_set_parity"]=parity
                 args.ir_report_out.write_text(json.dumps(report,ensure_ascii=False,indent=2,sort_keys=True)+"\n",encoding="utf-8")
                 print("LIVE_IR_REPORT",json.dumps(report,ensure_ascii=False,sort_keys=True),flush=True)
         finally:store.close()

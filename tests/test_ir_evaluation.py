@@ -6,7 +6,7 @@ from pathlib import Path
 from test_snapshot import record
 from ustc_know.corpus.snapshot import build_snapshot,verify_snapshot
 from ustc_know.retrieval.sqlite import build_index,SQLiteRetrieval
-from ustc_know.evaluation.ir import read_queries,read_qrels,evaluate,pool_runs
+from ustc_know.evaluation.ir import read_queries,read_qrels,evaluate,pool_runs,compare_candidate_sets
 
 class IREvaluationTests(unittest.TestCase):
     def setUp(self):
@@ -48,6 +48,8 @@ class IREvaluationTests(unittest.TestCase):
         self.assertEqual(result["metrics"]["dev"]["RR(rel=2)@10"],1.0)
         self.assertEqual(result["metrics"]["held_out"]["R@50"],1.0)
         self.assertEqual(result["metrics"]["no_answer"]["nonempty_queries"],0)
+        self.assertEqual(result["metrics"]["by_family"]["known_target"]["dev"]["retrieval_queries"],1)
+        self.assertEqual(result["metrics"]["by_family"]["no_answer"]["dev"]["nonempty_queries"],0)
         lines=run.read_text().splitlines()
         self.assertTrue(all(len(x.split())==6 for x in lines))
         self.assertEqual(json.loads(report.read_text())["snapshot_id"],self.snapshot.name)
@@ -79,6 +81,16 @@ class IREvaluationTests(unittest.TestCase):
                     query=f"query {family} {i}",filters={},as_of="2026-12-17"))
         path=self.root/"strict.jsonl";path.write_text("".join(json.dumps(x)+"\n" for x in rows))
         self.assertEqual(len(read_queries(path,strict_design=True)),60)
+    def test_build_query_preserves_newest_sort(self):
+        from ustc_know.evaluation.ir import build_query
+        query=build_query({"query":"latest policy","as_of":"2026-12-17",
+            "filters":{"sort":"newest"}})
+        self.assertEqual(query.sort,"newest")
+    def test_full_candidate_set_parity_uses_all_pages(self):
+        queries=read_queries(self.query_path)
+        result=compare_candidate_sets(self.engine,self.engine,queries,page_size=1)
+        self.assertTrue(result["candidate_set_parity"])
+        self.assertEqual(result["queries_compared"],3)
     def test_pooling_deduplicates_and_keeps_audit(self):
         a=self.root/"a.run";b=self.root/"b.run"
         a.write_text(f"q1 Q0 {self.ids[0]} 1 50 a\nq1 Q0 {self.ids[1]} 2 49 a\n")
