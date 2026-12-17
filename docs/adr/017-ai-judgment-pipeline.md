@@ -70,6 +70,6 @@
 - 已完成设计评审并接受架构决策。
 - Phase 1A：run sidecar、逐查询执行回执和纯离线重评分已提交 PR #60；本地与 GitHub CI 通过，等待按依赖顺序合并。
 - Phase 1B 数据协议：`diagnostic_v1` 显式加载/评分已提交 PR #62，叠加在 #60 之上；本地与 GitHub CI 通过，等待 #60 合并后重定基。
-- Phase 1B 事件与权限基础：JSON Schema 2020-12、追加式 Event Store、父链/来源层校验、精确证据回放、默认拒绝 Permission Gate、单快照授权和可撤销私有权限账本已在 `feat/judgment-event-store-permission` 实现，准备独立 PR。当前仅使用合成样例。
+- Phase 1B 事件与权限基础：JSON Schema 2020-12、追加式 Event Store、父链/来源层校验、精确证据回放、默认拒绝 Permission Gate、单快照授权和可撤销私有权限账本已提交 PR #63，叠加在 #62 之上。138 个 unittest 与 144 个 pytest 均通过；仅使用合成样例。
 - 权限账本与事件文件的 SHA-256 是完整性绑定，不是签名；actor 身份和 reviewer registry 仍由受信宿主提供。v1 不支持远程模型执行，不支持 source/evaluation 双快照投影。
 - Judge Adapter、模型语义验证、独立人工身份认证/盲审工作流、批次质量验收和人工校准仍未实现。没有真实模型调用或真实语料处理；不得将本 ADR 的后续阶段描述为已交付。
