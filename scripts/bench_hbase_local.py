@@ -118,6 +118,8 @@ def main():
     p.add_argument("--ir-metadata",type=Path)
     p.add_argument("--ir-run-out",type=Path)
     p.add_argument("--ir-report-out",type=Path)
+    p.add_argument("--extra-query",action="append",default=[],
+                   help="Additional plain-text query to include in complete SQLite/HBase candidate-ID parity checks")
     args=p.parse_args()
     ir_args=(args.ir_queries,args.ir_qrels,args.ir_metadata,args.ir_run_out,args.ir_report_out)
     if any(ir_args) and not all(ir_args):
@@ -182,6 +184,7 @@ def main():
             h=HBaseRetrieval(store,args.snapshot.name)
             sq=SQLiteRetrieval(args.index,args.snapshot.name)
             queries=[Query("转专业"),Query("保研"),Query("培养方案"),Query("申请",source_id="teach",attachments_only=True),Query("GPA"),Query("图书馆座位"),Query("",source_id="cs",sort="newest"),Query("申请")]
+            queries.extend(Query(text) for text in args.extra_query)
             for q in queries:
                 expected=sq.search(q).total;ms=[]
                 for i in range(4):
