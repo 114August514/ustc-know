@@ -1,4 +1,6 @@
 import json
+from contextlib import redirect_stdout
+from io import StringIO
 import tempfile
 import unittest
 from pathlib import Path
@@ -63,6 +65,14 @@ class ApiTests(unittest.TestCase):
         self.receipt["payload"]["public_serving_approved"]=True
         self.receipt["sha256"]=digest(encoded(self.receipt["payload"]))
         return self.receipt
+    def test_api_cli_exposes_deep_verification_flag(self):
+        from ustc_know.cli import main
+        output=StringIO()
+        with redirect_stdout(output), self.assertRaises(SystemExit) as raised:
+            main(["api-serve","--help"])
+        self.assertEqual(raised.exception.code,0)
+        self.assertIn("--verify-deep",output.getvalue())
+
     def test_fail_closed_until_publication_is_approved(self):
         with self.assertRaises(ValueError):create_app(self.engine,self.knowledge,self.receipt)
         bad=self.approved_receipt()

@@ -31,6 +31,7 @@ def main(argv=None):
     api.add_argument("--table")
     api.add_argument("--host",choices=["127.0.0.1","::1"],default="127.0.0.1")
     api.add_argument("--port",type=int,default=8000)
+    api.add_argument("--verify-deep",action="store_true",help="Rescan the full snapshot and SQLite index before startup")
     build = sub.add_parser("snapshot-build")
     build.add_argument("--input", type=Path, required=True)
     build.add_argument("--root", type=Path, required=True)
