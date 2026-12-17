@@ -83,6 +83,8 @@ The sidecar records the code revision available at execution time. If the
 working tree was modified, that fact is recorded explicitly; a revision hash
 alone must not be interpreted as identifying uncommitted source changes.
 
+The separate offline judgment infrastructure, permission boundary, and append-only event contract are documented in [AI Judgment Pipeline v1](AI_JUDGMENT_PIPELINE.md).
+
 ### Explicit diagnostic protocol
 
 `silver_v14_legacy` remains the default and keeps the original strict v14

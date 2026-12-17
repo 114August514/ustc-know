@@ -1,0 +1,869 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ustc-know:judgment:1",
+  "title": "USTC Know V2 · Judgment event v1",
+  "description": "Private, validated event, not raw model output. Silver remains in its original store. Referential integrity, authorization, exact spans and independent raters require runtime checks.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "judgment-1"
+    },
+    "event_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+    },
+    "record_type": {
+      "enum": [
+        "gate",
+        "attempt",
+        "decision"
+      ]
+    },
+    "dataset_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+    },
+    "manifest_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "source_snapshot_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "evaluation_snapshot_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "query_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,64}$"
+    },
+    "query_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "document_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "input_view_sha256": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "permission_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "rubric_version": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+    },
+    "judgment_timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "judgment_status": {
+      "enum": [
+        "judged",
+        "unjudged",
+        "disputed",
+        "restricted"
+      ]
+    },
+    "relevance_grade": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tier": {
+      "enum": [
+        "ai_judged",
+        "human_calibrated",
+        "gold",
+        null
+      ]
+    },
+    "judge_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+    },
+    "judge_kind": {
+      "enum": [
+        "policy",
+        "model",
+        "human",
+        "resolver"
+      ]
+    },
+    "judge_model": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "prompt_sha256": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "confidence": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "rationale": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "pattern": "\\S"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reason_code": {
+      "enum": [
+        "supported",
+        "denied",
+        "no_grant",
+        "unreadable",
+        "insufficient",
+        "invalid_evidence",
+        "invalid_output",
+        "conflict",
+        "timeout",
+        "budget",
+        "pending",
+        "revoked"
+      ]
+    },
+    "evidence_quotes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 800,
+        "pattern": "\\S"
+      },
+      "maxItems": 6
+    },
+    "evidence_offsets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "enum": [
+              "body",
+              "title",
+              "published_date",
+              "source_name",
+              "format",
+              "source_id",
+              "department_type"
+            ]
+          },
+          "field_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "paragraph": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "role": {
+            "enum": [
+              "topic",
+              "action",
+              "audience",
+              "time",
+              "exclusion",
+              "identity",
+              "contradiction"
+            ]
+          }
+        },
+        "required": [
+          "field",
+          "field_sha256",
+          "paragraph",
+          "start",
+          "end",
+          "role"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "field": {
+                  "const": "body"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "paragraph": {
+                  "type": "integer"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "paragraph": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "maxItems": 6
+    },
+    "evidence_validation": {
+      "type": "object",
+      "properties": {
+        "validator_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+        },
+        "literal": {
+          "enum": [
+            "pass",
+            "fail",
+            "unknown",
+            "not_checked"
+          ]
+        },
+        "context": {
+          "enum": [
+            "pass",
+            "fail",
+            "unknown",
+            "not_checked"
+          ]
+        },
+        "scope": {
+          "enum": [
+            "pass",
+            "fail",
+            "unknown",
+            "not_checked"
+          ]
+        },
+        "support": {
+          "enum": [
+            "supported",
+            "contradicted",
+            "insufficient",
+            "not_checked"
+          ]
+        },
+        "support_method": {
+          "enum": [
+            "rules",
+            "independent_model",
+            "human",
+            "none"
+          ]
+        }
+      },
+      "required": [
+        "validator_id",
+        "literal",
+        "context",
+        "scope",
+        "support",
+        "support_method"
+      ],
+      "additionalProperties": false
+    },
+    "parent_event_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+      },
+      "maxItems": 24,
+      "uniqueItems": true
+    },
+    "supersedes": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "event_id",
+    "record_type",
+    "dataset_id",
+    "manifest_sha256",
+    "source_snapshot_id",
+    "evaluation_snapshot_id",
+    "query_id",
+    "query_sha256",
+    "document_id",
+    "input_view_sha256",
+    "permission_sha256",
+    "rubric_version",
+    "judgment_timestamp",
+    "judgment_status",
+    "relevance_grade",
+    "tier",
+    "judge_id",
+    "judge_kind",
+    "judge_model",
+    "prompt_sha256",
+    "confidence",
+    "rationale",
+    "reason_code",
+    "evidence_quotes",
+    "evidence_offsets",
+    "evidence_validation",
+    "parent_event_ids",
+    "supersedes"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "judgment_status": {
+            "const": "judged"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "relevance_grade": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "reason_code": {
+            "const": "supported"
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "pattern": "\\S"
+          },
+          "input_view_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "evidence_quotes": {
+            "minItems": 1
+          },
+          "evidence_validation": {
+            "properties": {
+              "literal": {
+                "const": "pass"
+              },
+              "support": {
+                "const": "supported"
+              },
+              "context": {
+                "const": "pass"
+              },
+              "scope": {
+                "const": "pass"
+              },
+              "support_method": {
+                "not": {
+                  "const": "none"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "judgment_status": {
+            "enum": [
+              "unjudged",
+              "restricted",
+              "disputed"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "relevance_grade": {
+            "type": "null"
+          },
+          "tier": {
+            "type": "null"
+          },
+          "confidence": {
+            "type": "null"
+          },
+          "reason_code": {
+            "not": {
+              "const": "supported"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "judgment_status": {
+            "const": "disputed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "record_type": {
+            "const": "decision"
+          },
+          "reason_code": {
+            "const": "conflict"
+          },
+          "parent_event_ids": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "judgment_status": {
+            "const": "restricted"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "record_type": {
+            "const": "gate"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "record_type": {
+            "const": "gate"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "judge_kind": {
+            "const": "policy"
+          },
+          "judgment_status": {
+            "const": "restricted"
+          },
+          "reason_code": {
+            "enum": [
+              "denied",
+              "no_grant",
+              "revoked"
+            ]
+          },
+          "rationale": {
+            "type": "null"
+          },
+          "input_view_sha256": {
+            "type": "null"
+          },
+          "evidence_quotes": {
+            "maxItems": 0
+          },
+          "evidence_validation": {
+            "properties": {
+              "literal": {
+                "const": "not_checked"
+              },
+              "support": {
+                "const": "not_checked"
+              },
+              "context": {
+                "const": "not_checked"
+              },
+              "scope": {
+                "const": "not_checked"
+              }
+            }
+          },
+          "parent_event_ids": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "record_type": {
+            "const": "attempt"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "judge_kind": {
+            "enum": [
+              "model",
+              "human"
+            ]
+          },
+          "tier": {
+            "type": "null"
+          },
+          "judgment_status": {
+            "enum": [
+              "judged",
+              "unjudged"
+            ]
+          },
+          "parent_event_ids": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "record_type": {
+            "const": "decision"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "judge_kind": {
+            "const": "resolver"
+          },
+          "parent_event_ids": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "record_type": {
+            "const": "decision"
+          },
+          "judgment_status": {
+            "const": "judged"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "tier": {
+            "enum": [
+              "ai_judged",
+              "human_calibrated",
+              "gold"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tier": {
+            "const": "gold"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "parent_event_ids": {
+            "minItems": 2
+          },
+          "evidence_validation": {
+            "properties": {
+              "support_method": {
+                "const": "human"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tier": {
+            "const": "human_calibrated"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence_validation": {
+            "properties": {
+              "support_method": {
+                "const": "human"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tier": {
+            "const": "ai_judged"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence_validation": {
+            "properties": {
+              "support_method": {
+                "enum": [
+                  "rules",
+                  "independent_model"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "judge_kind": {
+            "const": "model"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "judge_model": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+          },
+          "prompt_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "input_view_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "judge_model": {
+            "type": "null"
+          },
+          "prompt_sha256": {
+            "type": "null"
+          },
+          "confidence": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_quotes": {
+            "minItems": 0,
+            "maxItems": 0
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence_offsets": {
+            "minItems": 0,
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_quotes": {
+            "minItems": 1,
+            "maxItems": 1
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence_offsets": {
+            "minItems": 1,
+            "maxItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_quotes": {
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence_offsets": {
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_quotes": {
+            "minItems": 3,
+            "maxItems": 3
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence_offsets": {
+            "minItems": 3,
+            "maxItems": 3
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_quotes": {
+            "minItems": 4,
+            "maxItems": 4
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence_offsets": {
+            "minItems": 4,
+            "maxItems": 4
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_quotes": {
+            "minItems": 5,
+            "maxItems": 5
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence_offsets": {
+            "minItems": 5,
+            "maxItems": 5
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_quotes": {
+            "minItems": 6,
+            "maxItems": 6
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence_offsets": {
+            "minItems": 6,
+            "maxItems": 6
+          }
+        }
+      }
+    }
+  ]
+}
