@@ -106,3 +106,56 @@ def build_publication_candidate(snapshot,approval_path,root):
             "approved_documents":len(approved),
             "metadata_only":sum(e["scope"]=="metadata" for e in approved.values()),
             "public_serving_approved":False}
+
+
+def verify_publication_receipt(wrapper, manifest):
+    """Verify integrity and explicit serving approval for one exact projection.
+
+    The SHA-256 envelope is not a signature; it only binds content to this
+    process. The approval file must be protected by the deployment operator.
+    """
+    if not isinstance(wrapper,dict) or set(wrapper)!={"payload","sha256"}:
+        raise ValueError("invalid publication receipt envelope")
+    payload=wrapper["payload"]
+    if not isinstance(payload,dict) or digest(encoded(payload))!=wrapper["sha256"]:
+        raise ValueError("publication receipt integrity failure")
+    required={"version","source_snapshot_id","snapshot_id","corpus_sha256",
+              "approval_sha256","approvals","file_grants","public_serving_approved"}
+    if set(payload)!=required or payload["version"]!=VERSION:
+        raise ValueError("invalid publication receipt schema")
+    if (not isinstance(payload["source_snapshot_id"],str) or
+        not re.fullmatch(r"[0-9a-f]{64}",payload["source_snapshot_id"]) or
+        not isinstance(payload["corpus_sha256"],str) or
+        not re.fullmatch(r"[0-9a-f]{64}",payload["corpus_sha256"]) or
+        not isinstance(payload["approval_sha256"],str) or
+        not re.fullmatch(r"[0-9a-f]{64}",payload["approval_sha256"])):
+        raise ValueError("invalid publication receipt identity")
+    approvals=payload["approvals"]
+    if (payload["snapshot_id"]!=manifest["snapshot_id"] or
+        payload["corpus_sha256"]!=manifest["corpus_sha256"] or
+        not isinstance(approvals,list) or len(approvals)!=manifest["document_count"] or
+        type(payload["public_serving_approved"]) is not bool or
+        payload["public_serving_approved"] is not True):
+        raise ValueError("publication is not approved for this snapshot")
+    if not isinstance(payload["file_grants"],list) or payload["file_grants"]:
+        raise ValueError("invalid publication file grants")
+    ids=[]
+    for entry in approvals:
+        if not isinstance(entry,dict) or set(entry)!={"document_id","scope","requires_authentication","allow_external_model"}:
+            raise ValueError("invalid publication approval")
+        key=entry["document_id"]
+        if not isinstance(key,str) or not re.fullmatch(r"[0-9a-f]{16}",key):
+            raise ValueError("invalid approved document ID")
+        if entry["scope"] not in {"metadata","body"} or type(entry["requires_authentication"]) is not bool or type(entry["allow_external_model"]) is not bool:
+            raise ValueError("invalid publication approval")
+        if entry["scope"]=="metadata" and entry["allow_external_model"]:
+            raise ValueError("metadata-only document cannot be sent to external models")
+        if entry["scope"]=="body" and entry["requires_authentication"]:
+            raise ValueError("authenticated document cannot be approved as public body")
+        ids.append(key)
+    if ids!=sorted(set(ids)):
+        raise ValueError("publication approvals are not canonical")
+    policy={"version":VERSION,"snapshot_id":payload["source_snapshot_id"],"approvals":approvals}
+    if digest(encoded(policy))!=payload["approval_sha256"]:
+        raise ValueError("publication policy digest mismatch")
+    return payload

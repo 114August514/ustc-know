@@ -115,3 +115,14 @@ metadata/body approval scoped to an immutable snapshot, separate candidate and
 private policy receipt. No automatic public serving or model/file authorization.
 This avoids leaking private terms via match counts and ranking. Real approvals,
 release authorization and API enforcement remain mandatory follow-up gates.
+
+
+### Phase 1 follow-up: API and reproducible dependencies
+
+The loopback-only FastAPI/Pydantic operator adapter is implemented in
+`src/ustc_know/api/app.py`; it requires explicit backend and snapshot identity on
+every data request, returns stable pagination/evidence contracts; the CLI binds loopback only. It
+does not implement file serving or public authentication.
+See [V2_API.md](V2_API.md). API and parser extras are resolved by committed
+`uv.lock`; CI uses `uv sync --locked`. This is a local operator integration
+gate, not a public deployment release.

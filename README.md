@@ -2,7 +2,7 @@
 
 Clean-slate rewrite on `rewrite/v2`. V1 remains at `main` (baseline 0096e5e). No backward-compatible API, index or runtime layer. Course delivery #7 remains independent until V2 passes all gates.
 
-**Current scope:** immutable corpus snapshots, SQLite reference retrieval and isolated pipeline contracts. Single-host real Kafka/HDFS/Spark/MR/Hive/HBase pipeline and snapshot-bound knowledge/document services verified; multi-host cluster testing, API and UI are not yet complete.
+**Current scope:** immutable corpus snapshots, SQLite reference retrieval and isolated pipeline contracts. Single-host real Kafka/HDFS/Spark/MR/Hive/HBase pipeline and snapshot-bound knowledge/document services verified; multi-host cluster testing and React UI are not yet complete. A FastAPI/Pydantic v2 adapter is implemented behind an explicit snapshot-bound release-receipt gate; public serving is not enabled.
 
 **Accepted roadmap:** [V2 优化共识蓝图](docs/V2_BLUEPRINT.md) · [16 architecture decisions](docs/adr/README.md). This supersedes conflicting future plans; historical measurements remain valid for their original configurations.
 
@@ -38,3 +38,5 @@ See [HBase physical layout and performance measurements](docs/V2_HBASE_PERFORMAN
 See [single-host pipeline integration](docs/V2_PIPELINE_INTEGRATION.md) for actual end-to-end smoke/full acceptance and concurrency measurements.
 
 See [knowledge and document service contracts](docs/V2_KNOWLEDGE.md) for Phase 04, including bounded document parsing, evidence, local files and acceptance.
+
+See [FastAPI and Pydantic contract](docs/V2_API.md) for the loopback-only operator API and OpenAPI schema.

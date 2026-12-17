@@ -64,7 +64,7 @@ class Knowledge:
         w=json.loads(Path(path).read_bytes());p=w["payload"]
         if digest(encoded(p))!=w["sha256"] or p["version"]!=VERSION or any(p[k]!=snapshot_manifest[k] for k in ("snapshot_id","kind","corpus_sha256","document_count")) or engine.context.snapshot_id!=p["snapshot_id"] or len(p["records"])!=p["document_count"]:
             raise ValueError("knowledge context mismatch")
-        self.rows=p["records"];self.engine=engine;self.context=engine.context
+        self.rows=p["records"];self.engine=engine;self.context=engine.context;self.manifest=snapshot_manifest
     def document(self,key):
         rec=self.engine.document(key)
         if rec is None:return None
