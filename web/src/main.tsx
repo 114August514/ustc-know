@@ -59,7 +59,7 @@ function App() {
     void navigate({ to: "/", search: parseView(bound), replace, resetScroll: false })
   }
   function search(q: string) {
-    if (q) {
+    if (q && !context?.privateView) {
       try {
         localStorage.setItem(
           HISTORY,
@@ -132,6 +132,10 @@ function App() {
           ) : (
             <button className="text-btn footer-trigger" title="查看索引与引擎状态" onClick={() => setTab(2)}>
               {sites.data ? "已收录 " + sites.data.length + " 个来源" : "读取来源中"}
+              {sites.data && context.privateView && (
+                <> · {sites.data.reduce((n, s) => n + s.document_count, 0).toLocaleString("zh-CN")} 条记录
+                  {" · "}{context.privateView.readable.toLocaleString("zh-CN")} 份有正文</>
+              )}
             </button>
           )}
         </Home>

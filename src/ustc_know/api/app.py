@@ -1,4 +1,4 @@
-"""Shared V2 routes for the approved operator API and the pinned offline demo."""
+"""Shared V2 routes. Each entry point checks its own immutable data boundary."""
 from __future__ import annotations
 
 import logging
@@ -209,6 +209,11 @@ class FeedResponse(StrictModel):
     items:list[FeedItem]
     next_offset:int|None
 
+class PrivateViewInfo(StrictModel):
+    readable: int
+    login_required: int
+
+
 class HealthResponse(StrictModel):
     status:Literal["ok"]
     snapshot_id:str
@@ -216,6 +221,7 @@ class HealthResponse(StrictModel):
     demo:bool|None=None
     demo_date:date|None=None
     model:str|None=None
+    private_view:PrivateViewInfo|None=None
 
 
 def _snippet(body: str, query: str) -> str:
@@ -303,12 +309,18 @@ _DEMO_SNAPSHOT = "7abe14f5873c3e4e512f1370c38e65397623c989f1e3ab6c1f7ef327abadba
 
 
 def _application(engine,knowledge:Knowledge,publication_receipt:dict|None,*,
-                 demo_date:date|None=None)->FastAPI:
+                 demo_date:date|None=None,private=None)->FastAPI:
     if not isinstance(knowledge,Knowledge) or knowledge.engine is not engine:
         raise ValueError("knowledge and retrieval engine must share one runtime")
     if engine.context.snapshot_id!=knowledge.context.snapshot_id or engine.context.backend not in {"sqlite","hbase"}:
         raise ValueError("runtime context mismatch")
-    if demo_date is None:
+    if private is not None:
+        from .local import PrivateCampus, SNAPSHOT
+        if (type(private) is not PrivateCampus or private.engine is not engine
+                or private.knowledge is not knowledge or engine.context.snapshot_id != SNAPSHOT
+                or publication_receipt is not None or demo_date is not None):
+            raise ValueError("invalid private view")
+    elif demo_date is None:
         verify_publication_receipt(publication_receipt,knowledge.manifest)
     else:
         from ustc_know.corpus.snapshot import digest, encoded
@@ -320,8 +332,8 @@ def _application(engine,knowledge:Knowledge,publication_receipt:dict|None,*,
                 or digest(encoded(payload)) != _DEMO_SNAPSHOT):
             raise ValueError("offline demo requires the built-in synthetic snapshot")
         verify_index(engine.path,knowledge.manifest)
-    app=FastAPI(title="USTC Know API",version="2.0.0",docs_url="/docs",
-                redoc_url="/redoc",openapi_url="/openapi.json")
+    app=FastAPI(title="USTC Know API",version="2.0.0",docs_url=None if private else "/docs",
+                redoc_url=None if private else "/redoc",openapi_url=None if private else "/openapi.json")
     app.state.engine=engine
     app.state.knowledge=knowledge
     app.state.snapshot_id=engine.context.snapshot_id
@@ -340,8 +352,24 @@ def _application(engine,knowledge:Knowledge,publication_receipt:dict|None,*,
             loopback=False
         if not loopback:
             response=_error(403,"loopback_only","The operator API accepts loopback clients only.",request.state.request_id)
-        else:
+        if private and loopback:
+            allowed = f"127.0.0.1:{private.port}"
+            if (request.headers.getlist("host") != [allowed] or
+                    request.headers.get("origin", "http://" + allowed) != "http://" + allowed or
+                    request.headers.get("sec-fetch-site", "none") not in {"none", "same-origin"}):
+                return _error(403, "local_only", "Private local view.", request.state.request_id)
+        if loopback:
             response=await call_next(request)
+        if private:
+            response.headers.update({
+                "Cache-Control": "no-store",
+                "Referrer-Policy": "no-referrer",
+                "X-Content-Type-Options": "nosniff",
+                "Cross-Origin-Resource-Policy": "same-origin",
+                "Content-Security-Policy": "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; "
+                    "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; "
+                    "object-src 'none'",
+            })
         response.headers["X-Request-ID"]=request.state.request_id
         return response
 
@@ -358,7 +386,8 @@ def _application(engine,knowledge:Knowledge,publication_receipt:dict|None,*,
         return _error(exc.status_code,code,message,request.state.request_id)
 
     def backend_failure(request:Request,exc:Exception):
-        log.exception("V2 API backend operation failed",exc_info=exc)
+        if not private:
+            log.exception("V2 API backend operation failed",exc_info=exc)
         return _error(503,"backend_unavailable","The selected retrieval backend is unavailable.",request.state.request_id)
 
     def require_context(backend, snapshot_id):
@@ -369,15 +398,17 @@ def _application(engine,knowledge:Knowledge,publication_receipt:dict|None,*,
     def health():
         return HealthResponse(status="ok",snapshot_id=app.state.snapshot_id,backend=app.state.backend,
             demo=True if demo_date else None,demo_date=demo_date,
-            model=app.state.demo_provider.model if app.state.demo_provider else None)
+            private_view=private.stats if private else None,
+            model=app.state.demo_provider.model if app.state.demo_provider and not private else None)
 
     @app.get("/api/v2/sources",response_model=SourcesResponse,response_model_exclude_none=True)
     def sources(request:Request,backend:Literal["sqlite","hbase"],snapshot_id:Annotated[str,HttpQuery(pattern=r"^[0-9a-f]{64}$")]):
         require_context(backend,snapshot_id)
         try:items=engine.sources()
         except Exception as exc:return backend_failure(request,exc)
-        if demo_date:
-            items=[{**item,**app.state.demo_sources[item["source_id"]]} for item in items]
+        if demo_date or private:
+            details = private.sources if private else app.state.demo_sources
+            items=[{**item,**details[item["source_id"]]} for item in items]
         return SourcesResponse(snapshot_id=app.state.snapshot_id,backend=app.state.backend,items=items)
 
     @app.get("/api/v2/search",response_model=SearchResponse)

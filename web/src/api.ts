@@ -9,8 +9,12 @@ export type Context = {
   backend: "sqlite" | "hbase"
   snapshot_id: string
   demo: boolean
+  privateView?: Models["PrivateViewInfo"]
   asOf: string
   model?: string
+}
+export function viewLabel(ctx: Context) {
+  return ctx.privateView ? "本机阅览" : ctx.demo ? "虚构演示" : ""
 }
 export type Evidence = Models["EvidenceOut"]
 export type Anchor = { evidence: Evidence; label: string; nonce: number }
@@ -32,6 +36,7 @@ export type Listing = {
   newer?: string | null
   formId?: string | null
   restricted?: boolean
+  loginRequired?: boolean
 }
 
 const client = createClient<paths>({ credentials: "omit", cache: "no-store", redirect: "error" })
@@ -90,8 +95,9 @@ export async function health(signal: AbortSignal): Promise<Context> {
   return {
     backend: r.backend,
     snapshot_id: r.snapshot_id,
-    demo: r.demo === true,
-    model: r.demo === true ? r.model || undefined : undefined,
+    privateView: r.private_view ?? undefined,
+    demo: !r.private_view && r.demo === true,
+    model: !r.private_view && r.demo === true ? r.model || undefined : undefined,
     asOf: r.demo_date || new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" }),
   }
 }
@@ -301,6 +307,7 @@ export async function list(ctx: Context, v: View, signal: AbortSignal) {
     deadline: d.deadline,
     snippet: d.snippet,
     newer: d.newer_version_id,
+    loginRequired: d.access_note === "requires_authentication",
     restricted: d.access_note === "requires_authentication" || d.access_note === "public_metadata_only",
   }))
   return { items, total: data.total, next: data.next_offset }
