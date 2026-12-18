@@ -163,25 +163,47 @@ class _Observation:
         return digest(encoded(self.event))
 
 
-def _decision(primary, diagnostics, semantic, review=None, reviewer=None):
-    """Preserve abstentions, counterevidence and the original proposed grade."""
+def _single_decision(view, primary, diagnostics, semantic):
+    """An exploratory label still needs complete source evidence and scope."""
     if diagnostics.disposition == "invalid":
         return "unjudged", None, "invalid_output", "host_validation" if primary.validation_error else "adapter"
     if primary.status == "unjudged":
         return "unjudged", None, primary.reason_code, "host_exception" if primary.host_exception else "adapter"
-    if semantic in ("disputed", "contradicted"):
+    if semantic.verdict in ("disputed", "contradicted"):
         return "disputed", None, "semantic_conflict", "policy_rules"
-    if review is not None:
-        if reviewer.status != "judged":
-            return "unjudged", None, "review_abstained", "review"
-        if not any(o["field"] == "body" for o in reviewer.evidence_offsets):
-            return "unjudged", None, "insufficient_source", "review"
-        if (reviewer.grade != primary.grade or review.verdict in ("disputed", "contradicted")
-                or review.reviewer_verdict in ("disputed", "contradicted")):
-            return "disputed", None, "review_conflict", "review"
-    if "partial_source" in diagnostics.findings or "metadata_only_citations" in diagnostics.findings:
+    if ("partial_source" in diagnostics.findings or not any(
+            o["field"] == "body" and o["role"] != "contradiction" for o in primary.evidence_offsets)):
         return "unjudged", None, "insufficient_source", "diagnostics"
+    if semantic.verdict != "supported":
+        # The closed grammar can be silent on an otherwise complete reading.
+        # Any other unknown (including a new finding) is insufficient. A
+        # literal coverage pass cannot repair split or omitted premises.
+        if (semantic.verdict != "unknown"
+                or semantic.findings not in (("outside_policy_grammar",), ("rationale_unknown",))):
+            return "unjudged", None, "unresolved_evidence", "policy_rules"
+        if diagnostics.context != "pass":
+            return "unjudged", None, "incomplete_coverage", "diagnostics"
+        # An otherwise unparsed promise of a future notice cannot supply
+        # the missing detail. Recognized partial answers retain their grade.
+        if "outside_policy_grammar" in semantic.findings:
+            body = view.view["document"]["fields"]["body"]
+            if any(marker in body for marker in ("另行通知", "待通知", "尚未公布", "暂未公布", "待公布")):
+                return "unjudged", None, "deferred_information", "policy_rules"
     return "judged", primary.grade, "single_judge", "adapter"
+
+
+def _review_decision(parent, reviewer, current, review):
+    """Neither an agreement nor a better second citation repairs a blocked primary."""
+    original = parent.event["decision"]
+    if original["status"] != "judged":
+        return tuple(original[k] for k in ("status", "grade", "reason_code", "status_source"))
+    if current[0] == "unjudged":
+        reason = "review_abstained" if reviewer.status != "judged" else current[2]
+        return "unjudged", None, reason, "review"
+    if (current[0] == "disputed" or reviewer.grade != original["grade"]
+            or review.verdict in ("disputed", "contradicted")):
+        return "disputed", None, "review_conflict", "review"
+    return "judged", original["grade"], "single_judge", "adapter"
 
 
 def _check_invalid(proposal):
@@ -305,6 +327,7 @@ class PilotStore:
         if diagnostics.disposition == "invalid":
             _check_invalid(proposal)
         semantic = verify_semantic(view, proposal, diagnostics)
+        outcome = _single_decision(view, proposal, diagnostics, semantic)
         parent = prior.get(run.review_of)
         review = None
         if run.review_of is not None:
@@ -313,11 +336,8 @@ class PilotStore:
                 raise ValueError("review must reference the same authorized pair and fields")
             review = check_semantic_review(parent.view, parent.proposal, parent.diagnostics,
                                            view, proposal)
-            status, grade, reason, source = _decision(
-                parent.proposal, parent.diagnostics, parent.event["verification"]["semantic"]["verdict"],
-                review, proposal)
-        else:
-            status, grade, reason, source = _decision(proposal, diagnostics, semantic.verdict)
+            outcome = _review_decision(parent, proposal, outcome, review)
+        status, grade, reason, source = outcome
 
         observed = {
             "request": asdict(request), "checked_at": checked_at, "recorded_at": recorded_at,
