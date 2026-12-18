@@ -83,7 +83,28 @@ The sidecar records the code revision available at execution time. If the
 working tree was modified, that fact is recorded explicitly; a revision hash
 alone must not be interpreted as identifying uncommitted source changes.
 
-The separate offline judgment infrastructure, permission boundary, and append-only event contract are documented in [AI Judgment Pipeline v1](AI_JUDGMENT_PIPELINE.md).
+The separate permission boundary and event contract are documented in
+[AI Judgment Pipeline v1](AI_JUDGMENT_PIPELINE.md).
+
+### Provenance and changes of judgment
+
+The ordinary live and saved evaluators keep the input label in
+`declared_judgment_type`. A file fingerprint alone cannot certify its
+label. For compatibility `judgment_type` stays `silver` for declared Silver
+and becomes `unverified` for every other metadata-only claim. These reports
+always carry `judgment_provenance = metadata_only` and a null
+`verified_judgment_type`. An edited label cannot produce a Gold, human
+or verified-model report.
+
+The ordinary saved-run command continues to require the original qrels
+fingerprint. To evaluate a new local pilot judgment set, use
+[`score_pilot_run` with a frozen trace](V2_PILOT_TRACE.md). This separate
+offline API verifies the original query execution, frozen clean revision,
+plan and analyzer, then replays an approved export under current permission.
+It writes a new diagnostic report with its own rescore receipt and retains
+the original ranking, sidecar and qrels. The only admitted pilot source is
+`ai_single_judge`. Validating its provenance does not validate its relevance
+judgments against people.
 
 ### Explicit diagnostic protocol
 
@@ -142,16 +163,27 @@ using relevance metrics as a release-quality gate.
 
 ## Metrics
 
-- nDCG@10: graded ranking quality using the 0–3 relevance scale.
-- RR(rel=2)@10: mean reciprocal rank of the first result judged relevant
-  (grade >=2); this is the reported MRR@10 threshold.
-- Recall@50: recall against currently judged relevant documents.
-- Judged@50: fraction of returned top-50 documents with any qrel judgment.
-- Top-5 stale rate among judged: grade-1 old/weak documents divided by
-  judged results in the top five. Top-5 judged coverage is also reported.
-- No-answer nonempty rate: share of negative queries returning any result.
-  This is a retrieval nonempty rate, not calibrated answer confidence or
-  a false-answer rate.
+- Normalized discounted cumulative gain (`nDCG@10`) uses the 0–3 grades.
+  Mean reciprocal rank (`RR(rel=2)@10`) uses the first result graded at
+  least 2. Recall (`R@50`) uses all positive judgments. These three metrics
+  retain the historical denominator of queries with a positive judgment,
+  given by `positive_qrel_queries`.
+- Strong recall (`R(rel=2)@50`) uses only queries with at least one grade
+  of 2 or 3. Its denominator is `strong_positive_qrel_queries`. It is null
+  when no such query exists.
+- The standard `Judged@50` metric averages over queries represented in the
+  qrels, including zero-only queries. See `judged_queries`,
+  `unjudged_queries` and `zero_result_queries` for the relevant populations.
+  A query can have both no judgment and no result.
+- The pair rates `top5_judged_rate` and `top50_judged_rate` divide judged
+  pairs by **all** retrieval pairs returned at that depth, including those
+  from queries with no judgments. The matching `_judged_pairs` and
+  `_returned_pairs` fields give both counts. An empty denominator gives null.
+- `top5_grade1_rate_among_judged` counts grade 1 among judged results in
+  the top five. It replaces the historical stale-rate name. Grade 1 also
+  covers useful background and cannot establish staleness.
+- The no-answer nonempty rate uses the total hit count in each negative
+  query's execution receipt. Model abstentions have no effect on this rate.
 
 The report is split into Dev and Held-Out. Only Dev is available for tuning;
 Held-Out is reserved for final comparison. TREC run scores are rank-preserving
@@ -230,7 +262,7 @@ queries and filters byte-for-byte unchanged, the saved SQLite/HBase runs and
 60/60 candidate-set parity evidence were reused; metrics were recomputed
 offline against v14 qrels, without rerunning HBase.
 
-| Backend / split | nDCG@10 | RR(rel=2)@10 | Recall@50 | Judged@50 | Top-5 stale rate |
+| Backend / split | nDCG@10 | RR(rel=2)@10 | Recall@50 | Judged@50 | Top-5 grade-1 share among judged |
 |---|---:|---:|---:|---:|---:|
 | SQLite Dev | 0.936 | 0.957 | 0.989 | 0.499 | 0.082 |
 | HBase Dev | 0.937 | 0.933 | 0.989 | 0.499 | 0.080 |

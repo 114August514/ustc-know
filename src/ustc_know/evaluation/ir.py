@@ -6,12 +6,12 @@ import math
 import re
 import subprocess
 from collections import defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from io import StringIO
 from pathlib import Path
 
-from ustc_know.corpus.snapshot import digest
+from ustc_know.corpus.snapshot import digest, encoded
 from ustc_know.retrieval.contract import Query
 from ustc_know.retrieval.analyzer import ANALYZER_VERSION, QUERY_PLAN_VERSION
 
@@ -22,6 +22,18 @@ FILTERS={"source_id","department_type","format","year","attachments_only","sort"
 JUDGMENT_TYPES=("silver","gold","mixed")
 DIAGNOSTIC_JUDGMENT_TYPES=("silver","ai_single_judge","ai_verified","human_calibrated","gold")
 EVALUATION_PROTOCOLS=("silver_v14_legacy","diagnostic_v1")
+GRADE_SCALE = "0=no meaningful match,1=background/weak,2=material answer,3=direct answer"
+
+
+def declared_judgments(label):
+    """Metadata is a declaration. Only the pilot replay can bind a model tier."""
+    return {
+        "declared_judgment_type": label,
+        "judgment_type": "silver" if label == "silver" else "unverified",
+        "verified_judgment_type": None,
+        "judgment_provenance": "metadata_only",
+    }
+
 
 def read_queries(path,*,strict_design=False):
     return _parse_queries(Path(path).read_text(encoding="utf-8"),strict_design=strict_design)
@@ -114,6 +126,21 @@ class VerifiedDataset:
     qrels: list
     metadata: dict
     protocol: str = "silver_v14_legacy"
+    _loaded_sha256: str | None = field(default=None, init=False, repr=False, compare=False)
+
+    def _content_sha256(self):
+        return digest(encoded([self.protocol, self.metadata, self.queries, self.qrels]))
+
+    def check_loaded_inputs(self):
+        # A frozen dataclass alone does not freeze nested lists or dictionaries.
+        if self._loaded_sha256 is None or self._loaded_sha256 != self._content_sha256():
+            raise ValueError("original dataset must be loaded from verified, unchanged inputs")
+
+
+def _loaded_dataset(queries, qrels, metadata, protocol):
+    dataset = VerifiedDataset(queries, qrels, metadata, protocol)
+    object.__setattr__(dataset, "_loaded_sha256", dataset._content_sha256())
+    return dataset
 
 
 def load_dataset(manifest, queries_path, qrels_path, metadata_path):
@@ -140,7 +167,7 @@ def load_dataset(manifest, queries_path, qrels_path, metadata_path):
     for key, expected in (("query_count", len(queries)), ("qrel_count", len(qrels))):
         if type(metadata.get(key)) is not int or metadata[key] != expected:
             raise ValueError(f"{key} mismatch against dataset metadata")
-    return VerifiedDataset(queries, qrels, metadata, protocol="silver_v14_legacy")
+    return _loaded_dataset(queries, qrels, metadata, protocol="silver_v14_legacy")
 
 
 def load_diagnostic_dataset(manifest, queries_path, qrels_path, metadata_path):
@@ -168,7 +195,7 @@ def load_diagnostic_dataset(manifest, queries_path, qrels_path, metadata_path):
     for key,expected in (("query_count",len(queries)),("qrel_count",len(qrels))):
         if type(metadata.get(key)) is not int or metadata[key]!=expected:
             raise ValueError(f"{key} mismatch against dataset metadata")
-    return VerifiedDataset(queries,qrels,metadata,protocol="diagnostic_v1")
+    return _loaded_dataset(queries,qrels,metadata,protocol="diagnostic_v1")
 
 
 def diagnostic_audit(queries,qrels):
@@ -273,6 +300,8 @@ def evaluate(engine,*,snapshot_id,backend,queries,qrels_path,run_path,report_pat
 def evaluate_dataset(engine,dataset,*,backend,run_path,report_path,tag,top_k=50,candidate_set_parity=None,
                      run_manifest_path=None):
     """Evaluate a verified dataset and persist a replayable execution receipt."""
+    if getattr(dataset, "_loaded_sha256", None) is not None:
+        dataset.check_loaded_inputs()
     metadata=dataset.metadata
     protocol=getattr(dataset,"protocol","silver_v14_legacy")
     fields={key:metadata[key] for key in ("dataset_id","corpus_sha256","queries_sha256","qrels_sha256")}
@@ -317,9 +346,13 @@ def score_run_rows(queries,qrels,run_rows,result_counts,*,no_answer_totals=None)
         selected_qrels=[q for q in qrels if q.query_id in selected]
         selected_run=[r for r in scored if r.query_id in selected]
         positive_qids={q.query_id for q in selected_qrels if q.relevance>0}
+        strong_qids={q.query_id for q in selected_qrels if q.relevance>=2}
         judged_qids={q.query_id for q in selected_qrels}
         result={"retrieval_queries":len(selected),"qrel_count":len(selected_qrels),
+                "judged_queries":len(judged_qids),
+                "zero_result_queries":sum(result_counts.get(qid,0)==0 for qid in selected),
                 "positive_qrel_queries":len(positive_qids),
+                "strong_positive_qrel_queries":len(strong_qids),
                 "zero_only_queries":len(judged_qids-positive_qids),
                 "unjudged_queries":len(selected-judged_qids),
                 "returned":sum(result_counts.get(qid,0) for qid in selected)}
@@ -335,15 +368,25 @@ def score_run_rows(queries,qrels,run_rows,result_counts,*,no_answer_totals=None)
             result.update({str(m):float(v) for m,v in aggregate.items()})
         else:
             result["metrics_unavailable"]=True
-        stale=[];judged_top5=[]
-        for qid in selected:
-            for docid,_ in run_by_query[qid][:5]:
-                if docid in qrel_by_query[qid]:
-                    grade=qrel_by_query[qid][docid]
-                    judged_top5.append(grade)
-                    if grade==1:stale.append(1)
-        result["top5_stale_rate_among_judged"]=sum(stale)/len(judged_top5) if judged_top5 else None
-        result["top5_judged_rate"]=len(judged_top5)/max(1,sum(min(5,result_counts.get(qid,0)) for qid in selected))
+        strong_recall=Recall(rel=2)@50
+        if strong_qids:
+            strong=calc_aggregate([strong_recall],
+                [q for q in selected_qrels if q.query_id in strong_qids],
+                [r for r in selected_run if r.query_id in strong_qids])
+            result[str(strong_recall)]=float(strong[strong_recall])
+        else:
+            result[str(strong_recall)]=None
+        # Judged@50 is macro-averaged over qids present in qrels. Also give
+        # the pair denominator across *all* returned rows, including other qids.
+        for depth in (5,50):
+            grades=[qrel_by_query[qid].get(docid) for qid in selected
+                    for docid,rank in run_by_query[qid] if rank<=depth]
+            count=len(grades)-grades.count(None)
+            result[f"top{depth}_returned_pairs"]=len(grades)
+            result[f"top{depth}_judged_pairs"]=count
+            result[f"top{depth}_judged_rate"]=count/len(grades) if grades else None
+            if depth==5:
+                result["top5_grade1_rate_among_judged"]=grades.count(1)/count if count else None
         return result
 
     metrics={}
@@ -419,8 +462,8 @@ def _evaluate(engine,*,snapshot_id,backend,queries,qrels,run_path,report_path,ta
     write_trec_run(run_path,run_rows,tag)
     metrics=score_run_rows(queries,qrels,run_rows,result_counts,no_answer_totals=no_answer_totals)
     report={"snapshot_id":snapshot_id,"backend":backend,"run_tag":tag,"top_k":top_k,
-        "query_count":len(queries),"qrel_count":len(qrels),"qrels_grade_scale":"0=irrelevant,1=stale/weak,2=relevant,3=authoritative",
-        "judgment_type":judgment_type,"strict_design":strict_design,"metrics":metrics,
+        "query_count":len(queries),"qrel_count":len(qrels),"qrels_grade_scale":GRADE_SCALE,
+        **declared_judgments(judgment_type),"strict_design":strict_design,"metrics":metrics,
         "no_answer_totals":no_answer_totals,
         "execution_receipt":{"executed_queries":len(result_counts),
             "zero_result_queries":sum(count==0 for count in result_counts.values()),
