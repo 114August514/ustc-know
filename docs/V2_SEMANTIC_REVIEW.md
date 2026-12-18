@@ -154,7 +154,9 @@ precludes replay. Revoked or expired grants fail before use.
   support, including for grades 0 and 1.
 - Supported hard filters use only authorized metadata. A requested publication
   year is distinct from the policy year. A grade-0 year mismatch proof also
-  requires a matching publication statement in the cited body. First check
+  requires a matching publication statement in the cited body. This premise
+  is added to the original decisive evidence. A year mismatch cannot remove
+  an applicable title, body clause or effective-period requirement. First check
   source completeness, context, applicability and the underlying grammar.
   An unknown clause or unresolved conflict blocks a year-based grade even
   when the metadata alone shows a mismatch. Sort order has no bearing on

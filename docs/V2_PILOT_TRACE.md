@@ -137,7 +137,8 @@ semantic findings even when the final pair has no grade.
   a blocked review cannot ratify a first proposal.
 - If the title alone identifies the project in an eligibility rule, each
   actor must cite it in full alongside the body. Neither the title nor the
-  applicable part of the body alone can justify an exported grade.
+  applicable part of the body alone can justify an exported grade. Even
+  grade zero for a publication-year mismatch retains these obligations.
 - Ordinary unknown support remains visible as `unknown`. A proposal may
   retain its exploratory grade only if the sole finding is
   `outside_policy_grammar` or `rationale_unknown`, with full body coverage

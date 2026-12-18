@@ -315,24 +315,42 @@ class PilotTrustTests(unittest.TestCase):
                     self.assertEqual((store.root / "export" / "qrels.txt").read_bytes(), b"")
 
     def test_either_actor_omitting_the_decisive_title_prevents_a_joint_grade(self):
+        self.check_title_evidence(year_filter=False)
+
+    def test_filter_mismatch_does_not_drop_eligibility_or_title_evidence(self):
+        self.check_title_evidence(year_filter=True)
+
+    def check_title_evidence(self, *, year_filter):
         from test_pilot_semantic import AuthorizedReviewTests, PERMIT, _payload
         fixture = AuthorizedReviewTests()
         fixture.source_title = "宿舍申请资格"
         fixture.source_query = "本科生能否申请宿舍？"
         fixture.source_body = "本次招募仅面向本科生开放，研究生不在招募范围内。"
+        if year_filter:
+            fixture.source_body += "\n发布日期：2026-01-01。"
+            fixture.source_filters = {"year": 2025}
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
 
-        def attempt(view, cite_title, actor, parent):
-            payload = _payload(fixture.body, PERMIT)
-            if cite_title:
+        grade = 0 if year_filter else 3
+
+        def attempt(view, evidence, actor, parent):
+            claim = "发布时间不符合年份筛选。" if year_filter else PERMIT
+            payload = _payload(fixture.body, claim, grade)
+            if evidence in ("date", "no_body"):
+                payload["evidence"] = payload["evidence"][-1:]
+            if evidence in ("complete", "no_body"):
                 title = fixture.source_title
                 payload["evidence"].append(dict(field="title", quote=title, start=0, end=len(title), role="topic"))
             adapter = FakeLocalAdapter(payload)
             adapter.identity = AdapterIdentity(view.decision.request.actor_id, digest(actor.encode()))
             return self.bound(view, run_judge(adapter, view), actor, parent)
 
-        for first_cites, other_cites in ((True, True), (True, False), (False, True), (False, False)):
+        pairs = [("complete", "complete"), ("complete", "no_title"),
+                 ("no_title", "complete"), ("no_title", "no_title")]
+        if year_filter:
+            pairs += [("date", "date"), ("no_body", "complete"), ("complete", "no_body")]
+        for first_cites, other_cites in pairs:
             first = attempt(fixture.primary, first_cites, "initial", None)
             other = attempt(fixture.reviewer, other_cites, "second", "initial")
             for strict in (False, True):
@@ -343,8 +361,8 @@ class PilotTrustTests(unittest.TestCase):
                 first.append(store)
                 head = other.append(store)
                 event = store.replay(expected_chain_sha256=head)[-1]
-                expected = first_cites and other_cites
-                self.assertEqual(event["decision"]["grade"], 3 if expected else None)
+                expected = first_cites == other_cites == "complete"
+                self.assertEqual(event["decision"]["grade"], grade if expected else None)
                 self.assertEqual(event["decision"]["tier"], "ai_single_judge" if expected else None)
                 store.export(path / "export", expected_chain_sha256=head)
                 self.assertEqual(bool((path / "export" / "qrels.txt").read_bytes()), expected)

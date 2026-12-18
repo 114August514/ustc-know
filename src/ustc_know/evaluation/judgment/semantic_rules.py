@@ -332,8 +332,11 @@ def read_policy(query, document) -> Reading:
             if scope.filters == "mismatch" and result.grade is not None:
                 if not publications:
                     return _unknown("year_filter_mismatch", scope)
-                return Reading("year_filter", result.scope, 0,
-                               (publications[0].as_role("publication"),), ("year_filter_mismatch",))
+                # A hard filter can change the grade, not erase which
+                # project's policy, eligibility and period were checked.
+                result = Reading("year_filter", result.scope, 0,
+                                 (publications[0].as_role("publication"), *result.basis),
+                                 (*result.findings, "year_filter_mismatch"))
             if periods and result.grade is not None:
                 return replace(result, basis=(*periods, *result.basis),
                                findings=(*result.findings, "effective_period_checked"))

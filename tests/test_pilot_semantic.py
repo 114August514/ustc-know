@@ -335,6 +335,18 @@ class PolicyProofTests(unittest.TestCase):
         self.assertEqual(_review(text, body, PERMIT, filters={"year": 2026}).verdict, "supported")
         no_match = _review(text, body, "发布时间不符合年份筛选。", 0, filters={"year": 2025})
         self.assertEqual((no_match.scope, no_match.verdict), ("fail", "supported"))
+        date_only = _review(text, body, "发布时间不符合年份筛选。", 0, filters={"year": 2025},
+                            quotes=["发布日期：2026-03-01。"])
+        self.assertEqual(date_only.verdict, "unknown")
+        self.assertIn("uncited_decisive_clause", date_only.findings)
+        validity = "本通知自2026年1月1日起生效。"
+        for quotes in ([body], [validity, "本项目可以申请。"]):
+            incomplete = _review(text, validity + body, "发布时间不符合年份筛选。", 0,
+                                 filters={"year": 2025}, quotes=quotes)
+            self.assertEqual(incomplete.verdict, "unknown")
+        full = _review(text, validity + body, "发布时间不符合年份筛选。", 0, filters={"year": 2025})
+        self.assertEqual(full.verdict, "supported")
+        self.assertEqual({p.role for p in full.supporting}, {"permission", "publication", "effective_period"})
         missing = _review(text, body + "许可另有条件。", "发布时间不符合年份筛选。", 0, filters={"year": 2025})
         self.assertEqual(missing.verdict, "unknown")
         for options in [dict(published=None), dict(published="2027-03-01"),
@@ -537,7 +549,7 @@ class AuthorizedReviewTests(unittest.TestCase):
         manifest = verify_snapshot(snapshot)
         query = dict(qid="q-1", split="dev", family="policy_question", group_id="test-group",
                      kind="retrieval", query=getattr(self, "source_query", "能否申请？"),
-                     as_of="2026-05-01", filters={})
+                     as_of="2026-05-01", filters=getattr(self, "source_filters", {}))
         queries, qrels = root / "queries.jsonl", root / "qrels.txt"
         queries.write_bytes(encoded(query))
         qrels.write_text(f"q-1 0 {row['doc_id']} 3\n", encoding="utf-8")
