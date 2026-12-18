@@ -3,8 +3,8 @@ import { createRoot } from "react-dom/client"
 import { createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router"
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
 import { Button, StyledEngineProvider, ThemeProvider, createTheme } from "@mui/material"
-import { APP_NAME, health, list, sources, type Anchor, type Context, type Source } from "./api"
-import { filtered, localHistory, PAGE, parseView, type View } from "./state"
+import { APP_NAME, health, list, sources, type Anchor, type Context, type Listing, type Source } from "./api"
+import { filtered, localHistory, PAGE, parseView, toggleRow, type View } from "./state"
 import { Brand, Failure, HISTORY, Home, Loading, SearchBox, SystemsButton, SystemsDialog, type Go } from "./ui"
 import { Active, Filters } from "./Filters"
 import { Results } from "./Results"
@@ -96,7 +96,7 @@ function Workspace({view:v,ctx,go,sites,search,systems,showSites,dialog,expanded
   const {doc,...request} = v
   const [wide,setWide]=useState(false)
   const [mark,setMark]=useState<Anchor>()
-  const [selected,pick]=useState<string[]>([])
+  const [selected,pick]=useState<Listing[]>([])
   const [multi,setMulti]=useState(false)
   const [showSelected,show]=useState(false)
   const listRef=useRef<HTMLDivElement>(null)
@@ -172,7 +172,7 @@ function Workspace({view:v,ctx,go,sites,search,systems,showSites,dialog,expanded
                 filter={s=>go(filtered(v,{source:s,dept:undefined}))}
                 clear={()=>go(v.dept||v.source||v.format||v.attachments||v.year||offset ? {q:v.q,topic:v.topic} : {topic:"all"})}
                 multi={multi} selected={selected} showSelected={showSelected} resetSelection={resetSelection}
-                select={id=>{show(false);pick(items=>items.includes(id)?items.filter(i=>i!==id):[...items,id].slice(0,12))}}
+                select={row=>{show(false);pick(items=>toggleRow(items,row))}}
                 useSelected={()=>{if(!multi) setMulti(true); else {show(true);listRef.current?.scrollTo(0,0)}}} />}
           {result.data && (offset>0 || result.data.next!==null) && <nav className="paging" aria-label="检索分页">
             <Button disabled={!offset} onClick={()=>changePage(Math.max(0,offset-PAGE))}>上一页</Button>

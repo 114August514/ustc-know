@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { bound, searchParams, verifySelection, type Context } from "../src/api"
-import { filtered, parseView, remaining } from "../src/state"
+import { filtered, parseView, remaining, toggleRow } from "../src/state"
 import { bodySha256, citationRange, readerLinks, normalizeReading, type ReaderDocument } from "../src/readerUtils"
 
 const ctx: Context = {demo:true, backend:"sqlite", snapshot_id:"f".repeat(64), asOf:"2026-12-18"}
@@ -27,6 +27,15 @@ test("date display uses the supplied snapshot reference date",()=>{
   expect(remaining("2026-12-22",ctx.asOf)).toBe("距截止 4 天")
   expect(remaining("2026-12-16",ctx.asOf)).toBe("已截止")
   expect(remaining(ctx.asOf,ctx.asOf)).toBe("今日截止")
+})
+
+test("selections retain ordered source details from previous pages",()=>{
+  const a={id:"d1",source:"teaching",deadline:"2026-12-22"}
+  const b={id:"d2",source:"aid",deadline:"2026-12-20"}
+  const both=toggleRow(toggleRow([],a),b)
+  expect(both).toEqual([a,b])
+  expect(toggleRow(both,{...a,source:"ignored"})).toEqual([b])
+  expect(toggleRow(Array.from({length:12},(_,i)=>({id:String(i)})),a)).toHaveLength(12)
 })
 
 test("do not accept stale responses, guessed sources or a changed selection order",()=>{

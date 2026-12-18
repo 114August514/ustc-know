@@ -3,7 +3,7 @@ import { Button, Checkbox } from "@mui/material"
 import Schedule from "@mui/icons-material/Schedule"
 import AttachFile from "@mui/icons-material/AttachFile"
 import OpenInNew from "@mui/icons-material/OpenInNew"
-import { formatLabel } from "./api"
+import { formatLabel, type Listing } from "./api"
 import { deptName, remaining } from "./state"
 import { Overview, type StreamProps } from "./Overview"
 import { matchCampusSystems } from "./systems"
@@ -19,7 +19,7 @@ function Highlight({text, q}: {text: string; q?: string}) {
 export function Results({ctx, rows, view, open, sites, total, sort, filter, clear, multi, select, selected,
     useSelected, showSelected, resetSelection}: StreamProps & {
   total:number; sort:()=>void; filter:(s:string)=>void; clear:()=>void; multi:boolean
-  select:(s:string)=>void; selected:string[]; useSelected:()=>void; showSelected:boolean; resetSelection:()=>void
+  select:(row:Listing)=>void; selected:Listing[]; useSelected:()=>void; showSelected:boolean; resetSelection:()=>void
 }) {
   const [hidden,setHidden] = useState(() => {
     try {return localStorage.getItem("ustc-know.v2.hideOverview")==="1"} catch {return false}
@@ -34,7 +34,7 @@ export function Results({ctx, rows, view, open, sites, total, sort, filter, clea
   const notices = readable.filter(row=>!row.form && !row.newer)
   // Preserve the visible order. Do not summarize a stale edition or an empty
   // template ahead of the notice. Explicit selections always take precedence.
-  const ids = showSelected ? selected : [...new Set((notices.length ? notices : readable).map(r=>r.id))].slice(0,6)
+  const ids = showSelected ? selected.map(r=>r.id) : [...new Set((notices.length ? notices : readable).map(r=>r.id))].slice(0,6)
   const filtered = view.source || view.format || view.year || view.dept || view.attachments
   const shortcuts = view.q ? matchCampusSystems(view.q) : []
   return <>
@@ -42,7 +42,7 @@ export function Results({ctx, rows, view, open, sites, total, sort, filter, clea
       {shortcuts.map(l=><a href={l.url} key={l.url} target="_blank" rel="noreferrer">{l.name} <OpenInNew /></a>)}
     </nav>}
     {(!hidden || showSelected) && ids.length>0 &&
-      <Overview key={JSON.stringify([ids,showSelected])} {...{ctx,rows,sites,view,open,ids}} selection={showSelected}
+      <Overview key={JSON.stringify([ids,showSelected])} {...{ctx,sites,view,open,ids}} rows={showSelected ? selected : rows} selection={showSelected}
         dismiss={()=>showSelected ? resetSelection() : toggleOverview(true)} />}
     <div className="result-tools">
       <span role="status">{filtered ? "符合筛选的 " : "找到 "}{total}{view.topic==="deadlines" ? " 个时间节点" : " 份结果"}</span>
@@ -66,13 +66,13 @@ export function Results({ctx, rows, view, open, sites, total, sort, filter, clea
         const site=sites.find(s=>s.source_id===row.source)
         const name=row.name || site?.source_name || row.source
         const dept=deptName(row.department || site?.department_type)
-        const checked = selected.includes(row.id)
+        const checked = selected.some(s=>s.id===row.id)
         return <li key={row.id+":"+i} data-doc={row.id} className={view.doc===row.id ? "hit selected" : "hit"}
           onClick={e=>{
             if (!(e.target as Element).closest("button,input,label,a") && !window.getSelection()?.toString()) open(row.id)
           }}>
           {multi && <label className="select-row"><Checkbox checked={checked} disabled={!checked && selected.length>=12}
-            onChange={()=>select(row.id)} size="small" inputProps={{"aria-label":"选择"+row.title}} /></label>}
+            onChange={()=>select(row)} size="small" inputProps={{"aria-label":"选择"+row.title}} /></label>}
           <div className="hit-copy">
             <div className="byline">
               <button className="source text-btn" title={"只看"+name} onClick={()=>filter(row.source)}>

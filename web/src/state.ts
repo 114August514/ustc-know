@@ -23,6 +23,10 @@ export const QUICK_QUERY: Partial<Record<Topic, string>> = {
   opportunity: "科研 交流 大研 竞赛",
 }
 export const PAGE = 10
+// Keep the original row so a cross-page selection retains its source and date.
+export function toggleRow<T extends {id:string}>(current:T[], row:T):T[] {
+  return current.some(x=>x.id===row.id) ? current.filter(x=>x.id!==row.id) : [...current,row].slice(0,12)
+}
 export type View = {
   q?: string; topic?: Topic; dept?: string; source?: string; format?: string; year?: number
   attachments?: boolean; sort?: "newest" | "relevance"; offset?: number; doc?: string; undated?: boolean
