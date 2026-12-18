@@ -546,6 +546,8 @@ api = [
 eval = [
     { name = "ir-measures" },
     { name = "jsonschema" },
+    { name = "numpy" },
+    { name = "scipy" },
 ]
 parsing = [
     { name = "httpx" },
@@ -573,10 +575,12 @@ requires-dist = [
     { name = "httpx", marker = "extra == 'pipeline'", specifier = ">=0.28,<0.29" },
     { name = "ir-measures", marker = "extra == 'eval'", specifier = ">=0.4,<1" },
     { name = "jsonschema", marker = "extra == 'eval'", specifier = ">=4.23,<5" },
+    { name = "numpy", marker = "extra == 'eval'", specifier = ">=2,<3" },
     { name = "openpyxl", marker = "extra == 'parsing'", specifier = ">=3.1,<4" },
     { name = "pydantic", marker = "extra == 'api'", specifier = ">=2.9,<3" },
     { name = "python-docx", marker = "extra == 'parsing'", specifier = ">=1.1,<2" },
     { name = "python-pptx", marker = "extra == 'parsing'", specifier = ">=1.0,<2" },
+    { name = "scipy", marker = "extra == 'eval'", specifier = ">=1.13,<2" },
     { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.30,<1" },
     { name = "xlrd", marker = "extra == 'parsing'", specifier = ">=2.0,<3" },
 ]
