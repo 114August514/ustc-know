@@ -14,7 +14,7 @@ from .isolation import PilotFailure, Metrics
 from .pilot_inputs import _build_synthetic, _SealedRegistry, TRIAL_ACTOR
 from .provenance import _check_invalid
 from .pilot_metrics import resources, citation_metrics, paired_comparison
-from .pilot_plan import load_bundle
+from .pilot_plan import check_window, load_bundle
 from .runtime import execute
 from .semantic import verify_semantic, check_semantic_review
 from .verification import verify_evidence, _canonical_proposal
@@ -270,40 +270,47 @@ def evaluate(root, plan_sha256, *, mode, seal=None, replay_pin=None, credential=
         if value is not None and (type(value) is not str or not SHA_RE.fullmatch(value)):
             raise ValueError("missing or malformed verification pin")
     plan, specs = load_bundle(root, plan_sha256)
+    replaying = mode == "replay"
     location = root / ("holdout" if seal else "dev")
     previous = None
     registry = None
     custody = None
-    if not replay_pin and location.exists():
+    if not replaying and (location.exists() or location.is_symlink()):
         raise FileExistsError("refuse to rerun or overwrite existing observations")
-    if replay_pin:
+    if replaying:
         raw = (location / "report.json").read_bytes()
         if digest(raw) != replay_pin:
             raise ValueError("report differs from trusted pin")
-        previous = json.loads(raw)
+        previous = permissions._loads(raw)
+        if (not isinstance(previous, dict) or previous.get("kind") != "synthetic-only"
+                or previous.get("manifest_sha256") != seal or previous.get("plan_sha256") != plan_sha256
+                or not isinstance(previous.get("model_results"), dict)
+                or set(previous["model_results"]) != set(specs)):
+            raise ValueError("invalid replay report")
     if seal:
         manifest = json.loads(benchmark._read_manifest(root / "seal", seal))
         if encoded(manifest["plan"]) != encoded(plan):
             raise ValueError("unregistered plan")
-        if previous is not None:
+        if replaying:
             custody = benchmark_custody.verify_replay(root, seal, credential)
             # Recompute the sealed references for scoring only. No re-opening or inference.
             regenerated, rows = benchmark._prepare(plan, manifest["frozen_at"])
             if digest(regenerated) != seal or previous["manifest_sha256"] != seal:
                 raise ValueError("archived references or inputs changed")
-        else:
+        elif mode == "test":
+            check_window(plan, formal=True)
             rows = benchmark_custody.open_registered(root, seal, credential)
             custody = benchmark_custody.verify_replay(root, seal, credential)
         registry = _SealedRegistry(rows, root, seal, credential)
     else:
         rows = benchmark.cases("dev")
-    if previous is None:
+    if not replaying:
         location.mkdir(mode=0o700, exist_ok=False)
-    replay = None if previous is None else _ordered(location, rows, list(specs), plan["repeats"] if seal else 1)
+    replay = _ordered(location, rows, list(specs), plan["repeats"] if seal else 1) if replaying else None
     report, seconds = _evaluation(plan, specs, rows, root, seal=seal, replay=replay, registry=registry)
     report["plan_sha256"] = plan_sha256
     report["custody"] = custody
-    if previous is not None:
+    if replaying:
         if encoded(report) != encoded(previous):
             raise ValueError("replay differs from archived results")
         replay_receipt = encoded(dict(version="pilot-replay-1", report_sha256=replay_pin,

@@ -149,12 +149,29 @@ def create_bundle(root, preflight, preflight_sha256):
     return digest(raw)
 
 
+def check_window(plan, *, formal=False):
+    """Refuse expired plans before reserving a one-use test, even without a worker."""
+    from .permissions import _utc
+    now = datetime.now(timezone.utc)
+    first, end = _utc(plan["issued_at"]), _utc(plan["expires_at"])
+    if not first <= now < end or end - first != timedelta(days=7):
+        raise ValueError("invalid or expired pilot plan")
+    limits = Limits()
+    # Worst-case serial job allowance plus 15 minutes for host-side analysis.
+    reserve_ms = limits.wall_ms + limits.cleanup_ms
+    if formal:
+        reserve_ms = reserve_ms * _schedule()["attempts"] + 900_000
+    if now + timedelta(milliseconds=reserve_ms) >= end:
+        raise ValueError("insufficient remaining experiment window")
+
+
 def load_bundle(root, plan_sha256):
     """Require an independently retained pin. Do not learn expected IDs from a worker."""
     raw = (root / "plan.json").read_bytes()
     if digest(raw) != plan_sha256:
         raise ValueError("unexpected experiment plan")
     plan = json.loads(raw)
+    check_window(plan)
     if (plan["version"] != VERSION or plan["synthetic_only"] is not True
             or plan["code_revision"] != _revision() or encoded(plan["schedule"]) != encoded(_schedule())
             or plan["code"] != _code() or plan["environment"] != _environment()
@@ -182,4 +199,5 @@ def load_bundle(root, plan_sha256):
                 or item["model_family"] != ("multinomial NB" if name == "multinomial-nb" else "softmax")):
             raise ValueError("unregistered model configuration")
         workers[name] = spec
+    check_window(plan)
     return plan, workers

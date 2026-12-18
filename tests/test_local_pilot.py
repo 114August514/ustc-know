@@ -191,6 +191,32 @@ class PilotTests(unittest.TestCase):
                 pilot_eval.evaluate(self.root, "a"*64, mode="replay", replay_pin="b"*64,
                                     seal="c"*64, credential={})
 
+    def test_expired_or_almost_expired_plan_cannot_consume_a_slot(self):
+        from datetime import timedelta, timezone
+        now = datetime.now(timezone.utc)
+        for remaining in (-1, 2, 900):
+            end = now + timedelta(seconds=remaining)
+            plan = dict(issued_at=(end - timedelta(days=7)).isoformat().replace("+00:00", "Z"),
+                        expires_at=end.isoformat().replace("+00:00", "Z"))
+            with patch.object(pilot_eval, "load_bundle", return_value=(plan, {})), \
+                    patch.object(benchmark, "_read_manifest", return_value=encoded({"plan": plan})), \
+                    patch.object(pilot_eval.benchmark_custody, "open_registered", side_effect=AssertionError):
+                with self.assertRaises(ValueError):
+                    pilot_eval.evaluate(self.root, "a"*64, mode="test", seal="b"*64, credential={})
+
+    def test_null_report_with_matching_digest_cannot_consume_a_slot(self):
+        holdout = self.root / "holdout"
+        holdout.mkdir()
+        with patch.object(pilot_eval, "load_bundle", return_value=(self.times, {})), \
+                patch.object(pilot_eval.benchmark_custody, "open_registered", side_effect=AssertionError), \
+                patch.object(pilot_eval.benchmark_custody, "verify_replay", side_effect=AssertionError), \
+                patch.object(pilot_eval, "_observe", side_effect=AssertionError):
+            for raw in (b"null", b"[]", b"false", b"{}"):
+                (holdout / "report.json").write_bytes(raw)
+                with self.assertRaisesRegex(ValueError, "invalid replay report"):
+                    pilot_eval.evaluate(self.root, "a"*64, mode="replay",
+                                        replay_pin=digest(raw), seal="b"*64, credential={})
+
     def test_immutable_smoke_replays_without_model_or_engine(self):
         def simulated(_worker, _model, data, limits, stats, *args):
             stats.dispatched = stats.reaped = True

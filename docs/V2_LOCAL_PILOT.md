@@ -33,6 +33,12 @@ scenario slices, claim tests and failure counts. The public 12-anchor controls,
 role/location accuracy, perturbation and resource records explain limitations.
 The protocol excludes tuning on sealed outcomes. A failed test may justify a
 new experiment with new families, never changing this batch's threshold.
+The preflight and execution operator must use the same stable host account.
+Fitting records the full clean Git revision and a seven-day synthetic window.
+Freeze, registration and opening check that this window covers the maximum
+serial execution and cleanup budget with another 15 minutes for scoring.
+Use that exact checkout for the authorized replay. Do not alter the clock
+or renew expired synthetic credentials to force a replay.
 
 ## Fitted models
 

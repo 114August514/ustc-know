@@ -11,7 +11,7 @@ from ustc_know.evaluation.judgment.provenance import _read_private, _private_dir
 from ustc_know.evaluation.judgment.pilot_chain import smoke
 from ustc_know.evaluation.judgment.pilot_controls import anchor_controls
 from ustc_know.evaluation.judgment.pilot_eval import evaluate
-from ustc_know.evaluation.judgment.pilot_plan import create_bundle, load_bundle
+from ustc_know.evaluation.judgment.pilot_plan import create_bundle, load_bundle, check_window
 
 
 def main():
@@ -53,10 +53,12 @@ def main():
         result = {"plan_sha256":create_bundle(root, args.preflight, args.preflight_sha256)}
     elif args.command == "freeze":
         plan, _ = load_bundle(root, args.plan_sha256)
+        check_window(plan, formal=True)
         pin = benchmark.freeze(root / "seal", plan)
         result = benchmark_custody.describe(root, pin)
     elif args.command == "register":
-        load_bundle(root, args.plan_sha256)
+        plan, _ = load_bundle(root, args.plan_sha256)
+        check_window(plan, formal=True)
         if args.plan_sha256 != credential["plan_sha256"]:
             parser.error("incorrect plan")
         result = {"registration_sha256":benchmark_custody.register(root, args.seal_sha256, credential)}
