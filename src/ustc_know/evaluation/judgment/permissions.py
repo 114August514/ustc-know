@@ -68,7 +68,7 @@ def _utc(value):
 
 
 def _iso(value):
-    return _utc(value).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return _utc(value).isoformat().replace("+00:00", "Z")
 
 
 def _now():
@@ -208,7 +208,7 @@ def _write_permission_history(path, ledger):
 
 
 @contextmanager
-def locked_permission_ledger(path, *, exclusive=False):
+def locked_permission_ledger(path, *, exclusive=False, nonblocking=False, max_bytes=None):
     """Hold the ledger lock across authorization and the resulting event append."""
     path = Path(path)
     parent = path.parent
@@ -234,7 +234,10 @@ def locked_permission_ledger(path, *, exclusive=False):
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
             raise PermissionError("permission ledger lock is not an owner-controlled regular file")
         os.fchmod(fd, 0o600)
-        fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        lock = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+        fcntl.flock(fd, (lock | fcntl.LOCK_NB) if nonblocking else lock)
+        if max_bytes is not None and path.stat().st_size > max_bytes:
+            raise PermissionError("ledger exceeds runtime budget")
         ledger = PermissionLedger.load(path)
         if path.exists():
             PermissionLedger.load_snapshot(path, ledger.sha256)
@@ -319,6 +322,7 @@ class GateDecision:
     request: GateRequest
     event: dict | None = None
     event_sha256: str | None = None
+    valid_until: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,14 +344,23 @@ class AuthorizedView:
 
     @contextmanager
     def hold(self):
+        with self.lease() as (projection, _):
+            yield projection
+
+    @contextmanager
+    def lease(self, *, nonblocking=False, max_bytes=None):
+        """Yield the rebuilt view and its first invalid instant under the grant lock."""
         # A revocation writer uses the exclusive side of this same lock. Holding
         # the shared lock through the append closes the check/use race.
-        with self.gate._locked_ledger() as ledger:
+        with locked_permission_ledger(self.gate.ledger_path, nonblocking=nonblocking, max_bytes=max_bytes) as ledger:
             current = self.gate._current_view(self.decision, ledger)
             if (type(self._view_bytes) is not bytes or current._view_bytes != self._view_bytes
                     or current.query_sha256 != self.query_sha256):
                 raise PermissionError("authorized judgment view changed")
-            yield current.view
+            expires = current.decision.valid_until
+            if expires is None or _now() >= expires:
+                raise PermissionError("authorization expired during view construction")
+            yield current.view, expires
 
     def revalidate(self):
         with self.hold():
@@ -449,6 +462,7 @@ class EvaluationPermissionGate:
         reason = None
         reason_code = None
         grant_id = None
+        valid_until = None
         if record.get("source_type") == "restricted":
             reason, reason_code = "restricted source is quarantined for all judgment modes", "denied"
         elif request.execution_location == "remote_model":
@@ -473,26 +487,39 @@ class EvaluationPermissionGate:
                 and grant["actor_role"] == request.actor_role
                 and grant["execution_location"] == request.execution_location
                 and set(request.fields) <= set(grant["fields"])]
-            if len(exact) > 1:
+            active = []
+            future = []
+            revoked = False
+            for grant in exact:
+                first, last = _utc(grant["not_before"]), _utc(grant["expires_at"])
+                revocation = ledger.revoked_at(grant["grant_id"])
+                if revocation:
+                    when = _utc(revocation["revoked_at"])
+                    revoked |= when <= checked
+                    last = min(last, when)
+                if first <= checked < last:
+                    active.append((grant["grant_id"], last))
+                elif checked < first < last:
+                    future.append(first)
+            if len(active) > 1:
                 reason, reason_code = "ambiguous overlapping permission grants", "denied"
             elif not exact:
                 reason, reason_code = "no exact grant for this pair, actor, fields, and execution location", "no_grant"
-            else:
-                grant = exact[0]
-                grant_id = grant["grant_id"]
-                revocation = ledger.revoked_at(grant_id)
-                if revocation is not None and _utc(revocation["revoked_at"]) <= checked:
+            elif not active:
+                if revoked:
                     reason, reason_code = "permission grant has been revoked", "revoked"
-                elif checked < _utc(grant["not_before"]):
-                    reason, reason_code = "permission grant is not yet valid", "denied"
-                elif checked >= _utc(grant["expires_at"]):
-                    reason, reason_code = "permission grant has expired", "denied"
-                elif len(record["body"]) > 200_000 or not paragraphs(record):
+                else:
+                    reason, reason_code = "permission grant is not currently valid", "denied"
+            else:
+                grant_id, last = active[0]
+                # Any newly active matching grant makes authorization ambiguous.
+                valid_until = min([last, *future])
+                if len(record["body"]) > 200_000 or not paragraphs(record):
                     return GateDecision(False, "document body is not eligible for the v1 judgment view", None,
                                         ledger.sha256, grant_id, checked_text, request, None)
         if reason is None:
             return GateDecision(True, "authorized", None, ledger.sha256, grant_id,
-                                checked_text, request, None)
+                                checked_text, request, valid_until=valid_until)
         event = self._denial_event(request, query, ledger.sha256, checked_text,
                                    reason_code, event_id) if make_event and reason_code in {"denied", "no_grant", "revoked"} else None
         return GateDecision(False, reason, reason_code, ledger.sha256, grant_id,

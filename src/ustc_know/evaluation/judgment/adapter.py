@@ -142,6 +142,7 @@ class JudgeProposal:
     permission_sha256: str | None = None
     # Set by the host only when judge() raised, never taken from adapter JSON.
     host_exception: Literal["timeout", "budget"] | None = None
+    grant_id: str | None = None
 
 
 class JudgeAdapter(Protocol):
@@ -312,6 +313,7 @@ def run_judge(adapter: JudgeAdapter, authorized_view: AuthorizedView) -> JudgePr
 
     def bind(proposal):
         return replace(proposal, input_view_sha256=authorized_view.input_view_sha256,
+                       grant_id=authorized_view.decision.grant_id,
                        permission_sha256=authorized_view.decision.permission_sha256)
 
     with hold_judge_request(authorized_view) as request:
