@@ -127,6 +127,9 @@ def _execute(view, spec, run_id, cancel, start, metrics):
         return view.lease(nonblocking=True, max_bytes=limits.ledger_bytes)
 
     clock = permissions._now()
+    started_at = permissions._iso(clock)
+    if permissions._utc(grant.checked_at) > clock:
+        raise PilotFailure("authorization_changed")
     with current_lease() as (projection, valid_until):
         if clock + timedelta(milliseconds=limits.wall_ms + limits.cleanup_ms) >= valid_until:
             raise PilotFailure("expiring_grant")
@@ -170,7 +173,10 @@ def _execute(view, spec, run_id, cancel, start, metrics):
         diagnostics = verify_evidence(view, proposal)
         if diagnostics.proposal_sha256 is None:
             raise PilotFailure("noncanonical_result")
+        check()
         receipt = dict(run_id=run_id, model_id=spec.model_id, model_sha256=spec.model_sha256,
+                       authorized_at=grant.checked_at, started_at=started_at,
+                       finished_at=permissions._iso(clock),
                        runner_sha256=spec.runner_sha256, prompt_sha256=spec.prompt_sha256,
                        config_sha256=spec.config_sha256, grant_id=grant.grant_id,
                        permission_sha256=grant.permission_sha256,

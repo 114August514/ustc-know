@@ -8,8 +8,11 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
-from ustc_know.corpus.snapshot import digest
-from ustc_know.evaluation.ir import DOCID_RE, diagnostic_audit, score_run_rows
+from ustc_know.corpus.snapshot import digest, encoded
+from ustc_know.evaluation.ir import (
+    DOCID_RE, GRADE_SCALE, LEGACY_SCALE, VerifiedDataset, _parse_qrels, declared_judgments, diagnostic_audit,
+    score_run_rows,
+)
 
 TAG_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -22,16 +25,23 @@ RUN_MANIFEST_FIELDS = {
 }
 
 
-def _read_manifest(path: Path) -> dict:
+def _read_manifest(path: Path) -> tuple[dict, str]:
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("duplicate key in run manifest")
+        return result
+
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        raw = path.read_bytes()
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
     except (OSError, json.JSONDecodeError) as exc:
         raise ValueError("cannot read run manifest") from exc
     if not isinstance(value, dict) or set(value) != RUN_MANIFEST_FIELDS:
         raise ValueError("invalid run manifest fields")
     if type(value["schema_version"]) is not int or value["schema_version"] != 1:
         raise ValueError("unsupported run manifest version")
-    return value
+    return value, digest(raw)
 
 
 def _validate_run_manifest(dataset, manifest: dict, run_path: Path) -> tuple[list[tuple[str, str, int]], dict, dict]:
@@ -51,7 +61,7 @@ def _validate_run_manifest(dataset, manifest: dict, run_path: Path) -> tuple[lis
     for field in ("query_plan_version", "analyzer_version"):
         if not isinstance(manifest[field], str) or not manifest[field].strip():
             raise ValueError(f"invalid run manifest {field}")
-    if manifest["backend"] not in {"sqlite", "hbase"}:
+    if manifest["backend"] not in ("sqlite", "hbase"):
         raise ValueError("invalid saved run backend")
     if not isinstance(manifest["run_tag"], str) or not TAG_RE.fullmatch(manifest["run_tag"]):
         raise ValueError("invalid saved run tag")
@@ -148,29 +158,21 @@ def _validate_run_manifest(dataset, manifest: dict, run_path: Path) -> tuple[lis
     return rows, counts, totals
 
 
-def score_saved_run(dataset, *, run_path, run_manifest_path, report_path):
-    """Recompute IR metrics from verified inputs and saved run bytes only."""
-    run_path = Path(run_path)
-    manifest_path = Path(run_manifest_path)
-    manifest = _read_manifest(manifest_path)
-    rows, result_counts, no_answer_totals = _validate_run_manifest(dataset, manifest, run_path)
-    metrics = score_run_rows(dataset.queries, dataset.qrels, rows, result_counts,
+def _report(queries, qrels, run_path, manifest_path, manifest, manifest_sha, execution):
+    rows, result_counts, no_answer_totals = execution
+    metrics = score_run_rows(queries, qrels, rows, result_counts,
                              no_answer_totals=no_answer_totals)
-    report = {
+    return {
         "snapshot_id": manifest["snapshot_id"],
         "backend": manifest["backend"],
         "run_tag": manifest["run_tag"],
         "top_k": manifest["top_k"],
-        "query_count": len(dataset.queries),
-        "qrel_count": len(dataset.qrels),
-        "qrels_grade_scale": "0=irrelevant,1=stale/weak,2=relevant,3=authoritative",
-        "judgment_type": dataset.metadata["judgment_type"],
-        "strict_design": getattr(dataset, "protocol", "silver_v14_legacy") == "silver_v14_legacy",
-        "evaluation_protocol": manifest["evaluation_protocol"],
+        "query_count": len(queries),
+        "qrel_count": len(qrels),
+        "qrels_grade_scale": LEGACY_SCALE if manifest["evaluation_protocol"] == "silver_v14_legacy" else GRADE_SCALE,
         "dataset_id": manifest["dataset_id"],
         "corpus_sha256": manifest["corpus_sha256"],
         "queries_sha256": manifest["queries_sha256"],
-        "qrels_sha256": manifest["qrels_sha256"],
         "query_plan_version": manifest["query_plan_version"],
         "analyzer_version": manifest["analyzer_version"],
         "code_revision": manifest["code_revision"],
@@ -186,12 +188,92 @@ def score_saved_run(dataset, *, run_path, run_manifest_path, report_path):
             "file": run_path.name,
             "sha256": manifest["run_sha256"],
             "manifest_file": manifest_path.name,
-            "manifest_sha256": digest(manifest_path.read_bytes()),
+            "manifest_sha256": manifest_sha,
         },
     }
-    if getattr(dataset,"protocol","silver_v14_legacy")=="diagnostic_v1":
-        report["diagnostic_audit"]=diagnostic_audit(dataset.queries,dataset.qrels)
+
+
+def score_saved_run(dataset, *, run_path, run_manifest_path, report_path):
+    """Recompute IR metrics from verified inputs and saved run bytes only."""
+    run_path, manifest_path = Path(run_path), Path(run_manifest_path)
+    manifest, manifest_sha = _read_manifest(manifest_path)
+    execution = _validate_run_manifest(dataset, manifest, run_path)
+    if getattr(dataset, "_loaded_sha256", None) is not None:
+        dataset.check_loaded_inputs()
+    report = _report(dataset.queries, dataset.qrels, run_path, manifest_path, manifest,
+                     manifest_sha, execution)
+    report.update(declared_judgments(dataset.metadata["judgment_type"]),
+                  strict_design=manifest["evaluation_protocol"] == "silver_v14_legacy",
+                  evaluation_protocol=manifest["evaluation_protocol"],
+                  qrels_sha256=manifest["qrels_sha256"])
+    if manifest["evaluation_protocol"] == "diagnostic_v1":
+        report["diagnostic_audit"] = diagnostic_audit(dataset.queries, dataset.qrels)
     target = Path(report_path)
+    if target.exists() and any(target.samefile(source) for source in (run_path, manifest_path)):
+        raise ValueError("the report must not overwrite the ranking or receipt")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     return report
+
+
+def score_pilot_run(dataset, *, store, export_dir, expected_export_sha256,
+                    run_path, run_manifest_path, expected_run_manifest_sha256,
+                    expected_code_revision, expected_query_plan_version,
+                    expected_analyzer_version, report_path):
+    """Re-score a pinned execution against replayed pilot qrels, fully offline.
+
+    Pins are supplied by the trusted host, not taken from the files under test.
+    The original execution and its exact qrels remain independently verifiable.
+    """
+    from copy import deepcopy
+    from .judgment.permissions import evaluation_manifest_sha256
+    from .judgment.provenance import PilotStore, _write_private
+
+    if type(store) is not PilotStore or type(dataset) is not VerifiedDataset:
+        raise TypeError("pilot scoring requires a verified dataset and a trusted pilot store")
+    dataset = deepcopy(dataset)
+    dataset.check_loaded_inputs()
+    if (evaluation_manifest_sha256(store.gate.snapshot_manifest, dataset.metadata)
+            != store.batch.manifest_sha256):
+        raise ValueError("original ranking and pilot batch have different verified inputs")
+    run_path, manifest_path = Path(run_path), Path(run_manifest_path)
+    manifest, manifest_sha = _read_manifest(manifest_path)
+    if manifest_sha != expected_run_manifest_sha256:
+        raise ValueError("run manifest differs from the approved execution receipt")
+    if (not isinstance(expected_code_revision, str)
+            or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", expected_code_revision)
+            or manifest["code_revision"] != expected_code_revision
+            or manifest["working_tree_dirty"] is not False
+            or manifest["query_plan_version"] != expected_query_plan_version
+            or manifest["analyzer_version"] != expected_analyzer_version):
+        raise ValueError("run code, query plan or analyzer differs from the frozen clean execution")
+    execution = _validate_run_manifest(dataset, manifest, run_path)
+
+    with store.verified_export(export_dir, expected_export_sha256=expected_export_sha256) as verified:
+        export, qrels_raw, recheck = verified
+        qrels = _parse_qrels(qrels_raw.decode("utf-8"), dataset.queries,
+                             strict_design=False, protocol=export["evaluation_protocol"])
+        report = _report(dataset.queries, qrels, run_path, manifest_path, manifest,
+                         manifest_sha, execution)
+        report.update(
+            judgment_type=export["judgment_type"],
+            qrels_grade_scale=GRADE_SCALE,
+            verified_judgment_type=export["judgment_type"],
+            judgment_provenance="pilot_replay",
+            strict_design=False,
+            evaluation_protocol=export["evaluation_protocol"],
+            qrels_sha256=export["qrels_sha256"],
+            diagnostic_audit=diagnostic_audit(dataset.queries, qrels),
+            rescore_receipt={
+                "schema_version": "pilot-rescore-1",
+                "execution_manifest_sha256": manifest_sha,
+                "run_sha256": manifest["run_sha256"],
+                "original_evaluation_protocol": manifest["evaluation_protocol"],
+                "original_qrels_sha256": manifest["qrels_sha256"],
+                "export_manifest_sha256": expected_export_sha256,
+                "export": export,
+                "metrics_sha256": digest(encoded(report["metrics"])),
+            },
+        )
+        _write_private(Path(report_path), encoded(report), before_write=recheck)
+        return report

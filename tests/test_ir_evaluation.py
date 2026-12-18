@@ -179,6 +179,63 @@ class IREvaluationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"lacks a positive"):
             read_qrels(empty,queries)
 
+    def test_unattested_labels_cannot_promote_a_live_or_saved_report(self):
+        dataset, queries, qrels, metadata = self._diagnostic_dataset()
+        run = self.root / "untouched.run"
+        evaluate_dataset(self.engine, dataset, backend="sqlite", run_path=run,
+                         report_path=self.root / "initial.json", tag="original")
+        for label in ("gold", "human_calibrated", "ai_verified", "ai_single_judge"):
+            with self.subTest(label=label):
+                metadata.write_text(json.dumps(dict(dataset.metadata, judgment_type=label)))
+                changed = load_diagnostic_dataset(self.manifest, queries, qrels, metadata)
+                saved = score_saved_run(changed, run_path=run, run_manifest_path=str(run)+".manifest.json",
+                                        report_path=self.root / "offline.json")
+                live = evaluate_dataset(self.engine, changed, backend="sqlite",
+                                        run_path=self.root / "second.run",
+                                        report_path=self.root / "live.json", tag="second")
+                for report in (saved, live):
+                    self.assertEqual(report["declared_judgment_type"], label)
+                    self.assertEqual(report["judgment_type"], "unverified")
+                    self.assertIsNone(report["verified_judgment_type"])
+                    self.assertEqual(report["judgment_provenance"], "metadata_only")
+
+    def test_pair_coverage_includes_returned_rows_from_unjudged_queries(self):
+        from ir_measures import Qrel
+        queries = [dict(qid=qid, kind="retrieval", family="policy_question", split="dev")
+                   for qid in ("q1", "q2", "q3")]
+        rows = [("q1", self.ids[0], 1), ("q2", self.ids[1], 1)]
+        qrels = [Qrel("q1", self.ids[0], 1)]
+        counts = {"q1": 1, "q2": 1, "q3": 0}
+        metrics = score_run_rows(queries, qrels, rows, counts)["dev"]
+        self.assertEqual(metrics["Judged@50"], 1)
+        self.assertEqual(metrics["judged_queries"], 1)
+        self.assertEqual(metrics["zero_result_queries"], 1)
+        self.assertEqual(metrics["top50_judged_pairs"], 1)
+        self.assertEqual(metrics["top50_returned_pairs"], 2)
+        self.assertEqual(metrics["top50_judged_rate"], 0.5)
+        self.assertEqual(metrics["top5_grade1_rate_among_judged"], 1)
+        self.assertNotIn("top5_stale_rate_among_judged", metrics)
+        self.assertEqual(metrics["strong_positive_qrel_queries"], 0)
+        self.assertIsNone(metrics["R(rel=2)@50"])
+        qrels.append(Qrel("q2", self.ids[1], 2))
+        strong = score_run_rows(queries, qrels, rows, counts)["dev"]
+        self.assertEqual(strong["strong_positive_qrel_queries"], 1)
+        self.assertEqual(strong["R(rel=2)@50"], 1)
+
+    def test_nested_input_mutation_after_loading_cannot_change_a_saved_score(self):
+        dataset, _, _, _ = self._diagnostic_dataset()
+        run = self.root / "original.run"
+        evaluate_dataset(self.engine, dataset, backend="sqlite", run_path=run,
+                         report_path=self.root / "initial.json", tag="original")
+        dataset.qrels[0] = dataset.qrels[0]._replace(relevance=3)
+        with self.assertRaisesRegex(ValueError, "unchanged"):
+            score_saved_run(dataset, run_path=run, run_manifest_path=str(run)+".manifest.json",
+                            report_path=self.root / "mutated.json")
+        with self.assertRaisesRegex(ValueError, "unchanged"):
+            evaluate_dataset(self.engine, dataset, backend="sqlite",
+                             run_path=self.root / "second.run",
+                             report_path=self.root / "new.json", tag="second")
+
     def test_context_and_qrels_fail_closed(self):
         queries=read_queries(self.query_path)
         with self.assertRaises(ValueError):

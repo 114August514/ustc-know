@@ -11,6 +11,7 @@ from types import MappingProxyType
 
 from ustc_know.corpus.snapshot import digest, encoded
 from ustc_know.knowledge.evidence import Evidence, check_evidence
+from . import permissions
 from .permissions import AuthorizedView, GateDecision, _loads
 from .schema import validate_object
 
@@ -20,7 +21,7 @@ PAIR_FIELDS = (
     "query_id", "query_sha256", "document_id", "input_view_sha256",
     "permission_sha256", "rubric_version",
 )
-SUPERSEDES_FIELDS = ("dataset_id", "manifest_sha256", "source_snapshot_id", "evaluation_snapshot_id", "query_id", "query_sha256", "document_id")
+SUPERSEDES_FIELDS = PAIR_FIELDS + ("tier",)
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 HUMAN_ROLES = frozenset({"human_reviewer", "human_adjudicator"})
 RESOLVER_ROLES = frozenset({"resolver", "human_adjudicator"})
@@ -83,6 +84,11 @@ def validate_event_evidence(event, view):
 
 def validate_event_relations(event, prior_events, *, identity_registry=None):
     """Validate parent lineage, view identity, source tiers, and supersession."""
+    return _check_relations(event, prior_events, identity_registry, archived=False)
+
+
+def _check_relations(event, prior_events, identity_registry, *, archived):
+    """Prior v1 semantics apply only to an independently pinned read-only archive."""
     prior = {item["event_id"]: item for item in prior_events}
     if event["event_id"] in prior:
         raise ValueError("duplicate judgment event ID")
@@ -114,15 +120,20 @@ def validate_event_relations(event, prior_events, *, identity_registry=None):
                 raise ValueError("disputed decision requires at least two independent attempts")
             grades = {parent["relevance_grade"] for parent in parents}
             judges = {parent["judge_id"] for parent in parents}
-            if len(grades) == 1 and len(judges) == 1:
-                raise ValueError("disputed decision has no recorded disagreement")
+            missing = (len(grades) == 1, len(judges) == 1)
+            if all(missing) or (not archived and any(missing)):
+                raise ValueError("disputed decision requires distinct judges and a grade disagreement")
         elif status == "judged" and tier == "ai_judged":
             model_parents = [parent for parent in parents if parent["judge_kind"] == "model"]
             if not model_parents:
                 raise ValueError("AI-Judged decisions require at least one model attempt")
             if event["evidence_validation"]["support_method"] == "independent_model":
+                # V1 has no fields for execution or model artifact receipts.
+                # Distinct user-supplied names cannot establish independence.
+                if not archived:
+                    raise ValueError("independent-model verification requires execution receipts absent from v1")
                 if len({parent["judge_model"] for parent in model_parents}) < 2:
-                    raise ValueError("independent-model verification requires two distinct model identities")
+                    raise ValueError("archived claim requires two distinct model labels")
         elif status == "judged" and tier == "human_calibrated":
             human_parents = [parent for parent in parents if parent["judge_kind"] == "human"]
             if not human_parents:
@@ -140,6 +151,9 @@ def validate_event_relations(event, prior_events, *, identity_registry=None):
                 raise ValueError("Gold reviewer identity is not present in the trusted identity registry")
             if len(set(people)) != len(people):
                 raise ValueError("Gold reviewers are aliases for the same underlying person")
+        if not archived and status == "judged" and any(
+                p["relevance_grade"] != event["relevance_grade"] for p in parents):
+            raise ValueError("changing or arbitrating parent grades requires proof absent from v1")
 
     supersedes = event["supersedes"]
     if supersedes is not None:
@@ -148,8 +162,9 @@ def validate_event_relations(event, prior_events, *, identity_registry=None):
         previous = prior.get(supersedes)
         if previous is None or previous["record_type"] != "decision":
             raise ValueError("supersedes must reference an existing decision")
-        if any(previous[field] != event[field] for field in SUPERSEDES_FIELDS):
-            raise ValueError("superseded decision belongs to a different query/document identity")
+        fields = PAIR_FIELDS[:7] if archived else SUPERSEDES_FIELDS
+        if any(previous[field] != event[field] for field in fields):
+            raise ValueError("superseded decision belongs to a different pair, view, rubric, permission or tier")
         if _timestamp(previous["judgment_timestamp"]) > _timestamp(event["judgment_timestamp"]):
             raise ValueError("superseding decision predates the decision it replaces")
         if any(item["supersedes"] == supersedes for item in prior_events):
@@ -242,11 +257,15 @@ class EventStore:
         validate_event_evidence(event, view)
         return view
 
-    def _load_locked(self):
+    def _load_locked(self, *, archive_pin=None):
         self._private_file(self.events_path)
         if not self.events_path.exists():
+            if archive_pin is not None:
+                raise FileNotFoundError("missing v1 archive")
             return []
         raw = self.events_path.read_bytes()
+        if archive_pin is not None and digest(raw) != archive_pin:
+            raise ValueError("unexpected v1 archive fingerprint")
         if raw and not raw.endswith(b"\n"):
             raise ValueError("event log ends with a partial record")
         events = []
@@ -257,7 +276,7 @@ class EventStore:
             if encoded(event).rstrip(b"\n") != line:
                 raise ValueError(f"non-canonical event record at line {lineno}")
             validate_event(event)
-            validate_event_relations(event, events, identity_registry=self.identity_registry)
+            _check_relations(event, events, self.identity_registry, archived=archive_pin is not None)
             self._read_view(event)
             events.append(event)
         return events
@@ -279,6 +298,8 @@ class EventStore:
     def append(self, event, *, authorized_view: AuthorizedView | None = None,
                gate_decision: GateDecision | None = None):
         validate_event(event)
+        if event["evidence_validation"]["support_method"] == "independent_model":
+            raise ValueError("v1 cannot establish independent-model review without execution receipts")
         if event["record_type"] == "gate":
             if (gate_decision is None or gate_decision.allowed or gate_decision.event != event
                 or gate_decision.event_sha256 != digest(encoded(event))
@@ -335,8 +356,12 @@ class EventStore:
                     return False
                 raise ValueError("event ID already exists with different content")
             validate_event_relations(event, prior, identity_registry=self.identity_registry)
-            def append_bytes():
+            write_started = False
+            def append_bytes(valid_until=None):
+                nonlocal write_started
                 raw = encoded(event)
+                if valid_until is not None and permissions._now() >= valid_until:
+                    raise PermissionError("authorization expired before event append")
                 flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT
                 if hasattr(os, "O_NOFOLLOW"):
                     flags |= os.O_NOFOLLOW
@@ -344,10 +369,13 @@ class EventStore:
                 try:
                     os.fchmod(fd, 0o600)
                     view = memoryview(raw)
+                    if valid_until is not None and permissions._now() >= valid_until:
+                        raise PermissionError("authorization expired before event append")
                     while view:
                         written = os.write(fd, view)
                         if written <= 0:
                             raise OSError("short append to judgment event log")
+                        write_started = True
                         view = view[written:]
                     os.fsync(fd)
                 finally:
@@ -360,12 +388,16 @@ class EventStore:
             if event["input_view_sha256"] is not None:
                 created_view = False
                 try:
-                    with authorized_view.hold() as projection:
+                    with authorized_view.lease() as (projection, valid_until):
+                        if _timestamp(event["judgment_timestamp"]) > permissions._now():
+                            raise PermissionError("judgment timestamp is in the future")
                         validate_event_evidence(event, projection)
                         created_view = self._write_view_once(event["input_view_sha256"], projection)
-                        append_bytes()
+                        append_bytes(valid_until)
                 except Exception:
-                    if created_view:
+                    # fsync can fail after a complete append. Keep its evidence
+                    # for replay, even when the caller did not receive success.
+                    if created_view and not write_started:
                         (self.views / f"{event['input_view_sha256']}.json").unlink(missing_ok=True)
                     raise
             else:
@@ -402,6 +434,18 @@ class EventStore:
         lock_fd = self._locked()
         try:
             return self._load_locked()
+        finally:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            os.close(lock_fd)
+
+    def read_v1_archive(self, *, expected_log_sha256):
+        """Read a frozen legacy log without interpreting its claims as trusted tiers."""
+        if type(expected_log_sha256) is not str or not SHA_RE.fullmatch(expected_log_sha256):
+            raise ValueError("required v1 archive fingerprint")
+        lock_fd = self._locked()
+        try:
+            return {"provenance": "legacy_unverified", "verified_judgment_type": None,
+                    "events": self._load_locked(archive_pin=expected_log_sha256)}
         finally:
             fcntl.flock(lock_fd, fcntl.LOCK_UN)
             os.close(lock_fd)

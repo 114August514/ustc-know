@@ -81,6 +81,22 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             view.revalidate()
 
+    def test_future_ledger_cannot_authorize_dispatch_early(self):
+        from ustc_know.evaluation.judgment.permissions import PermissionLedger, write_permission_ledger
+        payload = PermissionLedger.load(self.f.ledger_path).payload
+        payload.update(issued_at="2026-12-18T00:00:00Z", revision=2)
+        write_permission_ledger(self.f.ledger_path, payload)
+        current = self.f.authorize(actor="model.local", role="local_model", location="local_model")
+        self.assertFalse(current.allowed)
+        self.assertEqual(current.reason_code, "denied")
+        with patch.object(runtime, "supervise") as sent:
+            with self.assertRaises(PilotFailure):
+                execute(self.view, worker(), run_id="before-issue")
+            sent.assert_not_called()
+        self.f.clock.return_value = datetime.fromisoformat(payload["issued_at"])
+        self.assertTrue(self.f.authorize(actor="model.local", role="local_model",
+                                         location="local_model", now=payload["issued_at"]).allowed)
+
     def test_upcoming_revocation_sets_earlier_deadline(self):
         self.f.write_ledger(self.f.base_grants, revision=2, revocations=[dict(
             grant_id=self.view.decision.grant_id, sequence=2,
@@ -153,6 +169,8 @@ class RuntimeTests(unittest.TestCase):
             self.assertNotIn(b"model.local", sent)
             self.assertNotIn(b"document_id", sent)
             self.assertEqual(result.receipt["run_id"], "abc")
+            self.assertEqual(result.receipt["authorized_at"], self.view.decision.checked_at)
+            self.assertEqual(result.receipt["started_at"], result.receipt["finished_at"])
             self.assertEqual(result.receipt["config_sha256"], spec.config_sha256)
             self.assertEqual(result.receipt["proposal_sha256"], result.diagnostics.proposal_sha256)
             self.assertEqual(result.diagnostics.support, "unknown")

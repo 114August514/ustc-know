@@ -101,7 +101,13 @@ private view under a content-addressed filename so evidence can be checked
 again during replay. Views are owner-only (`0600`) beneath an owner-only
 (`0700`) directory.
 
-## Event and lineage rules
+## Pilot and legacy events
+
+Use [the append-only pilot trace](V2_PILOT_TRACE.md) for supervised proposals.
+It binds exact execution receipts and the independent [semantic review](V2_SEMANTIC_REVIEW.md)
+to diagnostic decisions. Replays revalidate authorization before reading
+private evidence. Export never issues more than AI Single-Judge. The legacy
+event store remains separate and is not eligible as pilot export evidence.
 
 `EventStore` accepts three record types:
 
@@ -121,9 +127,9 @@ start/end offsets; body citations must also pass the existing paragraph-aware
 
 Tier rules enforced by the event store:
 
-- `ai_judged` requires at least one model attempt. If the evidence support method
-  is `independent_model`, two distinct model IDs must be represented. Distinct
-  IDs do not prove independent training data or model families.
+- `ai_judged` requires at least one model attempt. The legacy v1 record has no
+  execution or model artifact receipt. It rejects `independent_model` claims
+  in decisions, even when two different names are supplied.
 - `human_calibrated` requires a registered human attempt. Human attempts must
   use the `human_reviewer` or `human_adjudicator` role; resolver decisions must
   use `resolver` or `human_adjudicator`; model attempts must use the
@@ -131,7 +137,9 @@ Tier rules enforced by the event store:
 - `gold` requires at least two human attempts, no model parents, and distinct
   underlying person IDs in the trusted reviewer identity registry. A pair of
   aliases for the same person is rejected.
-- `disputed` requires at least two completed attempts and recorded disagreement.
+- A new `disputed` v1 decision needs distinct judges and a grade disagreement.
+  V1 has no proof of adjudication. Resolvers cannot change the parents' grade
+  or supersede a decision across tiers, views, rubrics or permissions.
 
 These checks enforce provenance structure, not the truth of the semantic
 judgment, the reviewers' blinding, or their real-world identity. Gold still
@@ -152,7 +160,9 @@ Call `run_judge(adapter, authorized_view)` only with an `AuthorizedView` created
 
 Adapter responses must satisfy `judge-proposal-v1.schema.json`. Every citation is checked against the exact authorized field using Unicode code-point offsets; body citations must fit inside one verified paragraph. Invalid structure or fabricated offsets fail closed to `unjudged/invalid_output`. Timeouts and exhausted local budgets become explicit `unjudged` outcomes. Other adapter exceptions propagate rather than being silently converted into relevance labels.
 
-This is only the adapter boundary: `run_judge` does not write an event, perform semantic entailment/context/scope verification, or promote a trust tier. A caller must not mark semantic evidence checks as passed based only on literal quote validation. A future event writer must use the same `AuthorizedView`; EventStore will revalidate permission and view state again at append time.
+The test adapter does not write events or grant trust. The pilot writer uses
+the same authorized view, performs its own permission and provenance checks,
+and preserves unresolved semantics. Literal matches cannot establish support.
 
 ## Synthetic anchor set
 
