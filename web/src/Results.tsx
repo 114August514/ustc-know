@@ -4,7 +4,7 @@ import SwapVert from "@mui/icons-material/SwapVert"
 import Schedule from "@mui/icons-material/Schedule"
 import AttachFile from "@mui/icons-material/AttachFile"
 import OpenInNew from "@mui/icons-material/OpenInNew"
-import { canSelect, formatLabel, type Listing } from "./api"
+import { viewLabel, canSelect, formatLabel, type Listing } from "./api"
 import { deptName, remaining } from "./state"
 import type { StreamProps } from "./Overview"
 import { matchCampusSystems } from "./systems"
@@ -67,7 +67,7 @@ export function Results({
       <div className="result-tools">
         <span role="status">
           {total} 条结果
-          {small && ctx.demo && <span className="meta"> · 虚构演示</span>}
+          {small && viewLabel(ctx) && <span className="meta"> · {viewLabel(ctx)}</span>}
         </span>
         {!small && selected.length > 0 && !assistantVisible && (
           <Button onClick={resetSelection}>清空选择 ({selected.length})</Button>
@@ -120,7 +120,7 @@ export function Results({
                   {dept && dept !== deptName(view.dept) && <span>› {dept}</span>}
                   <span>{formatLabel(row.format)}</span>
                   <time title="发布日期">{row.published || "日期未注明"}</time>
-                  {row.restricted && <span>需登录原站</span>}
+                  {row.restricted && <span>{row.loginRequired ? "需登录原站" : "仅基本信息"}</span>}
                 </div>
                 <div className="hit-line">
                   <h2>

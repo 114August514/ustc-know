@@ -4,7 +4,7 @@ import { Button, IconButton, useMediaQuery } from "@mui/material"
 import ArrowBack from "@mui/icons-material/ArrowBack"
 import ForumOutlined from "@mui/icons-material/ForumOutlined"
 import Close from "@mui/icons-material/Close"
-import { pageSources, list, type Anchor, type Context, type Listing, type Source } from "./api"
+import { viewLabel, pageSources, list, type Anchor, type Context, type Listing, type Source } from "./api"
 import { filtered, PAGE, toggleRow, type View } from "./state"
 import { Brand, Failure, Loading, SearchBox, SystemsButton, type Go } from "./ui"
 import { Active, Filters } from "./Filters"
@@ -176,7 +176,7 @@ export default function Workspace({
             <Brand go={go} />
             <SearchBox initial={v.q || ""} search={search} />
             <div className="topbar-right">
-              {ctx.demo && <span className="demo-note">虚构演示</span>}
+              {viewLabel(ctx) && <span className="demo-note">{viewLabel(ctx)}</span>}
               {!small && wide && !doc && support && (
                 <Button startIcon={<ForumOutlined />} onClick={() => ask(true)}>
                   资料助手
@@ -199,7 +199,7 @@ export default function Workspace({
               {doc && assistantVisible ? "返回文档" : "返回结果"}
             </Button>
             {doc ? support && scopeButtons : <strong>资料助手</strong>}
-            {ctx.demo && assistantVisible && <span className="demo-note">虚构演示</span>}
+            {viewLabel(ctx) && assistantVisible && <span className="demo-note">{viewLabel(ctx)}</span>}
           </nav>
         )}
       </header>

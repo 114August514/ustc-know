@@ -14,6 +14,8 @@ PYTHONPATH=src uv run --offline --no-sync python scripts/serve_demo.py
 
 打开 [127.0.0.1:8000](http://127.0.0.1:8000/)，搜索“转专业”。默认只使用内置的虚构材料。首次安装需要访问包源。启用演示问答前请读[授权与启动说明](web/README.md)。
 
+已有课程全量数据的操作者可另行启动[本机私有阅览](docs/V2_API.md#本机私有阅览)。
+
 ## 项目入口
 
 - [课程演示与提交要求](docs/COURSE_DELIVERY.md) · [界面实测](web/acceptance.md)

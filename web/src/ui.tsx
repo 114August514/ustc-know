@@ -10,7 +10,7 @@ import Apps from "@mui/icons-material/Apps"
 import Close from "@mui/icons-material/Close"
 import OpenInNew from "@mui/icons-material/OpenInNew"
 import Search from "@mui/icons-material/Search"
-import { list, APP_NAME, errorText, type Context, type Source } from "./api"
+import { viewLabel, list, APP_NAME, errorText, type Context, type Source } from "./api"
 import { CAMPUS_SYSTEM_GROUPS } from "./systems"
 import { deptName, localHistory, topics, type View } from "./state"
 
@@ -134,7 +134,7 @@ function Upcoming({ go, ctx, sites }: { go: Go; ctx: Context; sites: Source[] })
             <ArrowForward />
           </button>
         </h2>
-        {ctx.demo && <span>虚构演示 · {ctx.asOf}</span>}
+        {viewLabel(ctx) && <span>{viewLabel(ctx)} · {ctx.asOf}</span>}
       </div>
       {feed.isPending ? (
         <Loading title="正在获取近期事项" />
@@ -183,7 +183,7 @@ export function Home({
   ctx: Context
   sites: Source[]
 }) {
-  const [recent, setRecent] = useState(() => localHistory(HISTORY))
+  const [recent, setRecent] = useState(() => ctx.privateView ? [] : localHistory(HISTORY))
   return (
     <div className="hero-shell">
       <div className="hero-top">
@@ -316,10 +316,15 @@ export function SystemsDialog({
         )}
         {tab === 2 && (
           <div className="engine">
-            <p>{context.demo ? "课程演示使用虚构材料，请勿据此办事。" : "当前为已配置的只读资料。"}</p>
+            {context.privateView ? (
+              <>
+                <p>本机私有阅览，不调用外部模型。录屏前请核对个人信息。</p>
+                <p>{context.privateView.readable.toLocaleString("zh-CN")} 份有正文，{context.privateView.login_required} 份需登录原站查看。其余条目仅展示基本信息。</p>
+              </>
+            ) : <p>{context.demo ? "课程演示使用虚构材料，请勿据此办事。" : "当前为已配置的只读资料。"}</p>}
             <p>检索引擎　{context.backend === "hbase" ? "HBase" : "SQLite"}</p>
             <p>
-              来源　{sources.length} 个，文档　{sources.reduce((n, s) => n + s.document_count, 0)} 份
+              来源　{sources.length} 个，共 {sources.reduce((n, s) => n + s.document_count, 0).toLocaleString("zh-CN")} 条记录
             </p>
             <p>查询日期　{context.asOf}</p>
             <p>

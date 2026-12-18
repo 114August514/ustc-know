@@ -198,7 +198,9 @@ function DocumentSheet(props: Props & { doc: ReaderDocument; analysis: UseQueryR
           <span>{doc.source_name}</span>
           <span>{formatLabel(doc.format)}</span>
           <span>{doc.published_date ? "发布于 " + doc.published_date : "日期未注明"}</span>
-          {context.demo && <span className="reader-demo">虚构材料</span>}
+          {(context.demo || context.privateView) && (
+            <span className="reader-demo">{context.demo ? "虚构材料" : "本机阅览"}</span>
+          )}
         </div>
         {hasNavigation && (
           <div className="reader-nav">
@@ -228,7 +230,7 @@ function DocumentSheet(props: Props & { doc: ReaderDocument; analysis: UseQueryR
                     rel="noreferrer"
                     startIcon={<OpenInNew />}
                   >
-                    查看官网
+                    {doc.access_note === "requires_authentication" ? "前往原站登录" : "查看官网"}
                   </Button>
                 )}
               </div>

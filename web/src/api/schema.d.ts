@@ -351,6 +351,7 @@ export interface components {
             demo_date?: string | null;
             /** Model */
             model?: string | null;
+            private_view?: components["schemas"]["PrivateViewInfo"] | null;
             /** Snapshot Id */
             snapshot_id: string;
             /**
@@ -397,6 +398,13 @@ export interface components {
             source_name?: string | null;
             /** Title */
             title: string;
+        };
+        /** PrivateViewInfo */
+        PrivateViewInfo: {
+            /** Login Required */
+            login_required: number;
+            /** Readable */
+            readable: number;
         };
         /** QuestionRequest */
         QuestionRequest: {
