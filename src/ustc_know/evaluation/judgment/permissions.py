@@ -68,7 +68,7 @@ def _utc(value):
 
 
 def _iso(value):
-    return _utc(value).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return _utc(value).isoformat().replace("+00:00", "Z")
 
 
 def _now():
@@ -208,7 +208,7 @@ def _write_permission_history(path, ledger):
 
 
 @contextmanager
-def locked_permission_ledger(path, *, exclusive=False, nonblocking=False):
+def locked_permission_ledger(path, *, exclusive=False, nonblocking=False, max_bytes=None):
     """Hold the ledger lock across authorization and the resulting event append."""
     path = Path(path)
     parent = path.parent
@@ -236,6 +236,8 @@ def locked_permission_ledger(path, *, exclusive=False, nonblocking=False):
         os.fchmod(fd, 0o600)
         lock = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
         fcntl.flock(fd, (lock | fcntl.LOCK_NB) if nonblocking else lock)
+        if max_bytes is not None and path.stat().st_size > max_bytes:
+            raise PermissionError("ledger exceeds runtime budget")
         ledger = PermissionLedger.load(path)
         if path.exists():
             PermissionLedger.load_snapshot(path, ledger.sha256)
@@ -346,11 +348,11 @@ class AuthorizedView:
             yield projection
 
     @contextmanager
-    def lease(self, *, nonblocking=False):
+    def lease(self, *, nonblocking=False, max_bytes=None):
         """Yield the rebuilt view and its first invalid instant under the grant lock."""
         # A revocation writer uses the exclusive side of this same lock. Holding
         # the shared lock through the append closes the check/use race.
-        with locked_permission_ledger(self.gate.ledger_path, nonblocking=nonblocking) as ledger:
+        with locked_permission_ledger(self.gate.ledger_path, nonblocking=nonblocking, max_bytes=max_bytes) as ledger:
             current = self.gate._current_view(self.decision, ledger)
             if (type(self._view_bytes) is not bytes or current._view_bytes != self._view_bytes
                     or current.query_sha256 != self.query_sha256):

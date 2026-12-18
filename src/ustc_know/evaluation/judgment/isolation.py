@@ -19,7 +19,7 @@ import uuid
 
 @dataclass(frozen=True)
 class Limits:
-    wall_ms: int = 1500
+    wall_ms: int = 400
     cleanup_ms: int = 500
     poll_ms: int = 10
     input_bytes: int = 280 * 1024
@@ -28,12 +28,13 @@ class Limits:
     memory_mib: int = 256
     tasks: int = 12
     cpu_seconds: int = 2
+    ledger_bytes: int = 32 * 1024
 
     def __post_init__(self):
         ranges = dict(wall_ms=(50, 60000), cleanup_ms=(100, 2000), poll_ms=(1, 50),
                       input_bytes=(1, 512 * 1024), output_bytes=(1, 64 * 1024),
                       error_bytes=(0, 16384), memory_mib=(64, 4096), tasks=(4, 32),
-                      cpu_seconds=(1, 60))
+                      cpu_seconds=(1, 60), ledger_bytes=(1024, 32 * 1024))
         for key, (lo, hi) in ranges.items():
             value = getattr(self, key)
             if type(value) is not int or not lo <= value <= hi:
@@ -45,8 +46,11 @@ class Metrics:
     elapsed_ms: float = 0
     startup_ms: float | None = None
     cpu_ms: float | None = None
+    scope_cpu_ms: float | None = None
+    scope_peak_bytes: int | None = None
     max_rss_kib: int | None = None
     input_bytes: int = 0
+    written_bytes: int = 0
     output_bytes: int = 0
     error_bytes: int = 0
     dispatched: bool = False
@@ -64,11 +68,15 @@ class PilotFailure(Exception):
 
 # The bootstrap performs no model import before the host checks cgroup limits
 # and sends the first byte. The worker sees only the remaining JSON input.
-_BOOT = """import os, runpy
+_BOOT = """import os, runpy, sys
 os.write(1, b'R')
 if os.read(0, 1) != b'G':
     raise SystemExit(64)
 runpy.run_path('/worker.py', run_name='__main__')
+sys.stdout.buffer.flush()
+os.write(2, bytes([0]))
+if os.read(0, 1) != b'A':
+    raise SystemExit(65)
 """
 _BLOCKED = threading.Event()
 _SLOT = threading.BoundedSemaphore(1)
@@ -82,11 +90,11 @@ def _args(unit, worker_fd, model_fd, limits):
     if sys.platform != "linux" or (prefix / "bin" / version).resolve() != Path(sys.executable).resolve():
         raise PilotFailure("unsupported_runtime")
     return [
-        "/usr/bin/systemd-run", "--user", "--scope", "--quiet", "--collect",
+        "/usr/bin/systemd-run", "--user", "--scope", "--slice=app.slice", "--quiet", "--collect",
         "--unit=" + unit, "-p", f"MemoryMax={size}", "-p", "MemorySwapMax=0",
         "-p", "CPUQuota=100%", "-p", f"TasksMax={limits.tasks}",
         "-p", f"RuntimeMaxSec={math.ceil((limits.wall_ms + limits.cleanup_ms) / 1000) + 1}s",
-        "/usr/bin/prlimit", f"--as={size}", f"--cpu={limits.cpu_seconds}",
+        "/usr/bin/prlimit", f"--as={size * 2}", f"--cpu={limits.cpu_seconds}",
         "--core=0", "--nofile=64", "--fsize=1048576", "--",
         "/usr/bin/bwrap", "--unshare-all", "--unshare-user", "--disable-userns",
         "--new-session", "--die-with-parent", "--cap-drop", "ALL", "--clearenv",
@@ -101,6 +109,11 @@ def _args(unit, worker_fd, model_fd, limits):
         "--remount-ro", "/", "--chdir", "/tmp", "--",
         "/py/bin/" + version, "-I", "-B", "-S", "-c", _BOOT,
     ]
+
+
+def _expected_scope(unit):
+    uid = os.getuid()
+    return Path(f"/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/app.slice") / unit
 
 
 def _scope(pid, unit):
@@ -125,6 +138,18 @@ def _check_limits(path, limits):
     quota, period = (path / "cpu.max").read_text().split()
     if quota == "max" or int(quota) > int(period):
         raise PilotFailure("scope_limits")
+
+
+def _account(group, stats):
+    """Read mandatory counters while the worker is waiting for the final ACK."""
+    def counters(name):
+        return {k: int(v) for k, v in (row.split() for row in (group / name).read_text().splitlines())}
+
+    stats.scope_peak_bytes = int((group / "memory.peak").read_text())
+    stats.scope_cpu_ms = counters("cpu.stat")["usage_usec"] / 1000
+    memory = counters("memory.events")
+    if counters("pids.events")["max"] or any(memory[k] for k in ("max", "oom", "oom_kill")):
+        raise PilotFailure("resource_limit")
 
 
 def _reap(proc, stats):
@@ -182,7 +207,8 @@ def _cleanup(proc, group, stats, grace):
 
 def _exchange(proc, unit, data, limits, stats, start, check, authorize_write):
     """All pipe operations are non-blocking. Never buffer or echo stderr."""
-    group = None
+    group = _expected_scope(unit)
+    accounted = False
     try:
         with selectors.DefaultSelector() as selector:
             for stream in (proc.stdout, proc.stderr, proc.stdin):
@@ -193,8 +219,6 @@ def _exchange(proc, unit, data, limits, stats, start, check, authorize_write):
             response = bytearray()
             while True:
                 check()
-                if group is None:
-                    group = _scope(proc.pid, unit)
                 if not selector.get_map() and _reap(proc, stats):
                     break
                 for key, _ in selector.select(limits.poll_ms / 1000):
@@ -208,14 +232,20 @@ def _exchange(proc, unit, data, limits, stats, start, check, authorize_write):
                             except BlockingIOError:
                                 continue
                         pending = pending[sent:]
+                        stats.written_bytes = stats.input_bytes - len(pending)
                         if not pending:
                             stats.dispatched = True
                             selector.unregister(stream)
-                            stream.close()
                         continue
                     chunk = os.read(stream.fileno(), 8192)
                     if not chunk:
                         selector.unregister(stream)
+                    elif stream is proc.stderr and chunk == bytes([0]) and stats.dispatched and not accounted:
+                        _account(group, stats)
+                        check()
+                        os.write(proc.stdin.fileno(), b"A")
+                        proc.stdin.close()
+                        accounted = True
                     elif stream is proc.stderr:
                         stats.error_bytes += len(chunk)
                         if stats.error_bytes > limits.error_bytes:
@@ -223,7 +253,8 @@ def _exchange(proc, unit, data, limits, stats, start, check, authorize_write):
                     elif stats.startup_ms is None:
                         if chunk != b"R":
                             raise PilotFailure("startup_failed")
-                        group = _scope(proc.pid, unit)
+                        if _scope(proc.pid, unit) != group:
+                            raise PilotFailure("unexpected_scope")
                         _check_limits(group, limits)
                         stats.startup_ms = round(1000 * (time.monotonic() - start), 3)
                         selector.register(proc.stdin, selectors.EVENT_WRITE)
@@ -232,7 +263,7 @@ def _exchange(proc, unit, data, limits, stats, start, check, authorize_write):
                         if stats.output_bytes > limits.output_bytes:
                             raise PilotFailure("stdout_limit")
                         response.extend(chunk)
-            if proc.returncode or pending or stats.startup_ms is None:
+            if proc.returncode or pending or stats.startup_ms is None or not accounted:
                 raise PilotFailure("worker_failed")
             if stats.error_bytes:
                 raise PilotFailure("worker_stderr")
@@ -254,6 +285,8 @@ def supervise(worker, model, data, limits, stats, start, check, authorize_write)
             raise PilotFailure("quarantined")
         check()
         unit = "know-pilot-" + uuid.uuid4().hex + ".scope"
+        if not _expected_scope(unit).parent.is_dir() or _expected_scope(unit).exists():
+            raise PilotFailure("scope_missing")
         with ExitStack() as stack:
             files = []
             for raw in (worker, model):
@@ -269,7 +302,7 @@ def supervise(worker, model, data, limits, stats, start, check, authorize_write)
                                     stderr=subprocess.PIPE, bufsize=0, close_fds=True,
                                     pass_fds=tuple(files), start_new_session=True, env=env, cwd="/")
             return _exchange(proc, unit, data, limits, stats, start, check, authorize_write)
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
         raise PilotFailure("isolation_failed") from None
     finally:
         _SLOT.release()

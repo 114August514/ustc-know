@@ -1,5 +1,6 @@
 """Portable admission/identity tests. Linux resource probes live in pilot_faults.py."""
 from dataclasses import replace
+from datetime import datetime
 import threading
 import unittest
 from unittest.mock import patch
@@ -9,6 +10,9 @@ from ustc_know.corpus.snapshot import digest, encoded
 from ustc_know.evaluation.judgment import isolation, runtime
 from ustc_know.evaluation.judgment.isolation import Limits, PilotFailure
 from ustc_know.evaluation.judgment.runtime import WorkerSpec, execute
+from ustc_know.evaluation.judgment.adapter import run_judge
+from ustc_know.evaluation.judgment.verification import verify_evidence
+from ustc_know.evaluation.judgment.events import EventStore
 
 
 def worker(script=b"pass", data=b"synthetic", limits=Limits()):
@@ -72,7 +76,7 @@ class RuntimeTests(unittest.TestCase):
         with view.lease() as (_, expiry):
             self.assertEqual(expiry.isoformat(), "2026-12-17T00:00:01+00:00")
         with self.assertRaisesRegex(PilotFailure, "expiring_grant"):
-            execute(view, worker(), run_id="overlap")
+            execute(view, worker(limits=Limits(wall_ms=500)), run_id="overlap")
         self.f.clock.return_value = expiry
         with self.assertRaises(PermissionError):
             view.revalidate()
@@ -82,7 +86,63 @@ class RuntimeTests(unittest.TestCase):
             grant_id=self.view.decision.grant_id, sequence=2,
             revoked_at="2026-12-17T00:00:01Z", reason_code="revoked")])
         with self.assertRaisesRegex(PilotFailure, "expiring_grant"):
-            execute(self.t.local_authorized_view(), worker(), run_id="expire")
+            execute(self.t.local_authorized_view(), worker(limits=Limits(wall_ms=500)), run_id="expire")
+
+    def test_same_revision_subsecond_handoff_rejects_old_proposal_and_event(self):
+        instant = "2026-12-17T00:00:00.950Z"
+        second = dict(self.f.grant("model.local", "local_model", "local_model"),
+                      grant_id="second", issued_revision=2, not_before=instant)
+        self.f.write_ledger(self.f.base_grants + [second], revision=2, revocations=[dict(
+            grant_id=self.view.decision.grant_id, sequence=2, revoked_at=instant, reason_code="revoked")])
+        old = self.t.local_authorized_view()
+        proposal = run_judge(fixture.FakeLocalAdapter(self.payload), old)
+        event = self.f.make_attempt(old, event_id="first", actor_id="model.local", judge_kind="model")
+        self.f.clock.return_value = datetime.fromisoformat(instant)
+        current = self.f.gate.build_view(self.f.authorize(
+            actor="model.local", role="local_model", location="local_model", now=instant))
+        self.assertEqual(old.decision.permission_sha256, current.decision.permission_sha256)
+        self.assertEqual(old.input_view_sha256, current.input_view_sha256)
+        self.assertNotEqual(proposal.grant_id, current.decision.grant_id)
+        with self.assertRaises(PermissionError):
+            verify_evidence(current, proposal)
+        store = EventStore(self.f.root / "events")
+        with self.assertRaises(PermissionError):
+            store.append(event, authorized_view=current)
+        self.assertEqual(store.read_events(), [])
+        fresh = run_judge(fixture.FakeLocalAdapter(self.payload), current)
+        self.assertEqual(verify_evidence(current, fresh).literal, "pass")
+
+    def test_large_ledger_is_refused_before_decode_or_spawn(self):
+        self.f.ledger_path.write_bytes(b" " * (Limits().ledger_bytes + 1))
+        with patch("ustc_know.evaluation.judgment.permissions.PermissionLedger.load") as decode, \
+                patch.object(isolation.subprocess, "Popen") as spawn:
+            with self.assertRaisesRegex(PilotFailure, "authorization_failed"):
+                execute(self.view, worker(), run_id="large")
+            decode.assert_not_called()
+            spawn.assert_not_called()
+
+    def test_startup_cancellation_checks_scope_even_before_first_poll(self):
+        from unittest.mock import Mock
+        process = Mock(returncode=-9)
+        def stop():
+            raise PilotFailure("cancelled")
+        unit = "know-pilot-test.scope"
+        with patch.object(isolation.os, "set_blocking"), \
+                patch.object(isolation.selectors, "DefaultSelector"), \
+                patch.object(isolation, "_empty", return_value=True) as checked:
+            with self.assertRaisesRegex(PilotFailure, "cancelled"):
+                isolation._exchange(process, unit, b"x", Limits(), isolation.Metrics(),
+                                    0, stop, None)
+        checked.assert_called_with(isolation._expected_scope(unit))
+
+    def test_only_host_can_report_technical_errors(self):
+        for reason in ("timeout", "budget", "pending"):
+            payload = dict(self.payload, status="unjudged", grade=None, rationale=None,
+                           confidence=None, reason_code=reason, evidence=[])
+            with patch.object(runtime, "supervise", return_value=encoded(payload)):
+                result = execute(self.view, worker(), run_id="fake")
+                self.assertEqual(result.diagnostics.disposition, "invalid")
+                self.assertIsNone(result.proposal.host_exception)
 
     def test_receipt_and_redaction_at_host_boundary(self):
         spec = worker()
@@ -108,6 +168,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_no_unsupervised_fallback(self):
         with patch.object(isolation, "_args", return_value=["/missing"]), \
+                patch.object(isolation, "_expected_scope", return_value=self.f.root / "missing"), \
                 patch.object(isolation.subprocess, "Popen", side_effect=OSError("SECRET")):
             with self.assertRaises(PilotFailure) as exc:
                 execute(self.view, worker(), run_id="isolation")

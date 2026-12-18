@@ -19,13 +19,13 @@ from unittest.mock import patch
 import test_judge_adapter as fixture
 from test_local_runtime import worker
 from ustc_know.corpus.snapshot import digest, encoded
-from ustc_know.evaluation.judgment import isolation
+from ustc_know.evaluation.judgment import isolation, runtime
 from ustc_know.evaluation.judgment.runtime import execute, Limits, PilotFailure
 
 LIMITS = Limits(wall_ms=400, cleanup_ms=500, poll_ms=10)
 REVOKE_MS = 200
 PREFIX = """import json, os, signal, sys, time
-data = json.loads(sys.stdin.buffer.read())
+data = json.loads(sys.stdin.buffer.readline())
 def echo():
     sys.stdout.buffer.write(open('/model', 'rb').read())
 """
@@ -58,7 +58,7 @@ echo()"""),
     os.setsid()
     time.sleep(10)
 time.sleep(10)"""),
-    "task_limit": ("ok", """children = []
+    "task_limit": ("resource_limit", """children = []
 for _ in range(16):
     try:
         pid = os.fork()
@@ -73,7 +73,7 @@ for pid in children:
     os.kill(pid,signal.SIGKILL)
     os.waitpid(pid,0)
 echo()"""),
-    "memory_limit": ("ok", """try:
+    "memory_limit": ("worker_failed", """try:
     value = bytearray(280 * 1024 * 1024)
 except MemoryError:
     echo()"""),
@@ -83,9 +83,13 @@ except MemoryError:
     "invalid_bytes": ("invalid", "sys.stdout.buffer.write(bytes([255, 254]))"),
     "late": ("timeout", "time.sleep(.45); echo()"),
     "cancel": ("cancelled", "time.sleep(.3); echo()"),
+    "startup_cancel": ("cancelled", "time.sleep(.3); echo()"),
+    "rollback": ("authorization_changed", "time.sleep(.3); echo()"),
     "expire": ("authorization_changed", "time.sleep(.3); echo()"),
     "revoke": ("authorization_changed", "time.sleep(.3); echo()"),
     "revoke_stall": ("authorization_changed", "time.sleep(10)"),
+    "partial_revoke": ("authorization_changed", "time.sleep(10)"),
+    "exit_cancel": ("cancelled", "echo()"),
     "overlap": ("cancelled", "time.sleep(.3); echo()"),
     "recovery": ("ok", "echo()"),
 }
@@ -97,7 +101,16 @@ def require(condition, message):
 
 
 def build(test, case):
+    if case == "partial_revoke":
+        # Exercise a near-limit ledger, including grants unrelated to this actor.
+        f = test.fixture
+        extra = [f.grant("filler-" + str(i), "local_model", "local_model") for i in range(33)]
+        f.write_ledger(f.base_grants + extra, revision=2)
+        require(.75 * LIMITS.ledger_bytes < f.ledger_path.stat().st_size <= LIMITS.ledger_bytes,
+                "not a near-limit ledger")
     view = test.local_authorized_view()
+    if case == "partial_revoke":
+        return view, worker(b"import time; time.sleep(10)", b"test", LIMITS)
     return view, worker((PREFIX + PROGRAMS[case][1]).encode(), encoded(test.proposal(view)), LIMITS)
 
 
@@ -123,10 +136,14 @@ def scenario(case, pool, *, sacrificial=False):
         def intervene(proc, unit, stats):
             nonlocal delay, group
             until = time.monotonic() + LIMITS.wall_ms / 1000
-            while not stats.dispatched and time.monotonic() < until:
+            partial = case == "partial_revoke"
+            while not (stats.written_bytes if partial else stats.dispatched) and time.monotonic() < until:
                 time.sleep(.001)
             group = isolation._scope(proc.pid, unit)
-            _await_dispatch(stats, group)
+            if partial:
+                require(0 < stats.written_bytes < stats.input_bytes, "expected partial input")
+            else:
+                _await_dispatch(stats, group)
             if sacrificial:
                 print(str(group), flush=True)
                 return
@@ -143,20 +160,40 @@ def scenario(case, pool, *, sacrificial=False):
                 cancel.set()
             elif case == "expire":
                 test.fixture.clock.return_value = datetime.fromisoformat("2027-01-01T00:00:00Z")
+            elif case == "rollback":
+                test.fixture.clock.return_value = datetime.fromisoformat("2026-12-16T23:59:59.990Z")
             else:
                 f = test.fixture
-                f.write_ledger(f.base_grants, revision=2, revocations=[{
-                    "grant_id": view.decision.grant_id, "sequence": 2,
+                from ustc_know.evaluation.judgment.permissions import PermissionLedger
+                ledger = PermissionLedger.load(f.ledger_path).payload
+                rev = ledger["revision"] + 1
+                f.write_ledger(ledger["grants"], revision=rev, revocations=[{
+                    "grant_id": view.decision.grant_id, "sequence": rev,
                     "revoked_at": "2026-12-17T00:00:00Z", "reason_code": "revoked"}])
             delay = start
 
         def observed(proc, unit, data, limits, stats, *args):
             nonlocal watcher
-            if sacrificial or case in ("cancel", "expire", "revoke", "revoke_stall", "overlap"):
+            if case == "startup_cancel":
+                cancel.set()
+            if sacrificial or case in ("cancel", "expire", "rollback", "revoke", "revoke_stall", "overlap", "partial_revoke"):
                 watcher = pool.submit(intervene, proc, unit, stats)
             return hook(proc, unit, data, limits, stats, *args)
 
-        with patch.object(isolation, "_exchange", observed):
+        accounting = isolation._account
+        def account(group, stats):
+            accounting(group, stats)
+            if case == "exit_cancel":
+                cancel.set()
+
+        def padded(value):
+            raw = encoded(value)
+            if case == "partial_revoke" and "document" in value:
+                return b" " * (256 * 1024) + raw
+            return raw
+
+        with patch.object(isolation, "_exchange", observed), patch.object(isolation, "_account", account), \
+                patch.object(runtime, "encoded", padded):
             try:
                 result = execute(view, spec, run_id="probe-" + case, cancel=cancel)
                 status = {"needs_semantic_review":"ok", "invalid":"invalid"}.get(
@@ -168,8 +205,10 @@ def scenario(case, pool, *, sacrificial=False):
                 watcher.result(timeout=1)
         stop = (time.monotonic() - delay) * 1000 if delay else 0
         require(status == PROGRAMS[case][0], f"{case} got {status}")
-        require(stats.dispatched and stats.reaped and stats.cpu_ms is not None
+        require(stats.dispatched == (case not in ("startup_cancel", "partial_revoke")) and stats.reaped and stats.cpu_ms is not None
                 and stats.max_rss_kib, f"{case} worker lifecycle incomplete")
+        if status == "ok":
+            require(stats.scope_peak_bytes and stats.scope_cpu_ms, "missing live accounting")
         require(stats.elapsed_ms <= LIMITS.wall_ms + LIMITS.cleanup_ms, f"{case} beyond grace")
         require(not group or isolation._empty(group), f"{case} scope still populated")
         require(stop <= REVOKE_MS, f"{case} intervention too slow")

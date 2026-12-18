@@ -17,7 +17,7 @@ from .adapter import (
 )
 from .permissions import AuthorizedView
 
-VALIDATOR_ID = "evidence-diagnostics-3"
+VALIDATOR_ID = "evidence-diagnostics-4"
 _OFFSET_KEYS = frozenset({"field", "field_sha256", "paragraph", "start", "end", "role"})
 Check = Literal["pass", "fail", "unknown", "not_checked"]
 
@@ -186,6 +186,7 @@ def verify_evidence(authorized_view: AuthorizedView, proposal: JudgeProposal) ->
         permission_sha = authorized_view.decision.permission_sha256
         if (proposal.input_view_sha256 != request.input_view_sha256
                 or proposal.permission_sha256 != permission_sha
+                or proposal.grant_id != authorized_view.decision.grant_id
                 or proposal.model_id != authorized_view.decision.request.actor_id):
             raise PermissionError("proposal does not match current authorized view, ledger, or actor")
         return _inspect(request, proposal, permission_sha)

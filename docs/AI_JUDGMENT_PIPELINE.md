@@ -1,8 +1,8 @@
 # AI Judgment Pipeline v1
 
-Status: Offline judgment foundations, local adapter contract, synthetic anchors
-and deterministic evidence diagnostics implemented. No concrete model adapter
-is enabled.
+Status: Offline judgment foundations, adapter contract, synthetic anchors,
+deterministic evidence diagnostics and the opt-in [supervised local worker](LOCAL_JUDGE_RUNTIME.md)
+implemented. No production or remote model adapter is enabled.
 
 This is an offline evaluation subsystem. It is not imported by the production
 retrieval or HTTP request path. Its job is to authorize an exact judgment view,
@@ -176,7 +176,9 @@ Replay rejects legacy no-response records without this marker. The findings
 `host_timeout` and `host_budget` distinguish caught exceptions from
 `adapter_abstained`. They do not prove that a time or resource limit was enforced.
 
-Diagnostics version `evidence-diagnostics-3` normalizes in-memory evidence
+Diagnostics version `evidence-diagnostics-4` binds the precise grant identifier
+to every proposal and rejects cross-grant replay, even within a single ledger
+revision. It normalizes in-memory evidence
 sequences and JSON arrays to the same canonical bytes before hashing and
 validation. It compares derived offsets in that encoding, so a Boolean or
 floating-point number cannot stand in for an integer paragraph number.

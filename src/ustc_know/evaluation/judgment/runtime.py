@@ -16,7 +16,7 @@ from .adapter import (
 from .isolation import Limits, Metrics, PilotFailure, supervise
 from .verification import EvidenceDiagnostics, verify_evidence
 
-RUNTIME_VERSION = "local-judge-1"
+RUNTIME_VERSION = "local-judge-2"
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,11 +79,14 @@ def _parse(request, view, identity, response):
         # trailing documents, deep trees and out-of-view citations.
         payload = permissions._loads(response.decode("utf-8"))
         proposal = validate_proposal(request, payload, identity)
+        if proposal.status == "unjudged" and proposal.reason_code not in ("insufficient", "conflict"):
+            raise ValueError("workers may only report semantic abstentions")
     except (ValueError, TypeError, OverflowError, RecursionError):
         proposal = _abstention("invalid_output", identity,
                                validation_error="proposal_validation_failed",
                                raw_response_sha256=digest(response))
     return replace(proposal, input_view_sha256=view.input_view_sha256,
+                   grant_id=view.decision.grant_id,
                    permission_sha256=view.decision.permission_sha256)
 
 
@@ -120,8 +123,12 @@ def _execute(view, spec, run_id, cancel, start, metrics):
         raise PilotFailure("wrong_actor")
     limits = spec.limits
     deadline = start + limits.wall_ms / 1000
-    with view.lease(nonblocking=True) as (projection, valid_until):
-        if permissions._now() + timedelta(milliseconds=limits.wall_ms + limits.cleanup_ms) >= valid_until:
+    def current_lease():
+        return view.lease(nonblocking=True, max_bytes=limits.ledger_bytes)
+
+    clock = permissions._now()
+    with current_lease() as (projection, valid_until):
+        if clock + timedelta(milliseconds=limits.wall_ms + limits.cleanup_ms) >= valid_until:
             raise PilotFailure("expiring_grant")
         revision = _revision(view.gate.ledger_path)
         request = JudgeRequest("judge-adapter-1", view.gate.rubric_version, RUBRIC_V1,
@@ -132,24 +139,32 @@ def _execute(view, spec, run_id, cancel, start, metrics):
                         "document": projection["document"]})
 
     def check():
+        nonlocal clock
         if cancel is not None and cancel.is_set():
             raise PilotFailure("cancelled")
         if time.monotonic() >= deadline:
             raise PilotFailure("timeout")
-        if permissions._now() >= valid_until or _revision(view.gate.ledger_path) != revision:
+        now = permissions._now()
+        if now < clock or now >= valid_until or _revision(view.gate.ledger_path) != revision:
             raise PilotFailure("authorization_changed")
+        clock = now
 
     @contextmanager
     def authorize_write():
         # Short non-blocking read lock per writable chunk. Never wait for worker I/O
         # with a lock held. A committed replacement invalidates the whole task.
-        with view.lease(nonblocking=True):
-            check()
-            yield
+        try:
+            with current_lease():
+                check()
+                yield
+        except (BlockingIOError, PermissionError):
+            # A concurrent writer may have the lock before publishing the new inode.
+            # Refuse the remainder even when the revision change isn't visible yet.
+            raise PilotFailure("authorization_changed") from None
 
     response = supervise(spec.runner, spec.model, data, limits, metrics, start, check, authorize_write)
     check()
-    with view.lease(nonblocking=True):
+    with current_lease():
         check()
         proposal = _parse(request, view, AdapterIdentity(spec.model_id, spec.prompt_sha256), response)
         diagnostics = verify_evidence(view, proposal)
