@@ -11,17 +11,24 @@ import os
 from pathlib import Path
 import re
 import stat
-import unicodedata
 
 from ustc_know.corpus.snapshot import digest, encoded
-from .adapter import JudgeProposal, _RUBRIC_V1
-from .benchmark_materials import Case, Trial, SEED, SIZES, STRATA, generate, verifier_trials
+from .adapter import AdapterIdentity, JudgeProposal, _RUBRIC_V1
+from .benchmark_materials import (
+    Case, Trial, SEED, SIZES, STRATA, generate, masked_template, policy_subject, verifier_trials,
+)
 from .benchmark_metrics import BOOTSTRAP, SCREEN, score
 from .schema import validate_object
 
 
-VERSION = "synthetic-policy-pilot-1"
+VERSION = "synthetic-policy-pilot-2"
 _NEAR_LIMIT = 0.75
+# These batches were already used for fitting and development before the separate
+# question audit. They have known overlap and cannot establish generalization.
+_OPEN_ANCHORS = {
+    "train": "1265a2bc4c03c8178da788de8fe52067aec8ac481102ed986b375da258beccbf",
+    "dev": "64f765a303331e84ccdc58697cf061677170a7615be52270f0025f44734c85e2",
+}
 _MANIFEST = "manifest.json"
 _CONSUMED = "consumed.json"
 _CANDIDATE = ("model_id", "model_family", "model_sha256", "quantization",
@@ -75,23 +82,102 @@ def _validate_plan(plan):
     for candidate in candidates:
         if not isinstance(candidate, dict):
             raise ValueError("candidate must be an object")
-        if any(key in candidate and candidate[key] != plan[key] for key in ("repeats", "retries")):
-            raise ValueError("candidate conflicts with the frozen first-attempt schedule")
-        _check_fields({**plan, **candidate}, _CANDIDATE)
-        identifier = candidate.get("model_id", plan.get("model_id"))
+        if "candidates" in plan:
+            if "candidates" in candidate or any(
+                encoded(candidate[key]) != encoded(plan[key]) for key in candidate.keys() & plan.keys()
+            ):
+                raise ValueError("candidate conflicts with a shared plan field")
+        config = {**plan, **candidate}
+        _check_fields(config, _CANDIDATE)
+        identifier = AdapterIdentity(config["model_id"], config["prompt_sha256"]).validate().model_id
         if identifier in ids:
             raise ValueError("candidate model identities must be distinct")
         ids.add(identifier)
     encoded(plan)  # Also reject non-finite numbers in optional metadata.
 
 
-def _grams(case):
-    # Exclude reusable noise and replace concrete slot values before checking near-duplicates.
-    text = case.anchor["query"]["text"] + "".join(case.facts["clauses"])
-    for value in sorted(map(str, case.facts["variables"].values()), key=len, reverse=True):
+def _rendered(text, variables):
+    # Longest first so an alias does not leave a service token behind.
+    for value in sorted(map(str, variables.values()), key=len, reverse=True):
         text = text.replace(value, "X")
-    text = re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", text)).casefold()
-    return {text[i:i + 3] for i in range(len(text) - 2)}
+    return masked_template(text)
+
+
+def _critical_fact(row):
+    """An additional group key independent of project aliases and question wording."""
+    data = row.facts["variables"]
+    if row.stratum in {"multi_filter", "incomplete"}:
+        return ("materials", *sorted(data["papers"].split("和")))
+    slots = {
+        "negation": ("action",), "exception": ("action", "cause", "office", "days"),
+        "intersection": ("action", "who", "also", "site"),
+        "effective_period": ("year", "deadline"), "correction": ("old", "deadline"),
+        "homonym": ("detail", "other"),
+    }[row.stratum]
+    return (row.stratum, *(data[k] for k in slots))
+
+
+def _signatures(row):
+    """Track independent source templates, both branch expansions and rendered inputs."""
+    facts = row.facts
+    data = facts["variables"]
+    values = defaultdict(set)
+    for field in ("query", "policy"):
+        raw = facts[field + "_template"]
+        for template in (raw, *(raw.replace("{v}", variant) for variant in facts["variants"])):
+            values[field].add(masked_template(template))
+            if field == "policy":
+                values["provision"].update(masked_template(line) for line in re.split("[|。！？]", template) if line)
+    values["query"].add(_rendered(row.anchor["query"]["text"], data))
+    for field in ("title", "body"):
+        values[field].add(_rendered(row.anchor["document"][field], data))
+    clauses = facts["clauses"]
+    values["policy"].add(_rendered("".join(clauses), data))
+    values["provision"].update(_rendered(line, data) for line in clauses)
+    # A clause consisting solely of slot markers has no standalone wording.
+    # Still compare its entire policy and both concrete branch expansions.
+    values["provision"].discard("x")
+    values["subject"].add(policy_subject(data["service"]))
+    values["critical_fact"].add(_critical_fact(row))
+    if facts["topic_slot"]:
+        values["topic_slot"].add(facts["topic_slot"])
+    return values
+
+
+def _signature_index(rows):
+    index = defaultdict(lambda: defaultdict(set))
+    for row in rows:
+        for kind, values in _signatures(row).items():
+            for text in values:
+                if text:
+                    index[kind][text].add(row.group_id)
+    return index
+
+
+def _max_similarity(left, right):
+    def grams(text):
+        return {text[i:i + 3] for i in range(len(text) - 2)}
+    highest = 0.0
+    a, b = list(map(grams, left)), list(map(grams, right))
+    for x in a:
+        for y in b:
+            common = len(x & y)
+            highest = max(highest, common / max(1, len(x) + len(y) - common))
+    return highest
+
+
+def _wording_audit(trials):
+    # A static diagnostic of lexical asymmetry, never a classifier or an acceptance claim.
+    counts = defaultdict(Counter)
+    for trial in trials:
+        if trial.kind in {"correct", "wrong_rationale"}:
+            counts[masked_template(trial.payload["rationale"])][trial.kind] += 1
+    return {
+        "normalized_forms": len(counts),
+        "forms_used_in_both": sum(len(c) == 2 for c in counts.values()),
+        "correct_only_rows": sum(c["correct"] for c in counts.values() if not c["wrong_rationale"]),
+        "wrong_only_rows": sum(c["wrong_rationale"] for c in counts.values() if not c["correct"]),
+    }
 
 
 def _fingerprint(rows):
@@ -137,6 +223,8 @@ def _inventory(rows, split):
         "anchor_sha256": _fingerprint(row.anchor for row in rows),
         "fact_sha256": _fingerprint((r.anchor_id, r.facts, r.wrong_rationale) for r in rows),
         "reference_sha256": _fingerprint((r.anchor_id, r.anchor["expected"]) for r in rows),
+        "counterclaim_sha256": _fingerprint((r.anchor_id, r.facts["counterclaim"]) for r in rows),
+        "wording_audit": _wording_audit(trials),
         "assignment_sha256": _fingerprint((r.anchor_id, r.group_id, r.stratum, r.template_family,
                                            r.intent_family, r.version_family, r.tags, r.answerability) for r in rows),
         "trial_sha256": _fingerprint(asdict(trial) for trial in trials),
@@ -145,7 +233,12 @@ def _inventory(rows, split):
 
 
 def _overlap(splits):
-    grams = {key: [_grams(r) for r in rows] for key, rows in splits.items()}
+    indices = {name: _signature_index(rows) for name, rows in splits.items()}
+    # Simple vocabulary may recur. Complete operative facts must not cross into the sealed bank.
+    if "holdout" in indices:
+        for kind in ("query", "policy", "critical_fact", "subject"):
+            if any(len(groups) != 1 for groups in indices["holdout"][kind].values()):
+                raise ValueError(f"sealed groups share a masked {kind}")
     report = {}
     for left, right in combinations(splits, 2):
         a, b = splits[left], splits[right]
@@ -155,15 +248,25 @@ def _overlap(splits):
         for key in ("query", "document"):
             if {encoded(r.anchor[key]) for r in a} & {encoded(r.anchor[key]) for r in b}:
                 raise ValueError(f"cross-partition {key} reuse")
-        highest = 0.0
-        for x in grams[left]:
-            for y in grams[right]:
-                common = len(x & y)
-                highest = max(highest, common / max(1, len(x) + len(y) - common))
-        if highest >= _NEAR_LIMIT:
+        x, y = indices[left], indices[right]
+        known_open = {left, right} == set(_OPEN_ANCHORS) and all(
+            _fingerprint(r.anchor for r in splits[name]) == sha for name, sha in _OPEN_ANCHORS.items()
+        )
+        shared = {kind: len(x[kind].keys() & y[kind].keys())
+                  for kind in ("query", "policy", "title", "body", "subject", "topic_slot", "provision", "critical_fact")}
+        for kind, count in shared.items():
+            # The two already-open partitions share action vocabulary and short field labels.
+            # Only full questions, policy bodies and subjects must be disjoint between them.
+            if count and kind != "topic_slot" and (kind in {"query", "policy", "subject"} or not known_open):
+                raise ValueError(f"cross-partition masked {kind} reuse")
+        maxima = {kind: _max_similarity(x[kind], y[kind]) for kind in ("query", "policy", "body")}
+        if max(maxima.values()) >= _NEAR_LIMIT and not known_open:
             raise ValueError("cross-partition near-duplicate")
-        report[f"{left}/{right}"] = {"families_shared": 0, "pairs_checked": len(a) * len(b),
-                                    "max_masked_trigram_jaccard": highest}
+        report[f"{left}/{right}"] = {
+            "families_shared": 0, "pairs_checked": len(a) * len(b), "shared": shared,
+            "already_exposed_public_pair": known_open,
+            "max_masked_trigram_jaccard": max(maxima.values()), "maxima_by_field": maxima,
+        }
     return report
 
 
@@ -240,7 +343,7 @@ def open_holdout(directory: Path, manifest_sha256: str) -> tuple[Case, ...]:
 
 
 def score_frozen(directory: Path, manifest_sha256: str, cases, judgments, verifications, *,
-                 model_id: str, natural=None):
+                 model_id: str, natural=None, dispatched=None, verifier_dispatched=None):
     """Recompute aggregate results for one registered candidate without rerunning a model."""
     directory = Path(directory)
     manifest = json.loads(_read_manifest(directory, manifest_sha256))
@@ -267,6 +370,7 @@ def score_frozen(directory: Path, manifest_sha256: str, cases, judgments, verifi
         if Path(name).name != name or digest(Path(__file__).with_name(name).read_bytes()) != fingerprint:
             raise ValueError("benchmark implementation differs from the frozen version")
     report = score(rows, judgments, verifications, repeats=plan["repeats"],
-                   bootstrap=manifest["bootstrap"], natural=natural)
+                   bootstrap=manifest["bootstrap"], natural=natural, dispatched=dispatched,
+                   verifier_dispatched=verifier_dispatched)
     report["design"].update(manifest_sha256=manifest_sha256, model_id=model_id)
     return report

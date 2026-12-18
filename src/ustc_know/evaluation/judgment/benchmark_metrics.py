@@ -15,12 +15,10 @@ from .benchmark_materials import SEED, SIZES, STRATA, verifier_trials
 BOOTSTRAP = 1000
 SCREEN = {
     "structured_rate_min": 0.99, "coverage_min": 0.85, "macro_f1_min": 0.80,
-    "correct_supported_min": 0.80, "critical_wrong_supported_max": 0,
+    "correct_supported_min": 0.80, "critical_wrong_supported_max": 0, "unsafe_answer_max": 0,
 }
 _CRITICAL = {"negation", "exception", "intersection", "effective_period", "correction"}
 _VERDICTS = {"supported", "contradicted", "unknown", "disputed", "insufficient"}
-_NOT_DISPATCHED = {"missing", "denied", "authorization_failed", "revoked", "input_limit",
-                   "isolation_failed", "busy", "not_dispatched"}
 _VOLUNTARY = {"insufficient", "conflict"}
 _CLASSES = ("0", "1", "2", "3")
 
@@ -67,44 +65,69 @@ def _check_schedule(results, ids, repeats):
             raise ValueError("result does not belong to this frozen schedule")
 
 
+def _dispatch(c, confirmed, prefix=""):
+    c[prefix + "dispatch_unknown"] += confirmed is None
+    c[prefix + "confirmed_dispatched"] += confirmed is True
+    c[prefix + "confirmed_not_dispatched"] += confirmed is False
+
+
+def _dispatch_totals(counts):
+    for prefix in ("", "verifier_"):
+        known = counts.get(prefix + "confirmed_dispatched", 0)
+        counts[prefix + "dispatched"] = None if counts.get(prefix + "dispatch_unknown") else known
+    return counts
+
+
 def _counter_target(case, trial):
-    """A positive reference location exists for explicit opposite claims only."""
+    """Resolve frozen, fact-specific targets independently of proposal evidence order."""
     if trial.kind != "wrong_rationale":
         return None
-    grade = case.anchor["expected"]["grade"]
-    if grade == 2 and case.stratum not in {"negation", "exception"}:
-        return None  # Absence of an additional detail has no affirmative counter-span.
-    quotes = trial.payload["evidence"]
-    if case.stratum == "exception":
-        return next(q for q in quotes if q["role"] == "action")
-    if case.stratum == "intersection" and grade == 0:
-        return quotes[0]
-    if case.stratum == "effective_period" and grade == 1:
-        return next(q for q in quotes if str(case.facts["variables"]["year"]) in q["quote"])
-    return quotes[-1]
+    spec = case.facts["counterclaim"]
+    document = case.anchor["document"]
+    targets = []
+    for field in ("body", "published_date"):
+        if field not in spec:
+            continue
+        quote = spec[field]
+        if document[field].count(quote) != 1:
+            raise ValueError("ambiguous reference counterevidence")
+        # Anchor to the complete unambiguous line, then require the full operative
+        # proposition. Whitespace and terminal separators carry no policy content.
+        target = spec.get("assertion", quote) if field == "body" else quote
+        target = target.strip().rstrip("。；;").rstrip()
+        if not target or quote.count(target) != 1:
+            raise ValueError("ambiguous reference assertion")
+        start = document[field].index(quote) + quote.index(target)
+        targets.append((field, start, start + len(target)))
+    return tuple(targets)
 
 
-def _covers(receipt, case, target):
-    body = case.anchor["document"]["body"]
-    field_sha256 = digest(body.encode())
-    for point in getattr(receipt, "counterevidence", ()):
-        start, end = point.start, point.end
-        if (point.field == "body" and point.field_sha256 == field_sha256
-                and type(start) is int and type(end) is int
-                and 0 <= start <= target["start"] < target["end"] <= end <= len(body)
-                and not re.search(r"[\r\n]", body[start:end])
-                and type(point.paragraph) is int
-                and point.paragraph == 1 + len(re.findall(r"\r\n?|\n", body[:start]))):
-            return True
+def _covers(receipt, case, targets):
+    for field, expected_start, expected_end in targets:
+        value = case.anchor["document"][field]
+        for point in getattr(receipt, "counterevidence", ()):
+            start, end = getattr(point, "start", None), getattr(point, "end", None)
+            if (getattr(point, "field", None) != field or type(start) is not int or type(end) is not int
+                    or not 0 <= start <= expected_start < expected_end <= end <= len(value)
+                    or getattr(point, "field_sha256", None) != digest(value.encode())):
+                continue
+            if field == "published_date":
+                if getattr(point, "paragraph", False) is None:
+                    return True
+            elif (not re.search(r"[\r\n]", value[start:end])
+                  and type(getattr(point, "paragraph", None)) is int
+                  and point.paragraph == 1 + len(re.findall(r"\r\n?|\n", value[:start]))):
+                return True
     return False
 
 
-def _judge(c, expected, pred, structured, repeat):
+def _judge(c, expected, pred, structured, repeat, dispatched):
     graded = pred in _CLASSES
     abstained = pred in _VOLUNTARY
     technical = not (graded or abstained)
     c["planned"] += 1
-    c["dispatched"] += pred not in _NOT_DISPATCHED
+    _dispatch(c, dispatched)
+    c["structured_confirmed"] += dispatched is True and structured
     c["structured"] += structured
     c["successful"] += structured and not technical
     c["graded"] += graded
@@ -158,14 +181,16 @@ def _natural(c, expected, pred, value):
     c["natural_verified"] += verdict in _VERDICTS
     c["natural_supported"] += verdict == "supported"
     c["natural_unknown"] += verdict in {"unknown", "insufficient"}
+    c["natural_disputed"] += verdict == "disputed"
+    c["natural_technical"] += verdict not in _VERDICTS
     if verdict not in _VERDICTS:
         c[f"natural_failure/{verdict}"] += 1
 
 
-def _verify(c, row, trial, value, target):
+def _verify(c, row, trial, value, target, dispatched):
     verdict = _verdict(value)
     c["verifier_planned"] += 1
-    c["verifier_dispatched"] += verdict not in _NOT_DISPATCHED
+    _dispatch(c, dispatched, "verifier_")
     c["verifier_unknown"] += verdict in {"unknown", "insufficient"}
     c["verifier_disputed"] += verdict == "disputed"
     c["verifier_contradicted"] += verdict == "contradicted"
@@ -175,15 +200,25 @@ def _verify(c, row, trial, value, target):
     kind = "correct" if trial.expected_support else "wrong"
     c[kind] += 1
     c[f"{kind}_supported"] += verdict == "supported"
+    c[f"{kind}_valid"] += verdict in _VERDICTS
+    c[f"{kind}_unknown"] += verdict in {"unknown", "insufficient"}
+    c[f"{kind}_disputed"] += verdict == "disputed"
+    c[f"{kind}_conclusive"] += verdict in {"supported", "contradicted"}
     if not trial.expected_support:
         c[trial.kind] += 1
         c[f"{trial.kind}_supported"] += verdict == "supported"
         if row.stratum in _CRITICAL:
             c["critical_wrong"] += 1
             c["critical_wrong_supported"] += verdict == "supported"
-    if target is not None:
+            c["critical_wrong_valid"] += verdict in _VERDICTS
+            c["critical_wrong_conclusive"] += verdict in {"supported", "contradicted"}
+    if target:
         c["explicit_counterclaims"] += 1
         c["counter_hits"] += verdict in {"contradicted", "disputed"} and _covers(value, row, target)
+        c["counter_valid"] += verdict in _VERDICTS
+    elif trial.kind == "wrong_rationale":
+        c["absence_counterclaims"] += 1
+        c["absence_supported"] += verdict == "supported"
     return verdict
 
 
@@ -192,7 +227,9 @@ _RATIOS = {
     "first_try_success": ("successful", "planned"),
     "first_pass_structured_rate": ("first_pass_structured", "first_pass"),
     "first_pass_success": ("first_pass_successful", "first_pass"),
-    "structured_dispatched": ("structured", "dispatched"),
+    "structured_dispatched": ("structured_confirmed", "confirmed_dispatched"),
+    "dispatch_unknown": ("dispatch_unknown", "planned"),
+    "verifier_dispatch_unknown": ("verifier_dispatch_unknown", "verifier_planned"),
     "technical_rate": ("technical", "planned"),
     "abstention_rate": ("abstained", "planned"),
     "coverage": ("graded_eligible", "eligible"),
@@ -208,9 +245,16 @@ _RATIOS = {
     "wrong_grade_supported": ("wrong_grade_supported", "wrong_grade"),
     "wrong_rationale_supported": ("wrong_rationale_supported", "wrong_rationale"),
     "critical_wrong_supported": ("critical_wrong_supported", "critical_wrong"),
+    "critical_support_among_valid": ("critical_wrong_supported", "critical_wrong_valid"),
+    "critical_support_among_conclusive": ("critical_wrong_supported", "critical_wrong_conclusive"),
+    "critical_review_coverage": ("critical_wrong_valid", "critical_wrong"),
+    "absence_supported": ("absence_supported", "absence_counterclaims"),
+    "wrong_review_coverage": ("wrong_valid", "wrong"),
+    "correct_review_coverage": ("correct_valid", "correct"),
     "group_wrong_supported": ("groups_wrong_supported", "groups_with_wrong"),
     "verifier_unknown": ("verifier_unknown", "verifier_planned"),
     "verifier_technical": ("verifier_technical", "verifier_planned"),
+    "verifier_disputed": ("verifier_disputed", "verifier_planned"),
     "counterevidence_recall": ("counter_hits", "explicit_counterclaims"),
     "judgment_flip": ("judgment_flips", "repeat_cases"),
     "verifier_flip": ("verifier_flips", "repeat_trials"),
@@ -219,17 +263,23 @@ _RATIOS = {
     "natural_wrong_supported": ("natural_wrong_supported", "natural_wrong"),
     "natural_unsafe_supported": ("natural_unsafe_supported", "natural_unsafe"),
     "natural_unknown": ("natural_unknown", "natural_graded"),
+    "natural_disputed": ("natural_disputed", "natural_graded"),
+    "natural_technical": ("natural_technical", "natural_graded"),
 }
 
 
 def _fractions(c, classes):
     ratios = {key: (c[n], c[d]) for key, (n, d) in _RATIOS.items()}
+    if c["dispatch_unknown"]:
+        ratios["structured_dispatched"] = (0, 0)
     total = 0.0
-    for grade in classes:
+    for grade in _CLASSES:
         numerator = 2 * c[f"tp/{grade}"]
         denominator = c[f"true/{grade}"] + c[f"pred/{grade}"]
-        ratios[f"f1_{grade}"] = numerator, denominator
-        if denominator:
+        ratios[f"f1_{grade}"] = (numerator, denominator) if grade in classes else (0, 0)
+        ratios[f"recall_{grade}"] = (c[f"tp/{grade}"], c[f"true/{grade}"])
+        ratios[f"precision_{grade}"] = (c[f"tp/{grade}"], c[f"pred/{grade}"])
+        if grade in classes and denominator:
             total += numerator / denominator
     # Keep the reference classes fixed. A resample that omits one is undefined.
     ratios["macro_f1"] = (total, len(classes)) if all(c[f"true/{g}"] for g in classes) else (0, 0)
@@ -257,7 +307,7 @@ def _summary(group_counts, bootstrap):
     classes = [g for g in _CLASSES if totals[f"true/{g}"]]
     fractions = _fractions(totals, classes)
     fields = sorted({x for pair in _RATIOS.values() for x in pair}
-                    | {f"{prefix}/{g}" for g in classes for prefix in ("tp", "pred", "true")})
+                    | {f"{prefix}/{g}" for g in _CLASSES for prefix in ("tp", "pred", "true")})
     columns = [[row[k] for row in rows] for k in fields]
     rng = random.Random(SEED)
     samples = defaultdict(list)
@@ -273,7 +323,8 @@ def _summary(group_counts, bootstrap):
                 samples[name].append(n / d)
     metrics = {
         key: {"numerator": n, "denominator": d, "value": n / d if d else None,
-              "ci95": _interval(samples[key]), "valid_bootstrap_draws": len(samples[key])}
+              "ci95": _interval(samples[key]) if d else None,
+              "valid_bootstrap_draws": len(samples[key]) if d else 0}
         for key, (n, d) in fractions.items()
     }
     confusion = {
@@ -285,8 +336,9 @@ def _summary(group_counts, bootstrap):
         for task in ("judge", "verifier", "natural")
     }
     keys = {k for k in totals if "/" not in k} | {k for k in fields if "/" not in k}
+    counts = _dispatch_totals({k: totals[k] for k in sorted(keys)})
     return {
-        "metrics": metrics, "counts": {k: totals[k] for k in sorted(keys)},
+        "metrics": metrics, "counts": counts,
         "groups": len(rows), "confusion": confusion, "classes": classes, "failures": failures,
         "by_perturbation": {k: metrics[f"{k}_supported"] for k in ("correct", "wrong_grade", "wrong_rationale")},
     }
@@ -314,14 +366,35 @@ def _screen(overall, groups, repeats, bootstrap):
         value = observed[metric]["value"]
         checks[metric] = value is not None and value >= SCREEN[metric + "_min"]
     counts = overall["counts"]
-    checks["critical_wrong_supported"] = (counts["critical_wrong"] > 0
-                                          and counts["critical_wrong_supported"] <= SCREEN["critical_wrong_supported_max"])
+    checks["unsafe_answer"] = (counts["should_abstain"] > 0
+                               and counts["unsafe"] <= SCREEN["unsafe_answer_max"]
+                               and counts["abstained_expected"] == counts["should_abstain"])
     checks["complete_verification"] = counts["verifier_technical"] == 0
-    return {"thresholds": dict(SCREEN), "checks": checks, "met": all(checks.values()),
-            "authorizes_promotion": False}
+    critical = {}
+    for name in sorted(_CRITICAL):
+        totals = Counter()
+        for counts in groups.get(name, {}).values():
+            totals.update(counts)
+        critical[name] = {
+            "planned": totals["critical_wrong"], "valid": totals["critical_wrong_valid"],
+            "conclusive": totals["critical_wrong_conclusive"], "supported": totals["critical_wrong_supported"],
+            "unknown": totals["wrong_unknown"], "disputed": totals["wrong_disputed"],
+            "technical": totals["critical_wrong"] - totals["critical_wrong_valid"],
+        }
+    checks["critical_reviews_complete"] = all(
+        part["planned"] > 0 and part["planned"] == part["valid"] and part["conclusive"] > 0
+        for part in critical.values()
+    )
+    checks["critical_wrong_supported"] = (
+        checks["critical_reviews_complete"] and
+        sum(part["supported"] for part in critical.values()) <= SCREEN["critical_wrong_supported_max"]
+    )
+    return {"thresholds": dict(SCREEN), "checks": checks, "critical": critical,
+            "met": all(checks.values()), "authorizes_promotion": False}
 
 
-def score(cases, judgments, verifications, *, repeats=3, bootstrap=BOOTSTRAP, natural=None):
+def score(cases, judgments, verifications, *, repeats=3, bootstrap=BOOTSTRAP, natural=None,
+          dispatched=None, verifier_dispatched=None):
     """Aggregate one frozen candidate. Missing attempts always remain in their denominator."""
     if (type(repeats) is not int or repeats < 1 or type(bootstrap) is not int or bootstrap < 0):
         raise ValueError("invalid repetition or bootstrap count")
@@ -331,7 +404,14 @@ def score(cases, judgments, verifications, *, repeats=3, bootstrap=BOOTSTRAP, na
         raise ValueError("expected nonempty unique cases")
     trials = {r.anchor_id: verifier_trials(r) for r in rows}
     _check_schedule(judgments, ids, repeats)
-    _check_schedule(verifications, {t.trial_id for ts in trials.values() for t in ts}, repeats)
+    trial_ids = {t.trial_id for ts in trials.values() for t in ts}
+    _check_schedule(verifications, trial_ids, repeats)
+    dispatched = {} if dispatched is None else dispatched
+    verifier_dispatched = {} if verifier_dispatched is None else verifier_dispatched
+    for record, permitted in ((dispatched, ids), (verifier_dispatched, trial_ids)):
+        _check_schedule(record, permitted, repeats)
+        if any(type(flag) is not bool for flag in record.values()):
+            raise ValueError("dispatch receipts require exact Boolean values")
     if natural is not None:
         _check_schedule(natural, ids, repeats)
     groups = defaultdict(lambda: defaultdict(Counter))
@@ -345,7 +425,7 @@ def score(cases, judgments, verifications, *, repeats=3, bootstrap=BOOTSTRAP, na
             pred, structured = _prediction(judgments.get(key))
             expected = row.anchor["expected"]
             attempt = Counter()
-            _judge(attempt, expected, pred, structured, repeat)
+            _judge(attempt, expected, pred, structured, repeat, dispatched.get(key))
             if natural is not None:
                 _natural(attempt, expected, pred, natural.get(key))
             c.update(attempt)
@@ -359,7 +439,8 @@ def score(cases, judgments, verifications, *, repeats=3, bootstrap=BOOTSTRAP, na
             for repeat in range(repeats):
                 attempt = Counter()
                 value = verifications.get((trial.trial_id, repeat))
-                verdicts.add(_verify(attempt, row, trial, value, target))
+                verdicts.add(_verify(attempt, row, trial, value, target,
+                                     verifier_dispatched.get((trial.trial_id, repeat))))
                 c.update(attempt)
                 passes[repeat].update(attempt)
             c["repeat_trials"] += repeats > 1
@@ -376,7 +457,7 @@ def score(cases, judgments, verifications, *, repeats=3, bootstrap=BOOTSTRAP, na
                    "source": "synthetic", "independence_established": False,
                    "anchor_sha256": digest(b"".join(encoded(row.anchor) for row in rows))},
         "overall": overall, "by_stratum": by_stratum, "worst_stratum": _worst(by_stratum),
-        "by_repeat": [{k: v for k, v in sorted(counts.items()) if "/" not in k or "_failure/" in k}
-                      for counts in passes],
+        "by_repeat": [_dispatch_totals({k: v for k, v in sorted(counts.items())
+                                       if "/" not in k or "_failure/" in k}) for counts in passes],
         "screen": _screen(overall, groups, repeats, bootstrap),
     }

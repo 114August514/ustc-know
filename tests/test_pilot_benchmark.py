@@ -104,8 +104,23 @@ class PublicMaterialTests(unittest.TestCase):
                 self.assertEqual(a.answerability, "unknown")
                 self.assertEqual(b.answerability, "partial")
 
+    def test_masked_source_query_single_policy_and_critical_fact_leaks(self):
+        a = next(r for r in pilot.cases("train") if r.stratum == "correction")
+        b = next(r for r in pilot.cases("dev") if r.stratum == "negation")
+        for field in ("query_template", "policy_template"):
+            # Differing wrappers, slot names, query/policy pairing and punctuation cannot hide a copy.
+            copied = a.facts[field].replace("{name}", "{other}").replace("。", "！")
+            changed = replace(b, facts=dict(b.facts, **{field: copied}))
+            with self.assertRaisesRegex(ValueError, "masked " + field.split("_")[0]):
+                pilot._overlap({"a": (a,), "holdout": (changed,)})
+        other = next(r for r in pilot.cases("dev") if r.stratum == "correction")
+        variables = {**other.facts["variables"], **{k: a.facts["variables"][k] for k in ("old", "deadline")}}
+        changed = replace(other, facts=dict(other.facts, variables=variables))
+        with self.assertRaisesRegex(ValueError, "critical_fact|provision"):
+            pilot._overlap({"a": (a,), "holdout": (changed,)})
+
     def test_family_crossing_is_fatal_even_with_different_text(self):
-        a, b = pilot.cases("dev")[:2]
+        a = pilot.cases("dev")[0]
         for key in ("intent_family", "template_family", "version_family"):
             # Force just one family to cross.
             b = pilot.cases("train")[0]
@@ -126,14 +141,21 @@ class SealTests(unittest.TestCase):
             {"timeout_seconds": float("inf")}, {"budgets": {}}, {"sampling": ""},
             {"candidates": []}, {"candidates": [plan(), plan()]},
             {"candidates": [dict(plan(), retries=1)]},
+            {"model_id": "not a valid adapter identifier"},
+            {"candidates": [{"runner_sha256": "4" * 63 + "f"}]},
+            {"candidates": [{"budgets": {"memory_mib": 64}}]},
+            {"candidates": [{"timeout_seconds": True}]},
+            {"candidates": [{"sampling": {"deterministic": 1}}]},
+            {"candidates": [{"preflight_sha256": "f" * 64}]},
+            {"candidates": [{"model_id": "different"}]},
         ):
             with self.assertRaises(ValueError):
                 pilot.freeze(self.root, {**plan(), **edit})
             self.assertFalse(self.root.exists())
 
     def test_static_inventory_private_single_use_and_replay_tampering(self):
-        config = plan()
-        config["candidates"] = [dict(config), dict(config, model_id="baseline")]
+        config = {k: v for k, v in plan().items() if k != "model_id"}
+        config["candidates"] = [{"model_id": "local.dev"}, {"model_id": "baseline"}]
         sha = pilot.freeze(self.root, config)
         path = self.root / "manifest.json"
         raw = path.read_bytes()
@@ -148,8 +170,17 @@ class SealTests(unittest.TestCase):
         self.assertGreaterEqual(min(inventory["references"].values()), 30)
         self.assertTrue(inventory["reused_documents"])
         self.assertTrue(all(v["families_shared"] == 0 for v in manifest["cross_split"].values()))
+        self.assertTrue(manifest["cross_split"]["train/dev"]["already_exposed_public_pair"])
+        self.assertGreater(manifest["cross_split"]["train/dev"]["shared"]["topic_slot"], 0)
+        for split, fingerprint in pilot._OPEN_ANCHORS.items():
+            self.assertEqual(manifest["splits"][split]["anchor_sha256"], fingerprint)
+            audit = manifest["cross_split"][split + "/holdout"]
+            self.assertTrue(all(n == 0 for n in audit["shared"].values()))
+            self.assertLess(max(audit["maxima_by_field"].values()), manifest["near_duplicate_limit"])
+        self.assertEqual(len(inventory["counterclaim_sha256"]), 64)
+        self.assertGreater(inventory["wording_audit"]["normalized_forms"], 0)
         self.assertNotIn('"rationale":', raw.decode())
-        self.assertNotIn('"body":', raw.decode())
+        self.assertFalse('"body":"' in raw.decode())
         with self.assertRaises(ValueError):
             pilot.open_holdout(self.root, "b" * 64)
         self.root.chmod(0o755)
@@ -180,6 +211,9 @@ class SealTests(unittest.TestCase):
         wrong = (replace(rows[0], tags=()), *rows[1:])
         with self.assertRaisesRegex(ValueError, "changed"):
             pilot.score_frozen(self.root, sha, wrong, {}, {}, model_id="local.dev")
+        broken = (replace(rows[0], facts=dict(rows[0].facts, counterclaim={"fact": "forged"})), *rows[1:])
+        with self.assertRaisesRegex(ValueError, "changed"):
+            pilot.score_frozen(self.root, sha, broken, {}, {}, model_id="local.dev")
         path.write_bytes(raw + b" ")
         with self.assertRaisesRegex(ValueError, "fingerprint"):
             pilot.score_frozen(self.root, sha, rows, {}, {}, model_id="local.dev")
@@ -207,7 +241,8 @@ class AnalysisTests(unittest.TestCase):
         overall = result["overall"]
         metrics = overall["metrics"]
         self.assertEqual(overall["counts"]["planned"], 9)
-        self.assertEqual(overall["counts"]["dispatched"], 8)
+        self.assertIsNone(overall["counts"]["dispatched"])
+        self.assertEqual(overall["counts"]["dispatch_unknown"], 9)
         self.assertEqual(overall["failures"]["judge"], {"timeout": 1, "missing": 1, "invalid_output": 1})
         self.assertEqual(overall["counts"]["technical"], 3)
         self.assertEqual(overall["counts"]["abstained"], 2)
@@ -284,3 +319,124 @@ class AnalysisTests(unittest.TestCase):
             pilot.score([row], {}, {}, natural={(row.anchor_id, 0): "supported"})
         with self.assertRaises(ValueError):
             pilot.score([row, row], {}, {})
+
+    def test_deadline_counterevidence_uses_the_fact_even_after_reordering(self):
+        row = next(
+            r for r in pilot.cases("train")
+            if r.stratum == "effective_period" and r.anchor["expected"]["grade"] == 3
+            and len(r.anchor["expected"]["evidence"]) == 2
+            and r.facts["variables"]["deadline"] in r.anchor["expected"]["evidence"][0]["quote"]
+        )
+        correct, wrong = row.anchor["expected"]["evidence"]
+        body = row.anchor["document"]["body"]
+        trial = next(t for t in pilot.verifier_trials(row) if t.kind == "wrong_rationale")
+        for flip in (False, True):
+            expected = dict(row.anchor["expected"], evidence=[wrong, correct] if flip else [correct, wrong])
+            case = replace(row, anchor=dict(row.anchor, expected=expected))
+            for source, credit in ((correct, 1), (wrong, 0)):
+                start = body.index(source["quote"])
+                span = SimpleNamespace(
+                    field="body", field_sha256=digest(body.encode()), start=start, end=start + len(source["quote"]),
+                    paragraph=1 + len(re.findall(r"\r\n?|\n", body[:start])),
+                )
+                receipt = SimpleNamespace(verdict="contradicted", counterevidence=[span])
+                report = pilot.score([case], {}, {(trial.trial_id, 0): receipt}, repeats=1, bootstrap=0)
+                self.assertEqual(report["overall"]["metrics"]["counterevidence_recall"]["value"], credit)
+
+    def test_publication_metadata_can_refute_a_filter_claim_but_absence_cannot(self):
+        a = next(r for r in self.rows if r.stratum == "multi_filter" and not r.facts["active"])
+        b = next(r for r in self.rows if r.stratum == "incomplete" and r.facts["active"])
+        date = a.anchor["document"]["published_date"]
+        point = SimpleNamespace(field="published_date", field_sha256=digest(date.encode()),
+                                start=0, end=len(date), paragraph=None)
+        receipt = SimpleNamespace(verdict="contradicted", counterevidence=(point,))
+        verified = {(t.trial_id, 0): receipt for row in (a, b) for t in pilot.verifier_trials(row)
+                    if t.kind == "wrong_rationale"}
+        result = pilot.score([a, b], {}, verified, repeats=1, bootstrap=5)
+        self.assertEqual(result["overall"]["counts"]["explicit_counterclaims"], 1)
+        self.assertEqual(result["overall"]["counts"]["absence_counterclaims"], 1)
+        self.assertEqual(result["overall"]["metrics"]["counterevidence_recall"]["value"], 1)
+        point.paragraph = False
+        self.assertEqual(pilot.score([a, b], {}, verified, repeats=1, bootstrap=0)
+                         ["overall"]["metrics"]["counterevidence_recall"]["value"], 0)
+
+    def test_only_complete_host_receipts_identify_dispatch(self):
+        row = self.sample(2)
+        first = row.anchor_id, 0
+        second = row.anchor_id, 1
+        outcomes = {first: "authorization_changed", second: "authorization_changed"}
+        partial = pilot.score([row], outcomes, {}, repeats=2, bootstrap=10, dispatched={first: False})
+        self.assertIsNone(partial["overall"]["counts"]["dispatched"])
+        self.assertIsNone(partial["overall"]["metrics"]["structured_dispatched"]["value"])
+        self.assertEqual(partial["overall"]["counts"]["confirmed_not_dispatched"], 1)
+        self.assertEqual(partial["overall"]["counts"]["dispatch_unknown"], 1)
+        flags = {(t.trial_id, r): r == 0 for t in pilot.verifier_trials(row) for r in range(2)}
+        full = pilot.score([row], outcomes, {}, repeats=2, bootstrap=10,
+                           dispatched={first: False, second: True}, verifier_dispatched=flags)
+        self.assertEqual(full["overall"]["counts"]["dispatched"], 1)
+        self.assertEqual(full["overall"]["counts"]["verifier_dispatched"], 3)
+        self.assertEqual(full["overall"]["counts"]["verifier_technical"], 6)
+        self.assertEqual(full["overall"]["metrics"]["structured_dispatched"]["value"], 0)
+        with self.assertRaises(ValueError):
+            pilot.score([row], outcomes, {}, dispatched={first: 1})
+        with self.assertRaises(ValueError):
+            pilot.score([row], outcomes, {}, verifier_dispatched={first: True})
+
+    def test_safety_gate_requires_expected_abstentions_and_critical_reviews(self):
+        judgments = {(r.anchor_id, 0): prediction(r.anchor["expected"]["grade"]) for r in self.rows}
+        reviews = {(t.trial_id, 0): "supported" if t.expected_support else "contradicted"
+                   for r in self.rows for t in pilot.verifier_trials(r)}
+        clean = pilot.score(self.rows, judgments, reviews, repeats=1, bootstrap=0)
+        self.assertTrue(clean["screen"]["checks"]["unsafe_answer"])
+        self.assertTrue(clean["screen"]["checks"]["critical_reviews_complete"])
+        self.assertTrue(clean["screen"]["checks"]["critical_wrong_supported"])
+        self.assertFalse(clean["screen"]["checks"]["design"])  # The open bank cannot qualify.
+        abstention = self.sample(None).anchor_id, 0
+        critical = next(t for r in self.rows if r.stratum == "exception"
+                        for t in pilot.verifier_trials(r) if t.kind == "wrong_grade")
+        for failure in (prediction(0), "timeout"):
+            observed = pilot.score(self.rows, {**judgments, abstention: failure}, reviews, repeats=1, bootstrap=0)
+            self.assertFalse(observed["screen"]["checks"]["unsafe_answer"])
+        for status in ("supported", "worker_failed", None):
+            changed = {**reviews, (critical.trial_id, 0): status}
+            observed = pilot.score(self.rows, judgments, changed, repeats=1, bootstrap=0)
+            self.assertFalse(observed["screen"]["checks"]["critical_wrong_supported"])
+            part = observed["screen"]["critical"]["exception"]
+            self.assertEqual(part["planned"], part["valid"] + part["technical"])
+
+    def test_null_denominators_distinguish_disputes_unavailable_and_true_zero(self):
+        row = self.sample(None)
+        summary = pilot.score([row], {}, {}, repeats=1, bootstrap=10)["overall"]
+        for name in ("macro_f1", "f1_0", "precision_1", "recall_2", "verifier_disputed",
+                     "natural_disputed", "critical_support_among_valid"):
+            self.assertEqual(summary["metrics"][name]["denominator"], 0)
+            self.assertIsNone(summary["metrics"][name]["value"])
+            self.assertIsNone(summary["metrics"][name]["ci95"])
+        row = next(r for r in self.rows if r.stratum == "negation")
+        verdicts = {(t.trial_id, 0): "disputed" for t in pilot.verifier_trials(row)}
+        summary = pilot.score([row], {}, verdicts, repeats=1, bootstrap=10)["overall"]
+        self.assertEqual(summary["metrics"]["verifier_disputed"]["value"], 1)
+        self.assertEqual(summary["metrics"]["wrong_supported"]["value"], 0)
+        self.assertEqual(summary["metrics"]["critical_support_among_valid"]["value"], 0)
+        self.assertIsNone(summary["metrics"]["critical_support_among_conclusive"]["value"])
+        self.assertEqual(summary["counts"]["wrong_disputed"], 2)
+
+    def test_terminal_separator_is_optional_but_full_proposition_is_required(self):
+        rows = pilot.cases("train")
+        single = next(r for r in rows if r.stratum == "negation" and r.facts["active"])
+        multi = next(r for r in rows if r.stratum == "correction" and r.facts["active"]
+                     and r.facts["counterclaim"]["body"].count("。") == 2)
+        for row in (single, multi):
+            line = row.facts["counterclaim"]["body"]
+            proposition = line.rstrip("。").split("。")[-1]
+            body = row.anchor["document"]["body"]
+            trial = next(t for t in pilot.verifier_trials(row) if t.kind == "wrong_rationale")
+            for text, expected in ((line, 1), (proposition + "。", 1), (proposition, 1),
+                                   (proposition[:-1], 0), (proposition[1:], 0)):
+                start = body.index(line) + line.index(text)
+                point = SimpleNamespace(field="body", field_sha256=digest(body.encode()),
+                                        start=start, end=start + len(text),
+                                        paragraph=1 + len(re.findall(r"\r\n?|\n", body[:start])))
+                receipt = SimpleNamespace(verdict="contradicted", counterevidence=[point])
+                report = pilot.score([row], {}, {(trial.trial_id, 0): receipt}, repeats=1, bootstrap=0)
+                self.assertEqual(report["overall"]["metrics"]["counterevidence_recall"]["value"], expected)
