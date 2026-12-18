@@ -1,4 +1,4 @@
-"""FastAPI v2 surface. It accepts only a verified, explicitly approved projection."""
+"""Shared V2 routes for the approved operator API and the pinned offline demo."""
 from __future__ import annotations
 
 import logging
@@ -14,8 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ustc_know.knowledge.answer import analyze, ask, summarize_selected
+from ustc_know.knowledge.evidence import clean, is_noise
 from ustc_know.knowledge.index import Knowledge
 from ustc_know.corpus.publication import verify_publication_receipt
+from ustc_know.retrieval.analyzer import plan_query
 from ustc_know.retrieval.contract import Query as RetrievalQuery
 
 log=logging.getLogger(__name__)
@@ -35,6 +37,8 @@ class SourceOut(StrictModel):
     source_id:str
     document_count:int
     attachment_count:int
+    source_name:str|None=None
+    department_type:str|None=None
 
 class SourcesResponse(StrictModel):
     snapshot_id:str
@@ -49,6 +53,14 @@ class HitOut(StrictModel):
     published_date:date|None
     score:float
     matched_clauses:int
+    source_name:str|None=None
+    snippet:str=""
+    deadline:date|None=None
+    is_form:bool=False
+    access_note:str|None=None
+    department_type:str|None=None
+    newer_version_id:str|None=None
+    form_id:str|None=None
 
 class SearchResponse(StrictModel):
     snapshot_id:str
@@ -73,6 +85,7 @@ class DocumentResponse(StrictModel):
     body:str
     parse_status:str
     access_note:str|None
+    demo_download_url:str|None=None
 
 class AttachmentOut(StrictModel):
     document_id:str
@@ -154,17 +167,101 @@ class SelectionResponse(StrictModel):
     items:list[SelectionItem]
     mode:Literal["extractive"]
 
+class FeedItem(StrictModel):
+    document_id:str
+    title:str
+    source_id:str
+    date:str|None
+    published_date:str|None=None
+    format:str
+    document_title:str|None=None
+    parent_url:str|None=None
+    audience:str|None=None
+    month_day:str|None=None
+    time:str|None=None
+    certainty:str|None=None
+    evidence:EvidenceOut|None=None
+    year_evidence:dict|None=None
+
 class FeedResponse(StrictModel):
     snapshot_id:str
     backend:str
     total:int
-    items:list[dict]
+    items:list[FeedItem]
     next_offset:int|None
 
 class HealthResponse(StrictModel):
     status:Literal["ok"]
     snapshot_id:str
     backend:str
+    demo:bool|None=None
+    demo_date:date|None=None
+
+
+def _snippet(body: str, query: str) -> str:
+    """Limit text processing independently of document length and hit count."""
+    lines = clean(body[:2048]).splitlines()
+    text = " ".join(" ".join(line.split()) for line in lines if not is_noise(line))
+    term = query.strip().strip('"')
+    start = max(0, text.find(term) - 32)
+    end = start + 120
+    return ("…" if start else "") + text[start:end] + ("…" if len(text) > end else "")
+
+
+def _page_items(knowledge: Knowledge, hits, query: str, as_of: date) -> list[HitOut]:
+    """One ordered batch for this page only. Never reparse bodies for features."""
+    ids = [hit.document_id for hit in hits]
+    if not ids:
+        return []
+    records = knowledge.engine.documents(ids)
+    if [record["document_id"] for record in records] != ids:
+        raise ValueError("search page / document mismatch")
+    items = []
+    for hit, record in zip(hits, records):
+        row = knowledge.rows[hit.document_id]
+        if row["body_sha256"] != record["body_sha256"]:
+            raise ValueError("search page / knowledge mismatch")
+        item = HitOut.model_validate(hit)
+        item.source_name = record["source_name"]
+        item.department_type = record["department_type"]
+        item.access_note = record["access_note"]
+        if record["parse_status"] in {"complete", "partial"} and not item.access_note:
+            item.snippet = _snippet(record["body"], query)
+            item.is_form = row["is_form"]
+            if row["newer_versions"]:
+                item.newer_version_id = row["newer_versions"][-1]
+            item.form_id = next((a for a in row["attachments"] if knowledge.rows[a]["is_form"]), None)
+            deadlines = sorted(date.fromisoformat(event["date"]) for event in row["deadlines"]
+                               if event["date"] and event.get("audience") != "institutional"
+                               and event["certainty"].startswith("explicit"))
+            if deadlines:
+                item.deadline = next((d for d in deadlines if d >= as_of), deadlines[-1])
+        items.append(item)
+    return items
+
+
+def _matching_document_ids(engine, text, source_id, as_of, **filters):
+    """Intersect before the feed's own ordering, deduplication and pagination."""
+    if not text.strip() and all(v is None or v is False for v in filters.values()):
+        return None
+    result = set()
+    start = 0
+    while True:
+        page = engine.search(RetrievalQuery(text=text, source_id=source_id, as_of=as_of,
+                                            offset=start, limit=100, **filters))
+        result.update(hit.document_id for hit in page.hits)
+        if page.next_offset is None:
+            return result
+        if page.next_offset <= start:
+            raise ValueError("search pagination did not advance")
+        start = page.next_offset
+
+
+def _validate_query(text: str) -> None:
+    try:
+        plan_query(text)
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid search query") from exc
 
 def _error(status:int,code:str,message:str,request_id:str):
     return JSONResponse(status_code=status,content={
@@ -177,17 +274,40 @@ def create_app(engine,knowledge:Knowledge,publication_receipt:dict)->FastAPI:
     Receipt digest is an integrity check, not a digital signature. The operator
     and deployment boundary remain responsible for approval-file custody.
     """
+    return _application(engine,knowledge,publication_receipt)
+
+
+# One immutable, wholly fictitious snapshot built by scripts/serve_demo.py.
+# No CLI argument or environment value can supply a different fingerprint.
+_DEMO_SNAPSHOT = "7abe14f5873c3e4e512f1370c38e65397623c989f1e3ab6c1f7ef327abadba08"
+
+
+def _application(engine,knowledge:Knowledge,publication_receipt:dict|None,*,
+                 demo_date:date|None=None)->FastAPI:
     if not isinstance(knowledge,Knowledge) or knowledge.engine is not engine:
         raise ValueError("knowledge and retrieval engine must share one runtime")
     if engine.context.snapshot_id!=knowledge.context.snapshot_id or engine.context.backend not in {"sqlite","hbase"}:
         raise ValueError("runtime context mismatch")
-    verify_publication_receipt(publication_receipt,knowledge.manifest)
+    if demo_date is None:
+        verify_publication_receipt(publication_receipt,knowledge.manifest)
+    else:
+        from ustc_know.corpus.snapshot import digest, encoded
+        from ustc_know.retrieval.sqlite import SQLiteRetrieval, verify_index
+        payload = {k:v for k,v in knowledge.manifest.items() if k != "snapshot_id"}
+        if (publication_receipt is not None or type(engine) is not SQLiteRetrieval
+                or engine.context.snapshot_id != _DEMO_SNAPSHOT
+                or knowledge.manifest["snapshot_id"] != _DEMO_SNAPSHOT
+                or digest(encoded(payload)) != _DEMO_SNAPSHOT):
+            raise ValueError("offline demo requires the built-in synthetic snapshot")
+        verify_index(engine.path,knowledge.manifest)
     app=FastAPI(title="USTC Know API",version="2.0.0",docs_url="/docs",
                 redoc_url="/redoc",openapi_url="/openapi.json")
     app.state.engine=engine
     app.state.knowledge=knowledge
     app.state.snapshot_id=engine.context.snapshot_id
     app.state.backend=engine.context.backend
+    app.state.demo_sources={}
+    app.state.demo_downloads={}
 
     @app.middleware("http")
     async def request_id(request:Request,call_next):
@@ -224,15 +344,18 @@ def create_app(engine,knowledge:Knowledge,publication_receipt:dict)->FastAPI:
         if backend != app.state.backend or snapshot_id != app.state.snapshot_id:
             raise HTTPException(409,"Requested backend/snapshot context mismatch")
 
-    @app.get("/healthz",response_model=HealthResponse)
+    @app.get("/healthz",response_model=HealthResponse,response_model_exclude_none=True)
     def health():
-        return HealthResponse(status="ok",snapshot_id=app.state.snapshot_id,backend=app.state.backend)
+        return HealthResponse(status="ok",snapshot_id=app.state.snapshot_id,backend=app.state.backend,
+            demo=True if demo_date else None,demo_date=demo_date)
 
-    @app.get("/api/v2/sources",response_model=SourcesResponse)
+    @app.get("/api/v2/sources",response_model=SourcesResponse,response_model_exclude_none=True)
     def sources(request:Request,backend:Literal["sqlite","hbase"],snapshot_id:Annotated[str,HttpQuery(pattern=r"^[0-9a-f]{64}$")]):
         require_context(backend,snapshot_id)
         try:items=engine.sources()
         except Exception as exc:return backend_failure(request,exc)
+        if demo_date:
+            items=[{**item,**app.state.demo_sources[item["source_id"]]} for item in items]
         return SourcesResponse(snapshot_id=app.state.snapshot_id,backend=app.state.backend,items=items)
 
     @app.get("/api/v2/search",response_model=SearchResponse)
@@ -249,19 +372,22 @@ def create_app(engine,knowledge:Knowledge,publication_receipt:dict)->FastAPI:
                backend:Literal["sqlite","hbase"]=HttpQuery(...),
                snapshot_id:str=HttpQuery(...,pattern=r"^[0-9a-f]{64}$")):
         require_context(backend,snapshot_id)
+        _validate_query(q)
         try:
             query=RetrievalQuery(text=q,source_id=source_id,department_type=department_type,
-                format=format,year=year,as_of=as_of,attachments_only=attachments_only,sort=sort,
+                format=format,year=year,as_of=as_of or demo_date,attachments_only=attachments_only,sort=sort,
                 offset=offset,limit=limit)
         except ValueError:
             raise HTTPException(422,"Invalid search query")
-        try:result=engine.search(query)
+        try:
+            result=engine.search(query)
+            items=_page_items(knowledge,result.hits,q,query.as_of or date.today())
         except Exception as exc:return backend_failure(request,exc)
         return SearchResponse(snapshot_id=result.context.snapshot_id,backend=result.context.backend,
-            total=result.total,items=[HitOut.model_validate(hit) for hit in result.hits],
+            total=result.total,items=items,
             next_offset=result.next_offset)
 
-    @app.get("/api/v2/documents/{document_id}",response_model=DocumentResponse)
+    @app.get("/api/v2/documents/{document_id}",response_model=DocumentResponse,response_model_exclude_unset=True)
     def document(document_id:Annotated[str,Path(pattern=r"^[0-9a-f]{16}$")],request:Request,
                  backend:Literal["sqlite","hbase"]=HttpQuery(...),
                  snapshot_id:str=HttpQuery(...,pattern=r"^[0-9a-f]{64}$")):
@@ -275,7 +401,8 @@ def create_app(engine,knowledge:Knowledge,publication_receipt:dict)->FastAPI:
             department_type=rec["department_type"],format=rec["format"],title=rec["title"],
             canonical_url=rec["canonical_url"],parent_url=rec["parent_url"],
             published_date=rec["published_date"],collected_at=rec["collected_at"],body=rec["body"],
-            parse_status=rec["parse_status"],access_note=rec["access_note"])
+            parse_status=rec["parse_status"],access_note=rec["access_note"],
+            **app.state.demo_downloads.get(document_id,{}))
 
     @app.get("/api/v2/documents/{document_id}/attachments",response_model=AttachmentsResponse)
     def attachments(document_id:Annotated[str,Path(pattern=r"^[0-9a-f]{16}$")],request:Request,
@@ -332,10 +459,23 @@ def create_app(engine,knowledge:Knowledge,publication_receipt:dict)->FastAPI:
     def feed(request:Request,backend:Literal["sqlite","hbase"]=HttpQuery(...),
              snapshot_id:str=HttpQuery(...,pattern=r"^[0-9a-f]{64}$"),
              as_of:date=HttpQuery(...),kind:Literal["deadline","undated_deadline","form"]="deadline",
+             q:Annotated[str,HttpQuery(max_length=300)]="",
              source_id:Annotated[str|None,HttpQuery(max_length=128)]=None,
+             department_type:Annotated[str|None,HttpQuery(max_length=64)]=None,
+             format:Annotated[str|None,HttpQuery(max_length=16)]=None,
+             year:Annotated[int|None,HttpQuery(ge=1900,le=2100)]=None,
+             attachments_only:bool=False,
              offset:Annotated[int,HttpQuery(ge=0)]=0,limit:Annotated[int,HttpQuery(ge=1,le=100)]=20):
         require_context(backend,snapshot_id)
-        try:result=knowledge.feed(as_of,kind,source_id,offset,limit,include_internal=False)
+        _validate_query(q)
+        try:
+            document_ids = _matching_document_ids(engine,q,source_id,as_of,
+                department_type=department_type,format=format,year=year,attachments_only=attachments_only)
+            result=knowledge.feed(as_of,kind,source_id,offset,limit,include_internal=False,
+                                  document_ids=document_ids)
+            for item in result["items"]:
+                row=knowledge.rows[item["document_id"]]
+                item.update(format=row["format"],published_date=row["published"])
         except Exception as exc:return backend_failure(request,exc)
         return FeedResponse(snapshot_id=app.state.snapshot_id,backend=app.state.backend,
             total=result["total"],items=result["items"],next_offset=result["next_offset"])

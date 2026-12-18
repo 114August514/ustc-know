@@ -80,12 +80,13 @@ class Knowledge:
         if [d["document_id"] for d in docs]!=page:raise ValueError("missing attachment")
         return {"context":self.context.__dict__,"total":len(ids),"next_offset":offset+limit if offset+limit<len(ids) else None,
                 "items":[{"document_id":d["document_id"],"title":d["title"],"format":d["format"],"parent_url":d["parent_url"]} for d in docs]}
-    def feed(self,as_of,kind="deadline",source_id=None,offset=0,limit=20,include_internal=False):
+    def feed(self,as_of,kind="deadline",source_id=None,offset=0,limit=20,include_internal=False,*,document_ids=None):
         if kind not in {"deadline","undated_deadline","form"} or offset<0 or not 1<=limit<=100:
             raise ValueError("invalid feed query")
         items=[];seen=set()
         for key,r in self.rows.items():
             if r["excluded"] or source_id is not None and source_id!=r["source_id"]:continue
+            if document_ids is not None and key not in document_ids:continue
             if kind=="form" and r["is_form"]:
                 dedupe=("form",r["source_id"],r["body_sha256"],normalize(r["title"]))
                 if dedupe in seen:continue
