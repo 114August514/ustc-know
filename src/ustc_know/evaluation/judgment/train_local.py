@@ -13,7 +13,14 @@ from .runtime import WorkerSpec
 
 # No prompt steering or expected labels. This identifier pins the closed-set task.
 INSTRUCTION = "判断当前查询与单份材料的相关程度，给出可核对的原文。内容不足或互相冲突时弃判。"
-VARIANTS = ("multinomial-nb", "logit-lexical", "logit-pair", "logit-conditions")
+VARIANTS = ("multinomial-nb", "logit-lexical", "logit-fields", "logit-pair", "logit-conditions")
+
+
+def design(name):
+    if name not in VARIANTS:
+        raise ValueError("unknown local classifier")
+    return {"enriched":name in ("logit-pair", "logit-conditions"),
+            "conditions":name == "logit-conditions", "all_fields":name not in ("multinomial-nb", "logit-lexical")}
 
 
 def _fit(examples, *, bayes=False):
@@ -65,12 +72,12 @@ def _fit(examples, *, bayes=False):
             "weights": dict(zip(vocabulary, w.round(7).tolist(), strict=True))}
 
 
-def _examples(anchors, enriched, conditions=False):
+def _examples(anchors, enriched, conditions=False, all_fields=False):
     grade, claim, passage = [], [], []
     for anchor in anchors:
         q, doc, expected = anchor["query"], anchor["document"], anchor["expected"]
         completeness = doc["body_completeness"]
-        row = worker.features(q, doc, completeness, enriched, conditions=conditions)
+        row = worker.features(q, doc, completeness, enriched, conditions=conditions, all_fields=all_fields)
         if expected["status"] == "unjudged":
             grade.append((row, expected["reason_code"]))
             continue
@@ -92,14 +99,13 @@ def fit_candidates():
     shared_passage = None
     output = {}
     for variant in VARIANTS:
-        conditions = variant == "logit-conditions"
-        enriched = variant in ("logit-pair", "logit-conditions")
+        columns = design(variant)
         bayes = variant == "multinomial-nb"
-        grade, claim, passage = _examples(anchors, enriched, conditions)
+        grade, claim, passage = _examples(anchors, **columns)
         if shared_passage is None:
             shared_passage = _fit(passage)
         model = {"version":"synthetic-linear-1", "variant":variant, "training_sha256":training_sha,
-                 "instruction":INSTRUCTION, "enriched":enriched, "conditions":conditions,
+                 "instruction":INSTRUCTION, **columns,
                  "rating":_fit(grade, bayes=bayes),
                  "claim":_fit(claim, bayes=bayes), "passage":shared_passage}
         raw = encoded(model)
@@ -113,5 +119,11 @@ def fit_candidates():
 def pinned(model_id, model_bytes, *, expected_model_sha256, expected_runner_sha256,
            expected_prompt_sha256):
     runner = Path(worker.__file__).read_bytes()
-    return WorkerSpec(model_id, expected_model_sha256, expected_runner_sha256,
+    spec = WorkerSpec(model_id, expected_model_sha256, expected_runner_sha256,
                       expected_prompt_sha256, model_bytes, runner, INSTRUCTION)
+    internal = worker.decode_model(model_bytes)
+    if (internal.get("variant") != model_id or internal.get("version") != "synthetic-linear-1"
+            or internal.get("instruction") != INSTRUCTION
+            or any(internal.get(k) is not v for k, v in design(model_id).items())):
+        raise ValueError("worker artifact does not match its registered classifier")
+    return spec

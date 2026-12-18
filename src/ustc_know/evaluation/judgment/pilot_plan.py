@@ -8,14 +8,15 @@ import platform
 import sys
 
 from ustc_know.corpus.snapshot import digest, encoded
+from ustc_know.evaluation.ir import _git_identity
 from . import linear_worker
-from .benchmark import _private_write
+from .benchmark import _private_write, cases
 from .isolation import Limits
 from .train_local import VARIANTS, INSTRUCTION, fit_candidates, pinned
 
 HERE = Path(__file__).parent
 ROOT = HERE.parents[3]
-VERSION = "cpu-policy-pilot-1"
+VERSION = "cpu-policy-pilot-2"
 REPEATS = 3
 FAULTS = {
     "blocked_input":"timeout", "cancel":"cancelled", "control":"ok", "crash":"worker_failed",
@@ -39,9 +40,10 @@ def _code():
                "pilot_inputs.py", "pilot_plan.py", "pilot_eval.py", "pilot_metrics.py",
                "pilot_chain.py", "pilot_controls.py", "provenance.py", "schema.py", "evaluation-permissions-v1.schema.json",
                "judge-proposal-v1.schema.json", "benchmark_open.py", "benchmark_materials.py",
-               "benchmark.py", "benchmark_metrics.py")
+               "benchmark.py", "benchmark_metrics.py", "benchmark_custody.py")
     result = {name:_hash(HERE / name) for name in sources}
     for relative in ("scripts/local_judge.py", "uv.lock", "tests/fixtures/judgment/synthetic-anchors-v1.jsonl",
+                     "src/ustc_know/knowledge/evidence.py", "src/ustc_know/retrieval/analyzer.py",
                      "src/ustc_know/evaluation/ir.py",
                      "src/ustc_know/evaluation/saved.py", "src/ustc_know/corpus/snapshot.py"):
         result[relative] = _hash(ROOT / relative)
@@ -83,6 +85,21 @@ def _environment():
             "cpu_cores":os.cpu_count(), "worker_devices":"single CPU quota; no GPU"}
 
 
+def _schedule():
+    return dict(cases=240, repeats=REPEATS, variants=list(VARIANTS),
+                attempts=240 * REPEATS * len(VARIANTS), concurrency=1, retries=0,
+                order="sealed case order, rotate model order by case and repeat",
+                halt_on=["cleanup_failed", "quarantined", "integrity_failure"],
+                structured_denominator="all planned first attempts")
+
+
+def _revision():
+    revision, dirty = _git_identity()
+    if dirty is not False or not revision:
+        raise ValueError("a clean source revision is required")
+    return revision
+
+
 def create_bundle(root, preflight, preflight_sha256):
     """Keep model weights and working artifacts outside the source checkout."""
     verify_preflight(preflight, preflight_sha256)
@@ -90,6 +107,7 @@ def create_bundle(root, preflight, preflight_sha256):
         raise ValueError("store the experiment outside the repository")
     if os.getenv("OPENBLAS_NUM_THREADS") != "1" or os.getenv("OMP_NUM_THREADS") != "1":
         raise ValueError("fit with OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1")
+    revision = _revision()
     root.mkdir(mode=0o700, exist_ok=False)
     _private_write(root / "preflight.json", Path(preflight).read_bytes())
     files = _code()
@@ -100,9 +118,9 @@ def create_bundle(root, preflight, preflight_sha256):
         "runner_sha256":runner_sha, "preflight_sha256":preflight_sha256,
         "environment":_environment(), "budgets":asdict(Limits()),
         "timeout_seconds":Limits().wall_ms / 1000, "retries":0, "repeats":REPEATS,
-        "schedule":"case order, rotate variant by case and repetition",
+        "schedule":_schedule(), "code_revision":revision,
         "secondary_comparison":"logit-conditions minus logit-pair; paired correct grade and claim, descriptive",
-        "candidates":[], "primary_comparison":"logit-pair minus logit-lexical",
+        "candidates":[], "primary_comparison":"logit-pair minus logit-fields; identical fields, additional interactions",
         "pair_unit":"whole scenario group stratified by policy category",
         "selection":"Screen only. No deployment. Macro F1 improvement only if paired CI lower bound > 0.",
         "review":"policy grammar on fixed trials and natural claims, plus blind-model corroboration",
@@ -124,6 +142,8 @@ def create_bundle(root, preflight, preflight_sha256):
             "inference_version":VERSION, "prompt_sha256":spec.prompt_sha256,
             "config_sha256":spec.config_sha256, "sampling":"deterministic argmax",
         })
+    if _revision() != revision:
+        raise ValueError("checkout changed during fitting")
     raw = encoded(plan)
     _private_write(root / "plan.json", raw)
     return digest(raw)
@@ -136,6 +156,7 @@ def load_bundle(root, plan_sha256):
         raise ValueError("unexpected experiment plan")
     plan = json.loads(raw)
     if (plan["version"] != VERSION or plan["synthetic_only"] is not True
+            or plan["code_revision"] != _revision() or encoded(plan["schedule"]) != encoded(_schedule())
             or plan["code"] != _code() or plan["environment"] != _environment()
             or [c["model_id"] for c in plan["candidates"]] != list(VARIANTS)
             or plan["retries"] or plan["repeats"] != REPEATS
@@ -143,6 +164,9 @@ def load_bundle(root, plan_sha256):
         raise ValueError("unregistered execution environment or profile")
     verify_preflight(root / "preflight.json", plan["preflight_sha256"])
     workers = {}
+    training_sha = digest(encoded([c.anchor for c in cases("train")]))
+    if len({c["model_sha256"] for c in plan["candidates"]}) != len(VARIANTS):
+        raise ValueError("duplicated model weights")
     for item in plan["candidates"]:
         name = item["model_id"]
         weight_file = root / (name + ".zlib")
@@ -151,7 +175,11 @@ def load_bundle(root, plan_sha256):
         spec = pinned(name, weight_file.read_bytes(),
                       expected_model_sha256=item["model_sha256"], expected_runner_sha256=plan["runner_sha256"],
                       expected_prompt_sha256=item["prompt_sha256"])
-        if spec.config_sha256 != item["config_sha256"]:
+        internal = linear_worker.decode_model(spec.model)
+        if (spec.config_sha256 != item["config_sha256"] or internal["training_sha256"] != training_sha
+                or item["training_sha256"] != training_sha or plan["runner_sha256"] != spec.runner_sha256
+                or item["inference_version"] != VERSION
+                or item["model_family"] != ("multinomial NB" if name == "multinomial-nb" else "softmax")):
             raise ValueError("unregistered model configuration")
         workers[name] = spec
     return plan, workers

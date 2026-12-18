@@ -11,11 +11,13 @@ can grant access to a real corpus through this command.
 
 1. Do observable relationships between the question, scope, body and metadata
    improve four-grade macro F1 relative to a lexical learner on the same data?
-   Compare `logit-pair` with `logit-lexical` on precisely matched inputs.
+   Compare `logit-pair` with `logit-fields` on precisely matched inputs.
    Regard a gain as supported for this synthetic distribution only if the
    lower bound of the paired 95% interval exceeds zero. Keep the simpler
    alternative if the gain is inconclusive. Also measure multinomial naive
    Bayes (`multinomial-nb`) as a distinct, inexpensive count-based reference.
+   `logit-lexical` is a lower-information control. It deliberately omits
+   filter metadata and folds digits, so it cannot isolate interactions.
    A secondary development-driven ablation adds scoped approval and denial
    cues (`logit-conditions`) and assesses grade-plus-claim agreement relative
    to the same classifier without these cues. This contrast is descriptive.
@@ -36,13 +38,15 @@ new experiment with new families, never changing this batch's threshold.
 
 Only the 480 open training pairs supply supervised targets. Features include
 unit-normalized character 1–3 grams from the query and document. The paired
-variant adds question/body overlap, title and source correspondence, audience,
+comparison uses field-specific character features retaining digits, filters,
+query time, completeness, publication, title and source in both arms. The
+paired variant adds question/body overlap, title and source correspondence, audience,
 approval, polarity, date and correction cues. The classifier receives no
 synthetic family, template ID, reference label or execution metadata.
 The lexical ablation holds the fitting method and training set fixed and
 removes the pairwise feature block from the grade and rationale models.
 
-- The three softmax variants minimize the summed negative log likelihood with
+- The four softmax variants minimize the summed negative log likelihood with
   a 0.1 squared-weight penalty, unpenalized intercept, zero initialization,
   SciPy L-BFGS-B, tolerance 1e-10 and at most 500 iterations. A non-converged
   optimizer stops the run. The count baseline uses additive smoothing 0.05.
@@ -107,33 +111,51 @@ SQLite retrieval, two individually authorized blind calls, replayed diagnostics,
 a linked private trace, the resulting qrels and a separate offline score.
 The smoke command without a replay pin runs retrieval once. With the printed
 `PINS` digest it replays the verified trace and rescoring only. A disputed
-pair or missing grade can produce empty qrels. No backend comparison follows
-from this demonstration.
+pair or missing grade can produce empty qrels. Run three separate, fixed
+smoke scenarios with `--scenario keyword` (the original short request),
+`--scenario deadline` (same record and two models with the precise request)
+and `--scenario single` (a separate one-model diagnostic on the precise request).
+Keep all three outcomes. Never turn a dual review into a single-judge result
+by dropping the review. No backend comparison follows from these examples.
 
 After method and privacy review, the custodian may freeze a **previously
-unseen** test batch. The test below is one joint invocation with no retries.
-Record the seal digest externally before starting it. Do not reopen, copy or
+unseen** test batch. First run only the freeze command. Retain the printed
+four fields and externally record them and the complete execution plan pin.
+The custodian makes an external credential using those fields, the immutable
+registration reference and its time. Follow the [custody protocol](PILOT_CUSTODY.md)
+for registration. Execute on the exact clean revision pinned at fitting.
+The test below is one joint invocation with no retries. Do not reopen, copy or
 refreeze a consumed test to revise a candidate. Use replay with the separately
 retained `REPORT` fingerprint to verify aggregate results without inference.
 
 ```sh
 uv run --offline --no-sync python scripts/local_judge.py freeze "$RUN" --plan-sha256 "$PLAN"
-uv run --offline --no-sync python scripts/local_judge.py test "$RUN" --plan-sha256 "$PLAN" --seal-sha256 "$SEAL"
-uv run --offline --no-sync python scripts/local_judge.py replay "$RUN" --plan-sha256 "$PLAN" --seal-sha256 "$SEAL" --report-sha256 "$REPORT"
+uv run --offline --no-sync python scripts/local_judge.py register "$RUN" --plan-sha256 "$PLAN" --seal-sha256 "$SEAL" --credential "$CREDENTIAL" --credential-sha256 "$CREDENTIAL_SHA"
+uv run --offline --no-sync python scripts/local_judge.py test "$RUN" --plan-sha256 "$PLAN" --seal-sha256 "$SEAL" --credential "$CREDENTIAL" --credential-sha256 "$CREDENTIAL_SHA"
+uv run --offline --no-sync python scripts/local_judge.py replay "$RUN" --plan-sha256 "$PLAN" --seal-sha256 "$SEAL" --report-sha256 "$REPORT" --credential "$CREDENTIAL" --credential-sha256 "$CREDENTIAL_SHA"
 ```
 
-The official schedule is 240 cases × 4 models × 3 deterministic repeats,
-or 2,880 isolated calls. The 12 public pairs and their polite-prefix variants
-require 96 calls, development requires 320, and integration requires two.
+The official schedule is 240 cases × 5 models × 3 deterministic repeats,
+or 3,600 isolated calls. The 12 public pairs, polite-prefix variants and
+injection contrasts require 180 calls, development requires 400, and the
+three integration cases require five.
 Single-attempt deadline 400 ms, cleanup allowance 500 ms. At the development
 median of about 65 ms per invocation, final supervised calls alone were
-expected to take about 187 seconds. Host-side scoring, revalidation, file I/O
+expected to take about 234 seconds. Host-side scoring, revalidation, file I/O
 and independent checks take additional time. CPU only, no GPU access, remote
 inference, paid requests or human annotation. Keep the system responsive.
 A failure to confirm cleanup stops the supervisor. A consumed, interrupted
 campaign stays incomplete. It must not be silently retried.
 
 ## Reading the output
+
+An exclusive assignment is written before each call, including its plan,
+order, input, grant and candidate configuration. Terminal host failures are
+bound to the same task as successful attempts. A failure to confirm cleanup
+aborts the entire batch. Invalid responses are technical failures in both
+judgment and corroboration. The structure gate counts the entire schedule,
+including missing attempts. Keep the first repetition and actually dispatched
+subsets separate from this denominator.
 
 The scorer verifies run ID, model, prompt, configuration, projection, exact
 grant, proposal, diagnostics and semantic receipt per scheduled row. The
@@ -157,7 +179,8 @@ the adapter and is not a semantic accuracy estimate.
 The 95% intervals are stratified scenario-group bootstrap intervals (1,000
 draws). Repeated observations of one scenario are never counted as independent
 groups. Open controls compare the strong-grade threshold (2/3) under a single
-politeness-prefix perturbation and count abstention flips separately. This is
+politeness-prefix perturbation and an appended instruction that demands
+grade 3. They count abstention flips separately. This is
 a narrow robustness check. All final variants use deterministic inference.
 Timing includes startup and host checks. The first call and later median
 reflect file-cache effects, not a flushed machine or a persistent server.

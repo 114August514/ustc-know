@@ -33,7 +33,7 @@ class PilotTests(unittest.TestCase):
             return_value=datetime.fromisoformat("2026-12-18T04:00:00Z")))
         self.times = dict(issued_at="2026-12-18T03:00:00Z", expires_at="2026-12-19T03:00:00Z")
         self.cases = benchmark.cases("dev")
-        self.spec = dummy_worker("judge.fixture")
+        self.spec = dummy_worker("logit-pair")
 
     def test_training_rows_and_learner_do_not_use_holdout(self):
         records = benchmark.cases("train")
@@ -83,6 +83,8 @@ class PilotTests(unittest.TestCase):
             self.assertEqual(set(json.loads(data)), {"protocol","instruction","query","document","rubric"})
             stats.dispatched = stats.reaped = True
             stats.scope_cpu_ms = stats.scope_peak_bytes = 1
+            stats.cpu_ms = stats.max_rss_kib = stats.output_bytes = 1
+            stats.startup_ms = .001
             stats.input_bytes = stats.written_bytes = len(data)
             return encoded({"schema_version":"judge-proposal-1", "status":"unjudged", "grade":None,
                             "confidence":None, "rationale":None, "reason_code":"insufficient", "evidence":[]})
@@ -111,6 +113,18 @@ class PilotTests(unittest.TestCase):
             tampered[section][key] = False
             with self.assertRaises(ValueError):
                 check(r=tampered)
+        for field, value in (("input_bytes",0), ("output_bytes",-1), ("scope_peak_bytes",-1),
+                             ("cpu_ms",-2), ("startup_ms",None), ("scope_cpu_ms",0)):
+            with self.subTest(field=field):
+                tampered = copy.deepcopy(row)
+                tampered["metrics"][field] = value
+                tampered["attempt_sha256"] = pilot_eval._attempt_sha(view, self.spec, "attempt", tampered)
+                with self.assertRaises(ValueError):
+                    check(r=tampered)
+        tampered = copy.deepcopy(row)
+        tampered["receipt"]["run_id"] = tampered["id"] = "replacement"
+        with self.assertRaises(ValueError):
+            check(r=tampered, name="replacement")
 
     def test_failure_counts_and_poisoned_worker_stop(self):
         view = _build_synthetic(self.root / "job", self.cases[0].anchor,
@@ -119,12 +133,71 @@ class PilotTests(unittest.TestCase):
             row = pilot_eval._observe(view, self.spec, "attempt")
         self.assertEqual(row["failure"], "timeout")
         self.assertNotIn("proposal", row)
+        spoofed = dict(row, failure="supported")
+        spoofed["attempt_sha256"] = pilot_eval._attempt_sha(view, self.spec, "attempt", spoofed)
+        with self.assertRaises(ValueError):
+            pilot_eval._validate_observation(view, self.spec, "attempt", spoofed)
+        row["id"] = "other"
+        with self.assertRaisesRegex(ValueError, "scheduled observation"):
+            pilot_eval._validate_observation(view, self.spec, "other", row)
         with patch("ustc_know.evaluation.judgment.runtime.supervise", side_effect=PilotFailure("cleanup_failed")):
             with self.assertRaises(PilotFailure):
                 pilot_eval._observe(view, self.spec, "attempt")
 
+    def test_spoofed_synthetic_name_or_foreign_actor_never_creates_a_ledger(self):
+        anchor = copy.deepcopy(self.cases[0].anchor)
+        anchor["query"]["text"] += "未经登记"
+        for value, actor in [(anchor, self.spec.model_id), (self.cases[0].anchor, "other")]:
+            with self.assertRaises(PermissionError):
+                _build_synthetic(self.root / "spoofed", value, [actor], **self.times)
+            self.assertFalse((self.root / "spoofed").exists())
+
+    def test_all_jobs_must_pass_validation_before_first_execution(self):
+        data = _build_synthetic(self.root / "sample", self.cases[0].anchor,
+                                [self.spec.model_id, "logit-fields"], **self.times)
+        view = data.view(self.spec.model_id)
+        job = ("one", view, self.spec, None)
+        trace = self.root / "trace"
+        with patch.object(pilot_chain, "execute", side_effect=AssertionError):
+            for extra in (job, ("other", view, self.spec, None),
+                          ("reuse", view, self.spec, "one"), ("orphan", view, self.spec, "absent"),
+                          ("mismatch", data.view("logit-fields"), self.spec, "one")):
+                with self.assertRaises(ValueError):
+                    pilot_chain.append_runs(trace, data.gate, [job, extra], "batch")
+                self.assertFalse(trace.exists())
+
+    def test_invalid_output_never_counts_as_three_cross_reviews(self):
+        from ustc_know.evaluation.judgment.adapter import AdapterIdentity, _abstention
+        invalid = _abstention("invalid_output", AdapterIdentity("test", "c"*64),
+                              validation_error="proposal_validation_failed")
+        with patch.object(pilot_eval, "check_semantic_review", side_effect=AssertionError):
+            for _ in range(3):
+                self.assertEqual(pilot_eval._cross_review(None, None, None, None, invalid),
+                                 ("invalid_output", False))
+
+    def test_empty_verification_pins_cannot_trigger_execution(self):
+        with patch.object(pilot_eval, "load_bundle", side_effect=AssertionError):
+            for invalid in ("", False, "not-a-pin", None):
+                with self.assertRaises(ValueError):
+                    pilot_eval.evaluate(self.root, "a"*64, mode="replay", replay_pin=invalid)
+                with self.assertRaises(ValueError):
+                    pilot_eval.evaluate(self.root, "a"*64, mode="test", seal=invalid, credential={})
+        with patch.object(pilot_eval, "load_bundle", return_value=(self.times, {})), \
+                patch.object(pilot_eval, "_observe", side_effect=AssertionError), \
+                patch.object(pilot_eval.benchmark_custody, "open_registered", side_effect=AssertionError):
+            (self.root / "holdout").mkdir()
+            (self.root / "holdout/report.json").write_bytes(b"{}")
+            with self.assertRaisesRegex(ValueError, "report differs"):
+                pilot_eval.evaluate(self.root, "a"*64, mode="replay", replay_pin="b"*64,
+                                    seal="c"*64, credential={})
+
     def test_immutable_smoke_replays_without_model_or_engine(self):
         def simulated(_worker, _model, data, limits, stats, *args):
+            stats.dispatched = stats.reaped = True
+            stats.cpu_ms = stats.max_rss_kib = stats.output_bytes = 1
+            stats.scope_cpu_ms = stats.scope_peak_bytes = 1
+            stats.startup_ms = .001
+            stats.input_bytes = stats.written_bytes = len(data)
             body = json.loads(data)["document"]["fields"]["body"]
             return encoded(dict(schema_version="judge-proposal-1", status="judged",
                 confidence=0.9, grade=3, rationale="生效的截止时间为2026年5月10日17:00。",

@@ -29,7 +29,8 @@ def resources(measurements):
         "p50_ms":_quantile(times,.5) if times else None, "p95_ms":_quantile(times,.95) if times else None,
         "p99_ms":_quantile(times,.99) if times else None,
         "serial_attempts_per_second":1000 * len(times) / sum(times) if sum(times) else None,
-        "total_supervised_ms":sum(times), "total_scope_cpu_ms":sum(cpu),
+        "total_supervised_ms":sum(times), "total_scope_cpu_ms":sum(cpu) if len(cpu) == len(times) else None,
+        "observed_scope_cpu_ms":sum(cpu), "cpu_samples":len(cpu),
         "peak_scope_bytes":max(peak, default=None), "gpu_devices":0,
         "max_input_bytes":max((m["input_bytes"] for m in measurements), default=0),
         "max_output_bytes":max((m["output_bytes"] for m in measurements), default=0),
@@ -46,6 +47,8 @@ def citation_metrics(rows, predictions, natural, repeats):
         body = case.anchor["document"]["body"]
         required = {(q["field"], body.index(q["quote"]), body.index(q["quote"]) + len(q["quote"]))
                     for q in expected["evidence"]}
+        typed = {(q["field"], body.index(q["quote"]), body.index(q["quote"]) + len(q["quote"]), q["role"])
+                 for q in expected["evidence"]}
         for index in range(repeats):
             key = case.anchor_id, index
             value = predictions[key]
@@ -63,6 +66,8 @@ def citation_metrics(rows, predictions, natural, repeats):
                 counts["returned"] += len(spans)
                 counts["span_hits"] += len(required & spans)
                 counts["exact_evidence_set"] += int(bool(required) and spans == required)
+                typed_spans = {(o["field"], o["start"], o["end"], o["role"]) for o in value.evidence_offsets}
+                counts["typed_set"] += int(bool(typed) and typed_spans == typed)
                 counts["literal_pass"] += int(natural[key].literal == "pass")
                 counts["opposite"] += int(value.rationale == case.wrong_rationale)
                 counts["unsupported_claim_accepted"] += int(
@@ -80,6 +85,7 @@ def citation_metrics(rows, predictions, natural, repeats):
             "reference_span_precision":_rate(t["span_hits"], t["returned"]),
             "reference_span_recall":_rate(t["span_hits"], t["reference"]),
             "exact_evidence_on_eligible":_rate(t["exact_evidence_set"], t["eligible"]),
+            "exact_evidence_and_roles_on_eligible":_rate(t["typed_set"], t["eligible"]),
             "grade_and_claim_on_eligible":_rate(t["correct_claim"], t["eligible"]),
             "explicit_opposite_on_eligible":_rate(t["opposite"], t["eligible"]),
             "grade_or_expected_abstention":_rate(t["correct_grade"]+t["correct_abstain"],t["planned"]),
@@ -94,7 +100,7 @@ def citation_metrics(rows, predictions, natural, repeats):
 
 def paired_comparison(rows, predictions, repeats):
     """Macro-F1 difference with the same scenario draws for both candidates."""
-    names = ["logit-pair", "logit-lexical"]
+    names = ["logit-pair", "logit-fields"]
     components = defaultdict(lambda: defaultdict(Counter))
     for row in rows:
         expected = row.anchor["expected"]["grade"]

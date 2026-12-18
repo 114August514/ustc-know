@@ -25,8 +25,9 @@ def grams(text, size):
     return {text[i:i + size] for i in range(len(text) - size + 1)}
 
 
-def _lexical(row, prefix, text):
-    cleaned = normalize(text)
+def _lexical(row, prefix, text, *, preserve_numbers=False):
+    cleaned = (re.sub(r"\s+", "", unicodedata.normalize("NFKC", text).lower())
+               if preserve_numbers else normalize(text))
     grams_found = set()
     for size in (1, 2, 3):
         grams_found.update(grams(cleaned, size))
@@ -35,13 +36,24 @@ def _lexical(row, prefix, text):
         row[prefix + token] = scale
 
 
-def features(query, fields, completeness, enriched, line=None, *, conditions=False):
+def features(query, fields, completeness, enriched, line=None, *, conditions=False,
+             all_fields=False):
     """Only observable lexical and pairwise features. No synthetic identifiers."""
     question = query["text"]
     body = fields["body"] if line is None else line
     values = {"bias": 1.0}
     _lexical(values, "q:", question)
     _lexical(values, "d:", body)
+    if all_fields:
+        # A matched-information baseline: all query and field values, digits intact,
+        # but no cross-field equality or linguistic interaction features.
+        for name, value in (
+            ("query", question), ("body", body), ("as_of", query.get("as_of")),
+            ("filters", json.dumps(query["filters"], sort_keys=True, ensure_ascii=False)),
+            ("parse", completeness), ("title", fields["title"]),
+            ("source", fields.get("source_name")), ("published", fields.get("published_date")),
+        ):
+            _lexical(values, "raw:" + name + ":", value or "", preserve_numbers=True)
     if not enriched:
         return values
     q, d = normalize(question), normalize(body)
@@ -145,7 +157,8 @@ def infer(task, model):
     fields = document["fields"]
     body = fields["body"]
     complete = document["body_completeness"]
-    row = features(query, fields, complete, model["enriched"], conditions=model["conditions"])
+    row = features(query, fields, complete, model["enriched"], conditions=model["conditions"],
+                   all_fields=model["all_fields"])
     label, confidence = _predict(model["rating"], row)
     if label in ("conflict", "insufficient"):
         return _abstain(label)

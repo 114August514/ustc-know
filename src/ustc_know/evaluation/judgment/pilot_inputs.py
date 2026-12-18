@@ -1,9 +1,11 @@
 """Synthetic-only host fixture builder. Never imports an external document."""
 from dataclasses import dataclass
+from functools import lru_cache
 import hashlib
+import json
 from pathlib import Path
 
-from ustc_know.corpus.snapshot import build_snapshot, encoded, verify_snapshot
+from ustc_know.corpus.snapshot import build_snapshot, digest, encoded, verify_snapshot
 from ustc_know.evaluation.ir import input_fingerprints, load_diagnostic_dataset
 from .permissions import (
     EvaluationPermissionGate, evaluation_manifest_sha256, query_fingerprint, write_permission_ledger,
@@ -29,8 +31,41 @@ class Inputs:
         return self.gate.build_view(decision)
 
 
-def _build_synthetic(root, anchor, actors, *, issued_at, expires_at):
+@lru_cache(maxsize=1)
+def _open_registry():
+    from .benchmark import cases
+    from .pilot_chain import _smoke_anchor
+    from .pilot_controls import variants
+    anchors = [item.anchor for item in cases("dev")]
+    anchors.extend(anchor for anchor, _ in variants())
+    anchors.extend(_smoke_anchor(s) for s in ("keyword", "deadline", "single"))
+    return frozenset(digest(encoded(a)) for a in anchors)
+
+
+class _SealedRegistry:
+    """Created only by the custodian after validating its consumption receipt."""
+    def __init__(self, cases, root, seal, credential):
+        from .benchmark import _inventory, _read_manifest
+        from .benchmark_custody import verify_replay
+        verify_replay(root, seal, credential)
+        manifest = json.loads(_read_manifest(root / "seal", seal))
+        if encoded(_inventory(cases, "holdout")) != encoded(manifest["splits"]["holdout"]):
+            raise ValueError("unregistered sealed material")
+        self.allowed = frozenset(digest(encoded(row.anchor)) for row in cases)
+
+
+def _build_synthetic(root, anchor, actors, *, issued_at, expires_at, registry=None):
     """For generated cases only. Never call from the real operator entry point."""
+    from .train_local import VARIANTS
+    anchor = json.loads(encoded(anchor))
+    actors = tuple(actors)
+    if registry is not None and type(registry) is not _SealedRegistry:
+        raise PermissionError("a verified sealed inventory is required")
+    approved = _open_registry() if registry is None else registry.allowed
+    if (digest(encoded(anchor)) not in approved or not actors
+            or len(set(actors)) != len(actors)
+            or not set(actors) <= {*VARIANTS, TRIAL_ACTOR}):
+        raise PermissionError("unregistered synthetic task")
     root = Path(root)
     root.mkdir(mode=0o700, exist_ok=False)
     doc, query = anchor["document"], anchor["query"]
