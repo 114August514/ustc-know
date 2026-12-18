@@ -20,6 +20,9 @@ eval = [
     "numpy>=2,<3",
     "scipy>=1.13,<2",
 ]
+llm = [
+    "openai>=2.30,<3",
+]
 
 [dependency-groups]
 dev = ["pytest>=8,<10"]

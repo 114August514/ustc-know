@@ -6,6 +6,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
@@ -93,7 +94,7 @@ def _install_form_export(app):
 
 
 @contextmanager
-def demo_app():
+def demo_app(*, qoder=False):
     if FIXTURE.resolve() != FIXTURE or not FIXTURE.is_file():
         raise ValueError("missing built-in synthetic fixture")
     raw_fixture = FIXTURE.read_bytes()
@@ -110,6 +111,13 @@ def demo_app():
         engine = SQLiteRetrieval(build_index(snapshot, root / "indexes"), snapshot.name)
         knowledge = Knowledge(build_knowledge(snapshot, root / "knowledge"), manifest, engine)
         app = _application(engine, knowledge, None, demo_date=DEMO_DATE)
+        if qoder and os.environ.get("QODER_API_KEY"):
+            from ustc_know.knowledge.demo_qa import DemoReader
+            records = (json.loads(line) for line in (snapshot / "documents.jsonl").read_bytes().splitlines())
+            app.state.demo_provider = DemoReader({
+                doc["document_id"]: hashlib.sha256(encoded(doc)).hexdigest()
+                for doc in records if doc["parse_status"] == "complete" and not doc["access_note"]
+            })
         app.state.demo_sources = {
             key: {"source_name": name, "department_type": department}
             for key, (name, department) in sources.items()
@@ -123,11 +131,12 @@ def demo_app():
 def main(argv=None):
     parser = argparse.ArgumentParser(description="仅本机运行星桥大学虚构案例，不读取已发布语料。")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--qoder", action="store_true", help="仅对主动确认的虚构演示问题启用 DeepSeek-Flash")
     parser.add_argument("--openapi", type=Path, metavar="PATH", help="导出共享接口契约后退出")
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
         parser.error("--port must be between 1 and 65535")
-    with demo_app() as app:
+    with demo_app(qoder=args.qoder and not args.openapi) as app:
         if args.openapi:
             args.openapi.write_bytes(encoded(app.openapi()))
             return
