@@ -8,6 +8,7 @@
 |---|---|---|
 | 快速找到最近的截止时间或申请表 | 学生必须先猜专题，再逐篇找日期 | 首页仍以搜索为主，最靠近的明确截止项可直接打开。申请表、制度与更多日期一步进入 |
 | 搜“转专业”，辨别现行通知、办法和表格 | 1440×900 下首条标题落在屏幕下半部，原文摘录被叫作“结论”。“报”“表”需要猜 | 首屏直接看到文档、来源与版本线索。摘录在旁边，明确其来源。过期、旧版、未注明年份互不混淆 |
+| 查看公共平台近期截止 | “近期截止”重复，三排胶囊同时展示专题、时间条件和已选筛选。390×844 下首个标题完全在首屏之外 | 文字导航只展示一次当前专题，“年份待核对”和范围在筛选中。仅已选条件用带删除操作的标签 |
 | 对比两份通知，逐一回看原句 | 选择入口隐蔽，翻页后看不到先前勾过哪些材料。展开文档会压缩两边 | 可直接选择，跨页查看和移除。提问前看见范围，点引用后回答仍可找回 |
 | 读修订通知，问先修课能否在读 | 速读默认折叠，展开后提问框排在五段摘录之后。提问与核对需要反复滚动 | 宽屏原文和问答并排，输入区不随摘录滚走。小屏一次看一项，能在回答与原文之间往返 |
 
@@ -28,6 +29,7 @@
 | [Docs 大纲](https://support.google.com/docs/answer/6367684?hl=zh-Hans)、[Chrome 阅读说明](https://support.google.com/chrome/answer/16215622?hl=en-EN) · provided；[PDF.js](https://mozilla.github.io/pdf.js/web/viewer.html) · observed，实际阅读器 | 正文为主，局部跳转、页码和缩放靠近文档 | 校务原文按段定位，原件和提取文本可切换 | 编辑器、虚构页码或未经允许的下载 |
 | [Linear 界面更新](https://linear.app/changelog/2024-03-20-new-linear-ui)、[Notion 布局演示](https://www.notion.com/help/columns-headings-and-dividers) · observed，官方图例 | 常用动作靠近对象，分清标题、辅助信息和阅读行长 | 低频操作收纳，触屏保留可发现的入口 | 多层工作区导航或将每条结果做成卡片 |
 | [Material Design 3 搜索](https://m3.material.io/components/search/overview)、[Material UI 标签页](https://mui.com/material-ui/react-tabs/) · observed；[自适应布局](https://developer.android.com/develop/adaptive-apps/guides/canonical-layouts) · provided | 语义色、可见选中态、主内容与辅助面板在小屏重排 | 用科大蓝和统一字阶，中文名称按最长场景验证 | 示例产品的配色与原生平台专属操作 |
+| 用户的“近期截止＋公共平台”截图 · provided，首轮同条件复现 · observed | 当前条件与删除入口清晰可见 | 只保留一个主导航，次要条件按需打开，只有多项条件同时存在才提供清空 | 重复标题、同形状多层按钮、把内部状态和实现细节放在正文 |
 | [V1 0096e5e](https://github.com/114August514/ustc-know/tree/0096e5e303521430062448a2ab4d095a3e60b3d5/web) 与 [V2 首轮联调](https://github.com/114August514/ustc-know/pull/80) · observed，[V1 设计稿](https://github.com/114August514/ustc-know/blob/0096e5e303521430062448a2ab4d095a3e60b3d5/web/DESIGN.md) · provided | 蓝白品牌、搜索优先、公文阅读、命中切换与引文回查 | 改善视觉层级，重排文档与提问位置 | 52/48 固定比例、折叠提问、硬编码收录数量、旧接口 |
 
 ## 本次取舍与未知
