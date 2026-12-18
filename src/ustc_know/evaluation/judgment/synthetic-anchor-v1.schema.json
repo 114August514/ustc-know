@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ustc-know.invalid/schemas/synthetic-anchor-v1.schema.json",
+  "title": "Synthetic Judgment Anchor v1",
+  "description": "Synthetic-only conformance case; never a real-corpus relevance label or Gold judgment.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": "synthetic-anchor-1"},
+    "anchor_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]{1,63}$"},
+    "category": {
+      "enum": ["direct_answer", "eligibility_condition", "partial_answer", "topical_only", "unrelated", "negation", "exception", "current_time_scope", "stale_time_scope", "insufficient_source", "conflicting_source", "partial_document"]
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {"type": "string", "minLength": 3},
+        "filters": {"type": "object"},
+        "as_of": {"type": "string", "format": "date"}
+      },
+      "required": ["text", "filters", "as_of"]
+    },
+    "document": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {"type": "string", "minLength": 1},
+        "source_name": {"const": "Synthetic Anchor Corpus"},
+        "published_date": {"type": "string", "format": "date"},
+        "body_completeness": {"enum": ["complete", "partial"]},
+        "body": {"type": "string", "minLength": 1}
+      },
+      "required": ["title", "source_name", "published_date", "body_completeness", "body"]
+    },
+    "expected": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {"enum": ["judged", "unjudged"]},
+        "grade": {
+          "anyOf": [
+            {"type": "integer", "minimum": 0, "maximum": 3},
+            {"type": "null"}
+          ]
+        },
+        "reason_code": {"enum": ["supported", "insufficient", "conflict"]},
+        "evidence": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "field": {"const": "body"},
+              "quote": {"type": "string", "minLength": 1, "maxLength": 800},
+              "role": {"enum": ["topic", "action", "audience", "time", "exclusion", "identity", "contradiction"]}
+            },
+            "required": ["field", "quote", "role"]
+          }
+        },
+        "rationale": {"type": "string", "minLength": 1, "maxLength": 400}
+      },
+      "required": ["status", "grade", "reason_code", "evidence", "rationale"],
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "judged"}}, "required": ["status"]},
+          "then": {
+            "properties": {
+              "grade": {"type": "integer", "minimum": 0, "maximum": 3},
+              "reason_code": {"const": "supported"},
+              "evidence": {"minItems": 1, "maxItems": 6}
+            }
+          },
+          "else": {
+            "properties": {
+              "grade": {"type": "null"},
+              "reason_code": {"enum": ["insufficient", "conflict"]},
+              "evidence": {"maxItems": 0}
+            }
+          }
+        }
+      ]
+    }
+  },
+  "required": ["schema_version", "anchor_id", "category", "query", "document", "expected"]
+}

@@ -1,251 +1,307 @@
-import type {
-  BackendMode,
-  CorpusStats,
-  DocAnalyzeResponse,
-  DocAskResponse,
-  DocumentItem,
-  FeedResponse,
-  FeedTopic,
-  HealthStatus,
-  SearchFilters,
-  SearchResponse,
-  SourcesResponse,
-  SynthesisResponse,
-} from "./types";
+import createClient from "openapi-fetch"
+import { validSpan } from "./readerUtils"
+import type { components, paths } from "./api/schema"
+import { isDocumentId, PAGE, QUICK_QUERY, type View } from "./state"
 
-export const APP_NAME = "科大知道";
+export const APP_NAME = "科大知道"
+type Models = components["schemas"]
+export type Context = {
+  backend: "sqlite" | "hbase"
+  snapshot_id: string
+  demo: boolean
+  asOf: string
+  model?: string
+}
+export type Evidence = Models["EvidenceOut"]
+export type Anchor = { evidence: Evidence; label: string; nonce: number }
+export type Source = Models["SourceOut"]
+export type Listing = {
+  id: string
+  title: string
+  source: string
+  name?: string | null
+  department?: string | null
+  format: string
+  published: string | null
+  snippet: string
+  form: boolean
+  deadline?: string | null
+  time?: string | null
+  evidence?: Evidence | null
+  hint?: string | null
+  newer?: string | null
+  formId?: string | null
+  restricted?: boolean
+}
 
-export const FEED_TOPIC_OPTIONS: Array<{
-  key: FeedTopic;
-  label: string;
-  shortLabel: string;
-}> = [
-  { key: "deadlines", label: "近期报名与截止", shortLabel: "近期截止" },
-  { key: "forms", label: "常用申请表与模板", shortLabel: "申请表" },
-  { key: "policy", label: "奖助推免与制度", shortLabel: "制度办法" },
-  { key: "curriculum", label: "培养方案与学籍", shortLabel: "培养方案" },
-  { key: "guide", label: "办事指南与服务", shortLabel: "办事指南" },
-  { key: "opportunity", label: "科研交流与机会", shortLabel: "科研交流" },
-  { key: "all", label: "全校最新动态", shortLabel: "全部动态" },
-];
-
-export const DOC_KIND_LABELS: Record<string, string> = {
-  form: "表格模板",
-  policy: "规章制度",
-  curriculum: "培养方案",
-  guide: "办事指南",
-  notice: "通知公告",
-  general: "校内网页",
-};
-
-export const DEPT_TYPE_LABELS: Record<string, string> = {
-  college: "学院 / 学系",
-  admin: "职能部门",
-  research_inst: "科研机构",
-  support: "公共平台",
-};
-
-export function formatDocType(docType: string): string {
-  switch (docType.toLowerCase()) {
-    case "pdf":
-      return "PDF";
-    case "docx":
-    case "doc":
-      return "Word";
-    case "xlsx":
-    case "xls":
-      return "Excel";
-    case "pptx":
-    case "ppt":
-      return "PPT";
-    case "zip":
-      return "压缩包";
-    case "html":
-      return "网页";
-    default:
-      return docType.toUpperCase();
+const client = createClient<paths>({ credentials: "omit", cache: "no-store", redirect: "error" })
+type Bound = { backend: string; snapshot_id: string; document_id?: string }
+class ApiError extends Error {
+  constructor(readonly status: number) {
+    super("Request unavailable")
   }
 }
-
-export function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return "";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+function unpack<T>(response: { data?: T; response: Response }): T {
+  if (!response.response.ok || !response.data) throw new ApiError(response.response.status)
+  return response.data
 }
-
-async function fetchJson<T>(
-  url: string,
-  init?: RequestInit,
-  timeoutMs = 15_000,
-): Promise<T> {
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  const signal = init?.signal
-    ? AbortSignal.any([init.signal, timeoutSignal])
-    : timeoutSignal;
-
-  let resp: Response;
-  try {
-    resp = await fetch(url, { ...init, signal });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "TimeoutError") {
-      throw new Error("请求超时，请稍后重试", { cause: err });
-    }
-    throw err;
+export function bound<T extends Bound>(ctx: Context, payload: T, id?: string) {
+  if (
+    ctx.backend !== payload.backend ||
+    ctx.snapshot_id !== payload.snapshot_id ||
+    (id !== undefined && payload.document_id !== id)
+  )
+    throw new ApiError(409)
+  return payload
+}
+export function errorText(e: unknown) {
+  if (e instanceof ApiError) {
+    if (e.status === 409) return "资料版本已变更，请回到首页重新检索。"
+    if (e.status === 404) return "当前资料中找不到这份文档。"
+    if (e.status === 422) return "请检查检索词、成对引号和筛选条件。"
+    if (e.status === 403) return "当前没有访问权限。"
   }
+  return "无法读取资料，请检查服务连接后重试。"
+}
+const formats: Record<string, string> = {
+  html: "网页",
+  pdf: "PDF",
+  doc: "Word",
+  docx: "Word",
+  xls: "Excel",
+  xlsx: "Excel",
+  ppt: "PPT",
+  pptx: "PPT",
+  zip: "压缩包",
+  other: "其他文件",
+}
+export const formatLabel = (format: string) => formats[format] ?? format
+const identity = ({ backend, snapshot_id }: Context) => ({ backend, snapshot_id })
+const itemParams = (ctx: Context, id: string) => ({ path: { document_id: id }, query: identity(ctx) })
 
-  if (!resp.ok) {
-    let detail = `HTTP ${resp.status}`;
-    try {
-      const payload = (await resp.json()) as { detail?: string };
-      if (payload?.detail) detail = payload.detail;
-    } catch {
-      // ignore non-JSON error body
-    }
-    throw new Error(detail);
+export async function health(signal: AbortSignal): Promise<Context> {
+  const r = unpack(await client.GET("/healthz", { signal }))
+  if (
+    r.status !== "ok" ||
+    !/^[a-f0-9]{64}$/.test(r.snapshot_id) ||
+    !(r.backend === "sqlite" || r.backend === "hbase")
+  )
+    throw new ApiError(409)
+  return {
+    backend: r.backend,
+    snapshot_id: r.snapshot_id,
+    demo: r.demo === true,
+    model: r.demo === true ? r.model || undefined : undefined,
+    asOf: r.demo_date || new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" }),
   }
-  return (await resp.json()) as T;
+}
+export async function sources(ctx: Context, signal: AbortSignal) {
+  return bound(ctx, unpack(await client.GET("/api/v2/sources", { params: { query: identity(ctx) }, signal })))
+    .items
+}
+export async function readDocument(ctx: Context, id: string, signal: AbortSignal) {
+  return bound(
+    ctx,
+    unpack(
+      await client.GET("/api/v2/documents/{document_id}", {
+        params: itemParams(ctx, id),
+        signal,
+      }),
+    ),
+    id,
+  )
+}
+export async function analyzeDocument(ctx: Context, id: string, signal: AbortSignal) {
+  return bound(
+    ctx,
+    unpack(
+      await client.GET("/api/v2/documents/{document_id}/analysis", {
+        params: itemParams(ctx, id),
+        signal,
+      }),
+    ),
+    id,
+  )
+}
+function questionOptions(ctx: Context, useModel: boolean) {
+  if (useModel && (!ctx.demo || !ctx.model)) throw new ApiError(403)
+  return useModel ? { "X-Demo-Question": "confirmed" } : {}
+}
+export async function askDocument(
+  ctx: Context,
+  id: string,
+  question: string,
+  signal: AbortSignal,
+  useModel = false,
+) {
+  const data = bound(
+    ctx,
+    unpack(
+      await client.POST("/api/v2/documents/{document_id}/questions", {
+        params: itemParams(ctx, id),
+        body: { question, use_model: useModel },
+        headers: questionOptions(ctx, useModel),
+        signal,
+      }),
+    ),
+    id,
+  )
+  if (data.evidence.some((e) => e.document_id !== id)) throw new ApiError(409)
+  return data
+}
+export async function askSelection(
+  ctx: Context,
+  ids: string[],
+  question: string,
+  signal: AbortSignal,
+  useModel: boolean,
+) {
+  const data = bound(
+    ctx,
+    unpack(
+      await client.POST("/api/v2/selection/questions", {
+        params: { query: identity(ctx) },
+        body: { document_ids: ids, question, use_model: useModel },
+        headers: questionOptions(ctx, useModel),
+        signal,
+      }),
+    ),
+  )
+  if (
+    data.selected_ids.length !== ids.length ||
+    ids.some((id, i) => data.selected_ids[i] !== id) ||
+    data.evidence.some((e) => !ids.includes(e.document_id))
+  )
+    throw new ApiError(409)
+  return data
+}
+export async function readAttachments(ctx: Context, id: string, offset: number, signal: AbortSignal) {
+  return bound(
+    ctx,
+    unpack(
+      await client.GET("/api/v2/documents/{document_id}/attachments", {
+        params: { path: { document_id: id }, query: { ...identity(ctx), offset, limit: 20 } },
+        signal,
+      }),
+    ),
+  )
+}
+export function verifySelection(ids: string[], data: Models["SelectionResponse"]) {
+  if (
+    ids.length !== data.selected_ids.length ||
+    ids.length !== data.items.length ||
+    ids.some(
+      (id, i) =>
+        !isDocumentId(id) ||
+        data.selected_ids[i] !== id ||
+        data.items[i]?.document_id !== id ||
+        data.items[i].evidence.some((e) => !validSpan(id, e)),
+    )
+  )
+    throw new ApiError(409)
+  return data.items
+}
+// The automatic scope follows visible order, never an old version or a
+// restricted record. Manual choices remain separate even for a single ID.
+export function canSelect(row: Listing) {
+  return !row.restricted && Boolean(row.snippet || row.form)
+}
+export function pageSources(rows: Listing[]) {
+  const readable = rows.filter((row) => canSelect(row) && !row.newer)
+  const notices = readable.filter((row) => !row.form)
+  const source = notices.length ? notices : readable
+  return source.filter((row, i) => source.findIndex((r) => r.id === row.id) === i).slice(0, 6)
 }
 
-export function getHealth(): Promise<HealthStatus> {
-  return fetchJson<HealthStatus>("/api/health");
+export async function summary(ctx: Context, ids: string[], signal: AbortSignal) {
+  return verifySelection(
+    ids,
+    bound(
+      ctx,
+      unpack(
+        await client.POST("/api/v2/selection/summary", {
+          params: { query: identity(ctx) },
+          signal,
+          body: { document_ids: ids },
+        }),
+      ),
+    ),
+  )
 }
-
-export function getStats(backend: BackendMode): Promise<CorpusStats> {
-  return fetchJson<CorpusStats>(`/api/stats?backend=${encodeURIComponent(backend)}`);
+export function searchParams(ctx: Context, v: View) {
+  let department = v.dept
+  if (ctx.demo && v.dept === "admin") department = "office"
+  if (ctx.demo && v.dept === "support") department = "service"
+  return {
+    ...identity(ctx),
+    as_of: ctx.asOf,
+    offset: v.offset ?? 0,
+    limit: PAGE,
+    q: v.q || (v.topic && QUICK_QUERY[v.topic]) || "",
+    department_type: department,
+    source_id: v.source,
+    format: v.format,
+    year: v.year,
+    attachments_only: v.attachments,
+  }
 }
-
-export function getSources(backend: BackendMode): Promise<SourcesResponse> {
-  return fetchJson<SourcesResponse>(`/api/sources?backend=${encodeURIComponent(backend)}`);
-}
-
-function appendFilterParams(params: URLSearchParams, filters: SearchFilters): void {
-  if (filters.site_id) params.set("site_id", filters.site_id);
-  if (filters.dept_type) params.set("dept_type", filters.dept_type);
-  if (filters.doc_type) params.set("doc_type", filters.doc_type);
-  if (filters.doc_kind) params.set("doc_kind", filters.doc_kind);
-  if (filters.year.trim()) params.set("year", filters.year.trim());
-  if (filters.opportunity_only) params.set("opportunity_only", "true");
-  if (filters.attachments_only) params.set("attachments_only", "true");
-}
-
-export function searchDocs(
-  query: string,
-  filters: SearchFilters,
-  limit = 25,
-  signal?: AbortSignal,
-): Promise<SearchResponse> {
-  const params = new URLSearchParams();
-  params.set("q", query);
-  params.set("backend", filters.backend);
-  params.set("sort_by", filters.sort_by);
-  params.set("limit", String(limit));
-  appendFilterParams(params, filters);
-  return fetchJson<SearchResponse>(`/api/search?${params.toString()}`, { signal });
-}
-
-export function getFeed(
-  topic: FeedTopic,
-  filters: SearchFilters,
-  options?: {
-    limit?: number;
-    synthesisMode?: "extractive" | "llm";
-    includeSynthesis?: boolean;
-    signal?: AbortSignal;
-  },
-): Promise<FeedResponse> {
-  const params = new URLSearchParams();
-  params.set("topic", topic);
-  params.set("backend", filters.backend);
-  params.set("sort_by", filters.sort_by === "newest" ? "newest" : "relevance");
-  params.set("limit", String(options?.limit ?? 25));
-  params.set("include_synthesis", String(options?.includeSynthesis ?? true));
-  const synthesisMode = options?.synthesisMode ?? "extractive";
-  params.set("synthesis_mode", synthesisMode);
-  appendFilterParams(params, filters);
-  return fetchJson<FeedResponse>(
-    `/api/feed?${params.toString()}`,
-    { signal: options?.signal },
-    synthesisMode === "llm" ? 30_000 : 15_000,
-  );
-}
-
-export function getDocument(
-  key: string,
-  backend: BackendMode,
-  signal?: AbortSignal,
-): Promise<DocumentItem> {
-  return fetchJson<DocumentItem>(
-    `/api/doc/${encodeURIComponent(key)}?backend=${encodeURIComponent(backend)}`,
-    { signal },
-  );
-}
-
-export function analyzeDocument(
-  key: string,
-  backend: BackendMode,
-  signal?: AbortSignal,
-): Promise<DocAnalyzeResponse> {
-  return fetchJson<DocAnalyzeResponse>(
-    `/api/doc/${encodeURIComponent(key)}/analyze?backend=${encodeURIComponent(backend)}`,
-    { signal },
-  );
-}
-
-export function askDocument(
-  key: string,
-  payload: {
-    question: string;
-    mode: "extractive" | "llm";
-    backend: BackendMode;
-    top_k?: number;
-  },
-  signal?: AbortSignal,
-): Promise<DocAskResponse> {
-  return fetchJson<DocAskResponse>(
-    `/api/doc/${encodeURIComponent(key)}/ask`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal,
-    },
-    payload.mode === "llm" ? 30_000 : 15_000,
-  );
-}
-
-export function synthesizeDocs(
-  payload: {
-    query: string;
-    mode: "extractive" | "llm";
-    doc_ids?: string[];
-    filters: SearchFilters;
-    top_k?: number;
-  },
-  signal?: AbortSignal,
-): Promise<SynthesisResponse> {
-  const body = {
-    query: payload.query,
-    mode: payload.mode,
-    doc_ids: payload.doc_ids && payload.doc_ids.length > 0 ? payload.doc_ids : undefined,
-    site_id: payload.filters.site_id || undefined,
-    dept_type: payload.filters.dept_type || undefined,
-    doc_type: payload.filters.doc_type || undefined,
-    doc_kind: payload.filters.doc_kind || undefined,
-    year: payload.filters.year.trim() ? Number(payload.filters.year.trim()) : undefined,
-    opportunity_only: payload.filters.opportunity_only,
-    attachments_only: payload.filters.attachments_only,
-    top_k: payload.top_k ?? 6,
-    backend: payload.filters.backend,
-  };
-  return fetchJson<SynthesisResponse>(
-    "/api/synthesize",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal,
-    },
-    30_000,
-  );
+export async function list(ctx: Context, v: View, signal: AbortSignal) {
+  const query = searchParams(ctx, v)
+  if (v.topic === "deadlines" || v.topic === "forms") {
+    const kind = v.topic === "forms" ? "form" : v.undated ? "undated_deadline" : "deadline"
+    const data = bound(
+      ctx,
+      unpack(await client.GET("/api/v2/feed", { params: { query: { ...query, kind } }, signal })),
+    )
+    if (
+      data.items.some(
+        (d) => !isDocumentId(d.document_id) || (d.evidence != null && !validSpan(d.document_id, d.evidence)),
+      )
+    )
+      throw new ApiError(409)
+    const items: Listing[] = data.items.map((d) => ({
+      id: d.document_id,
+      title: d.title,
+      source: d.source_id,
+      published: d.published_date ?? null,
+      format: d.format,
+      form: kind === "form",
+      deadline: kind === "form" ? null : d.date,
+      time: d.time,
+      evidence: d.evidence,
+      snippet: d.evidence?.quote ?? "",
+      hint: v.undated ? "年份未注明" : d.certainty?.startsWith("inferred") ? "年份推定" : undefined,
+    }))
+    return { items, total: data.total, next: data.next_offset }
+  }
+  const sort = v.sort || (v.q ? "relevance" : "newest")
+  const data = bound(
+    ctx,
+    unpack(await client.GET("/api/v2/search", { params: { query: { ...query, sort } }, signal })),
+  )
+  if (
+    data.items.some(
+      (d) =>
+        !isDocumentId(d.document_id) ||
+        (d.form_id != null && !isDocumentId(d.form_id)) ||
+        (d.newer_version_id != null && !isDocumentId(d.newer_version_id)),
+    )
+  )
+    throw new ApiError(409)
+  const items: Listing[] = data.items.map((d) => ({
+    id: d.document_id,
+    title: d.title,
+    source: d.source_id,
+    name: d.source_name,
+    department: d.department_type,
+    published: d.published_date,
+    format: d.format,
+    form: d.is_form,
+    formId: d.form_id,
+    deadline: d.deadline,
+    snippet: d.snippet,
+    newer: d.newer_version_id,
+    restricted: d.access_note === "requires_authentication" || d.access_note === "public_metadata_only",
+  }))
+  return { items, total: data.total, next: data.next_offset }
 }

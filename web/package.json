@@ -1,24 +1,36 @@
 {
-  "name": "ustc-search-web",
+  "name": "ustc-know-web",
+  "version": "2.0.0-alpha.1",
   "private": true,
-  "version": "0.3.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "assets": "bun scripts/copy-pdf-assets.mjs",
+    "dev": "bun run assets && vite",
+    "api:types": "openapi-typescript ./openapi.json -o ./src/api/schema.d.ts",
+    "browser:check": "node scripts/acceptance.cjs",
     "typecheck": "tsc --noEmit",
-    "lint:ui": "node scripts/check-ui-guardrails.mjs",
-    "build": "vite build",
-    "test": "bun test",
-    "check": "bun run typecheck && bun run lint:ui && bun test && bun run build",
-    "preview": "vite preview"
+    "build": "bun run assets && vite build",
+    "check": "bun run typecheck && bun test && bun run build"
   },
   "dependencies": {
-    "@material/web": "^2.2.0",
-    "lit": "^3.2.1",
-    "pdfjs-dist": "4.10.38"
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.0",
+    "@mui/icons-material": "^7.3.0",
+    "@mui/material": "^7.3.0",
+    "@tanstack/react-query": "^5.85.0",
+    "@tanstack/react-router": "^1.130.0",
+    "openapi-fetch": "^0.15.0",
+    "pdfjs-dist": "^5.4.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
   },
   "devDependencies": {
-    "typescript": "^5.6.3",
-    "vite": "^5.4.11"
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "openapi-typescript": "^7.10.0",
+    "playwright-core": "^1.56.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0"
   }
 }

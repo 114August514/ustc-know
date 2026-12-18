@@ -1,0 +1,125 @@
+{
+  "attachment_parent": {
+    "distinct_unmatched_urls": 482,
+    "indexed_html": 1273,
+    "no_exact_html": 825,
+    "no_url": 0,
+    "recovered_relaxed": 0
+  },
+  "attachments": 2098,
+  "attachments_without_text": {
+    "nonblank_by_format": {
+      "doc": 3
+    },
+    "total": 191
+  },
+  "by_format": {
+    "doc": 587,
+    "docx": 558,
+    "html": 6071,
+    "pdf": 767,
+    "ppt": 1,
+    "pptx": 32,
+    "xls": 45,
+    "xlsx": 68,
+    "zip": 40
+  },
+  "comparison": {
+    "added": 257,
+    "changed_body": 222,
+    "changed_status": 1,
+    "previous_documents": 7916,
+    "removed": 4,
+    "shared": 7912
+  },
+  "coverage": {
+    "absent": 0,
+    "actual": 74,
+    "configured": 70,
+    "covered": 70,
+    "extra": 4,
+    "records_by_type": {
+      "public_api": 958,
+      "public_website": 7127,
+      "restricted": 84
+    },
+    "sources_by_type": {
+      "public_api": 2,
+      "public_website": 70,
+      "restricted": 2
+    },
+    "sources_under_10_records": 2,
+    "sources_with_attachments": 58,
+    "website_sources_without_attachments": 12
+  },
+  "dates": {
+    "after_collection_day": 1,
+    "missing": 2208,
+    "missing_attachment": 1005,
+    "missing_html": 1203
+  },
+  "documents": 8169,
+  "empty_body": {
+    "by_format": {
+      "doc": 12,
+      "docx": 4,
+      "pdf": 130,
+      "ppt": 1,
+      "pptx": 1,
+      "zip": 40
+    },
+    "by_status": {
+      "complete": 1,
+      "failed": 2,
+      "metadata_only": 53,
+      "partial": 2,
+      "unreadable_scan": 130
+    },
+    "total": 188
+  },
+  "exact_nonempty_body": {
+    "extra": 511,
+    "groups": 445,
+    "members": 956
+  },
+  "not_complete_by_format": {
+    "doc/metadata_only": 12,
+    "docx/failed": 2,
+    "docx/partial": 3,
+    "html/js_only": 6,
+    "pdf/partial": 55,
+    "pdf/unreadable_scan": 130,
+    "ppt/metadata_only": 1,
+    "xls/partial": 1,
+    "xlsx/partial": 6,
+    "zip/metadata_only": 40
+  },
+  "parse_status": {
+    "complete": 7913,
+    "failed": 2,
+    "js_only": 6,
+    "metadata_only": 53,
+    "partial": 65,
+    "unreadable_scan": 130
+  },
+  "same_source_title_empty_body": {
+    "extra": 16,
+    "groups": 6,
+    "members": 22
+  },
+  "same_source_title_nonempty_body": {
+    "extra": 393,
+    "groups": 366,
+    "members": 759
+  },
+  "signals": {
+    "private_use": 312,
+    "private_use_by_format": {
+      "doc": 25,
+      "html": 185,
+      "pdf": 100,
+      "pptx": 2
+    },
+    "replacement_char": 6
+  }
+}
