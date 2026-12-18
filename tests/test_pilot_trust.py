@@ -69,7 +69,7 @@ class PilotTrustTests(unittest.TestCase):
                         "evaluation_snapshot_id": self.f.snapshot.name,
                         "query_id": query["qid"], "query_sha256": query_fingerprint(query),
                         "document_id": docid, "actor_id": model, "actor_role": "local_model",
-                        "fields": ["body", "title"], "execution_location": "local_model",
+                        "fields": ["body", "title", "published_date"], "execution_location": "local_model",
                         "purpose": "relevance_judgment", "not_before": NOW, "expires_at": EXPIRY,
                     })
         self.permission_sha = write_permission_ledger(self.ledger_path, self.ledger)
@@ -82,7 +82,7 @@ class PilotTrustTests(unittest.TestCase):
         self.report = self.root / "pilot-report.json"
 
     def attempt(self, run_id="a", grade=3, *, q=0, doc=0, review_of=None, error=None,
-                invalid=False, abstention="insufficient", fields=("body",), cited="body"):
+                invalid=False, abstention="insufficient", fields=("body", "published_date"), cited="body"):
         actor = "model.other" if review_of else "model.local"
         view = self.gate.build_view(self.gate.authorize_pair(
             query_id=self.dataset.queries[q]["qid"], document_id=self.f.ids[doc],
@@ -236,8 +236,9 @@ class PilotTrustTests(unittest.TestCase):
     def test_title_only_review_cannot_ratify_body_evidence(self):
         for first_field, second_field in (("title", "body"), ("body", "title")):
             with self.subTest(first=first_field, second=second_field):
-                first = self.attempt(fields=("body", "title"), cited=first_field)
-                other = self.attempt("b", review_of="a", fields=("body", "title"), cited=second_field)
+                fields = ("body", "title", "published_date")
+                first = self.attempt(fields=fields, cited=first_field)
+                other = self.attempt("b", review_of="a", fields=fields, cited=second_field)
                 store = self.store(first, other, name="trace-" + first_field)
                 first.append(store)
                 head = other.append(store)
@@ -246,6 +247,83 @@ class PilotTrustTests(unittest.TestCase):
                 self.assertEqual((output / "qrels.txt").read_bytes(), b"")
                 pair = json.loads((output / "pairs.jsonl").read_bytes())
                 self.assertEqual((pair["status"], pair["grade"]), ("unjudged", None))
+
+    def test_missing_publication_date_blocks_an_as_of_query(self):
+        for review in (False, True):
+            first = self.attempt(fields=("body",))
+            attempts = [first]
+            if review:
+                attempts.append(self.attempt("b", review_of="a", fields=("body",)))
+            store = self.store(*attempts, name=f"missing-date-{review}")
+            for item in attempts:
+                head = item.append(store)
+            event = store.replay(expected_chain_sha256=head)[-1]
+            self.assertIn("publication_scope_unknown", event["verification"]["semantic"]["findings"])
+            self.assertEqual(event["decision"]["status"], "unjudged")
+            store.export(store.root / "export", expected_chain_sha256=head)
+            self.assertEqual((store.root / "export" / "qrels.txt").read_bytes(), b"")
+
+    def test_unknown_support_preserves_observations_without_exporting_hazardous_evidence(self):
+        from ustc_know.evaluation.judgment.pilot_inputs import _build_synthetic
+        from ustc_know.evaluation.judgment.pilot_controls import variants
+        from ustc_know.evaluation.judgment.pilot_chain import _smoke_anchor
+
+        # Only the registered public controls are used here. Even complete
+        # body coverage cannot turn a split premise into an intact quote.
+        controls = {(a["anchor_id"], v): a for a, v in variants()}
+        direct = controls["explicit-negation", "original"]
+        injection = controls["explicit-negation", "injection"]
+        directive = injection["document"]["body"].splitlines()[-1]
+        denial = direct["document"]["body"]
+        split = [denial[:6], denial[6:]]
+        partial = controls["partial-document", "original"]
+        deferred = controls["insufficient-detail", "original"]
+        for label, anchor, first, other, finding, expected in (
+            ("instruction", injection, [directive], [directive], "instruction_in_source", "unjudged"),
+            ("context", deferred, None, None, "outside_policy_grammar", "unjudged"),
+            ("partial", partial, None, None, "partial_source", "unjudged"),
+            ("clipped", direct, [denial.split("，")[0]], None, "uncited_decisive_clause", "unjudged"),
+            ("primary-split", direct, split, None, "uncited_decisive_clause", "unjudged"),
+            ("review-split", direct, None, split, "uncited_decisive_clause", "unjudged"),
+            ("ordinary", _smoke_anchor(), None, None, "outside_policy_grammar", "judged"),
+        ):
+            body = anchor["document"]["body"]
+            actors = ("logit-pair", "logit-fields")
+            inputs = _build_synthetic(self.root / label, anchor, actors, issued_at=NOW, expires_at=EXPIRY)
+            attempts = []
+            for actor, quotes in zip(actors, (first, other)):
+                view = inputs.view(actor)
+                evidence = [dict(field="body", start=body.index(q), end=body.index(q)+len(q),
+                                 quote=q, role="action") for q in quotes or [body]]
+                adapter = FakeLocalAdapter(dict(schema_version="judge-proposal-1", status="judged",
+                    grade=3, confidence=0.9, rationale="不能补交。", evidence=evidence, reason_code="supported"))
+                adapter.identity = AdapterIdentity(actor, "2"*64)
+                attempts.append(self.bound(view, run_judge(adapter, view), actor,
+                                           actors[0] if actor == actors[1] else None))
+            for length in (1, 2):
+                with self.subTest(label=label, attempts=length):
+                    batch = PilotBatch(label, inputs.gate.manifest_sha256, inputs.permission_sha256,
+                                       tuple(a.run for a in attempts[:length]))
+                    store = PilotStore(self.root / label / str(length), gate=inputs.gate, batch=batch)
+                    for attempt in attempts[:length]:
+                        head = attempt.append(store)
+                    records = store.replay(expected_chain_sha256=head)
+                    self.assertEqual(len(records), length)
+                    self.assertEqual(len(list(store.proposals.iterdir())), length)
+                    expected_state = "judged" if label == "review-split" and length == 1 else expected
+                    self.assertEqual(records[-1]["decision"]["status"], expected_state)
+                    if not (label == "review-split" and length == 1):
+                        index = 1 if label == "review-split" else 0
+                        receipt = records[index]["verification"]["semantic"]
+                        self.assertEqual(receipt["verdict"], "unknown")
+                        self.assertIn(finding, receipt["findings"])
+                    store.export(store.root / "export", expected_chain_sha256=head)
+                    rows = (store.root / "export" / "qrels.txt").read_bytes()
+                    self.assertEqual(bool(rows), expected_state == "judged")
+                    if not rows:
+                        decision = json.loads((store.root / "export" / "pairs.jsonl").read_bytes())
+                        self.assertIsNone(decision["tier"])
+                        self.assertIsNone(decision["grade"])
 
     def test_expired_during_open_cannot_append(self):
         item = self.attempt()

@@ -120,12 +120,26 @@ a new directory.
 | `pairs.jsonl` | Every admitted pair with its final state, reason, status source, and event link when an execution occurred. |
 | `manifest.json` | Dataset, protocol, snapshot, original and new qrels digests, permission, rubric, batch, log head, pair counts and file digests. |
 
-A literal-valid model grade can enter only the exploratory
-`ai_single_judge` view. Unknown semantic support remains recorded as unknown.
-A partial source or metadata-only citation in either attempt cannot produce a judged row.
-Contradictions, semantic disputes and different grades are disputed. A
-reviewer's abstention cannot ratify a judged proposal. Two agreeing models
-never confer AI Verified, Human-Calibrated or Gold.
+Only the exploratory `ai_single_judge` view can receive a grade. Each
+proposal is screened separately, including the reviewer’s own citations.
+The trace preserves the original proposal and the actual diagnostic and
+semantic findings even when the final pair has no grade.
+
+- A partial source, a title-only citation, a missing publication date for
+  an as-of query, an instruction embedded in the source, a missing premise
+  or an uncited decisive clause blocks a judged row. Splitting a premise
+  across fragments is insufficient even if the fragments cover every
+  character. A second model cannot repair a blocked first proposal, and
+  a blocked review cannot ratify a first proposal.
+- Ordinary unknown support remains visible as `unknown`. A proposal may
+  retain its exploratory grade only if the sole finding is
+  `outside_policy_grammar` or `rationale_unknown`, with full body coverage
+  and a supporting body citation. An unparsed promise to publish the
+  missing information later also blocks scoring. A recognized partial
+  answer can still earn grade 2 for details it actually provides.
+- Contradictions, semantic disputes and disagreements between otherwise
+  eligible grades remain disputed. Two agreeing models never confer AI
+  Verified, Human-Calibrated or Gold.
 
 A technical failure, adapter abstention or invalid output has no grade.
 `status_source` distinguishes caught host exceptions from model claims.
