@@ -1,6 +1,8 @@
 # AI Judgment Pipeline v1
 
-Status: Phase 1B foundation plus the runtime-neutral local Judge Adapter contract and synthetic anchor set implemented; no concrete model adapter is enabled.
+Status: Offline judgment foundations, local adapter contract, synthetic anchors
+and deterministic evidence diagnostics implemented. No concrete model adapter
+is enabled.
 
 This is an offline evaluation subsystem. It is not imported by the production
 retrieval or HTTP request path. Its job is to authorize an exact judgment view,
@@ -74,7 +76,14 @@ approve `offline` or `local_model`. There is no external API dispatch code in
 this package.
 
 An allowed check returns a short-lived `AuthorizedView`. Only then can the
-caller obtain the exact input view. The event store rechecks the grant and
+caller obtain the exact input view. The gate keeps private read-only indexes
+of canonical query and document bytes. It checks and projects the same pair
+under the ledger lock. The handle retains the projected bytes and query
+fingerprint, without exposing the source records. Each read of `.view` gives
+a detached copy. Dispatch, diagnostics and event append recheck the grant ID,
+ledger revision fingerprint, approved scope and validity, rebuild the projection
+from the gate, and compare its bytes and query fingerprint before use.
+The event store rechecks the grant and
 holds the shared permission-ledger lock through the append; a revocation writer
 uses the exclusive side of that lock. This closes the permission check/use race
 for updates made through the provided ledger writer.
@@ -150,6 +159,75 @@ This is only the adapter boundary: `run_judge` does not write an event, perform 
 `tests/fixtures/judgment/synthetic-anchors-v1.jsonl` contains 12 hand-authored synthetic cases. The set covers the four relevance grades plus explicit abstention for insufficient, conflicting, and partially parsed sources. It is a contract/conformance fixture, not a model-accuracy benchmark, real-corpus sample, Silver dataset, or Gold judgment. Expected evidence quotes are required to occur exactly once in their synthetic source text so tests can validate literal offsets deterministically.
 
 Rubric v1: grade 3 directly answers the central intent with decisive evidence; grade 2 materially answers it but omits an important requested detail; grade 1 is topical/background only; grade 0 has no meaningful intent/scope match. A decisive negative answer, exception, or eligibility exclusion may still be grade 3 when it directly resolves the query. Use `unjudged` rather than grade 0 for insufficient, ambiguous, conflicting, or incomplete source views. Confidence is descriptive only and is not an acceptance threshold.
+
+## Phase 2.3: conservative evidence diagnostics
+
+`verification.verify_evidence(authorized_view, proposal)` revalidates the exact
+local grant, view, ledger fingerprint and adapter actor. `run_judge` now
+host-binds proposals (including abstentions) to that view and ledger. The
+verifier reconstructs the proposal payload, rechecks Unicode citations and
+host-derived field hashes/paragraph offsets, and compares the recorded
+canonical response fingerprint for returned proposals, including voluntary
+abstention. A returned `timeout` or `budget` is an adapter claim and requires
+the same fingerprint as any other response. Only when the host catches
+`TimeoutError` or `JudgeBudgetExceeded` does it set `host_exception`. This
+host-only field must match the unjudged reason and have no response hash.
+Replay rejects legacy no-response records without this marker. The findings
+`host_timeout` and `host_budget` distinguish caught exceptions from
+`adapter_abstained`. They do not prove that a time or resource limit was enforced.
+
+Diagnostics version `evidence-diagnostics-3` normalizes in-memory evidence
+sequences and JSON arrays to the same canonical bytes before hashing and
+validation. It compares derived offsets in that encoding, so a Boolean or
+floating-point number cannot stand in for an integer paragraph number.
+Metadata citations require a null paragraph. The adapter response and replay
+object each allow up to 64 KiB of canonical JSON, 128 values and three levels
+below the root. These bounds accommodate six 800-character citations. They
+apply to the adapter's returned object, not to model execution or transport.
+
+The diagnostic receipt contains the validator version, input-view hash,
+permission-ledger hash, proposal hash, four independent check outcomes,
+machine-readable finding codes and a disposition. It contains no source text,
+query text, model rationale or evidence quotations. The receipt is an
+integrity binding, not authentication or an attestation.
+
+| Check | Conservative v1 semantics |
+| --- | --- |
+| Literal | Pass only for a valid judged proposal with exact authorized citations and matching response fingerprint; fail on invalid structure/citation. |
+| Context | Pass only if all non-whitespace body text is cited and parsing is complete. Otherwise unknown; partial sources and uncited qualifiers are flagged. Coverage is not interpretation. |
+| Scope | Always unknown at this layer; flag audience, filter, condition, explicit annual-scope mismatch, future publication and multiple explicit deadline risks for review. |
+| Support | Always unknown for literal-valid judged proposals. No general semantic entailment or verified relevance grade is inferred. |
+
+An adapter abstention remains `abstained`, not grade 0. An invalid adapter
+output retains `unjudged/invalid_output` on the proposal and produces an
+`invalid` diagnostic with `invalid_adapter_output`. A damaged proposal that
+cannot be canonicalized produces `invalid` with `noncanonical_proposal` and a
+null proposal hash. Never use that missing hash as a cache or replay key.
+Authorization failures still raise before inspecting the proposal.
+The multiple-deadline flag distinguishes calendar dates only. Different
+times on one date do not trigger it. A literal-valid judged proposal is always
+`needs_semantic_review`, regardless of its confidence. Rules flag potential
+omissions of negation, exceptions, time and conditions, but they do not
+automatically demote grades or determine policy applicability. A negative answer
+can legitimately be highly relevant; an explicitly stale source may be weakly
+relevant. Absence of risk flags does not establish correctness.
+
+The context pass is a deliberately narrow *coverage* assertion, not a semantic
+context pass for the event schema. Diagnostic `unknown` support must not be
+mapped to event `supported`. This module does not write EventStore decisions,
+promote trust tiers or invoke another model. Independent semantic verification,
+the attempt/decision writer, authenticated runtime identity, enforceable local
+execution budgets, and privacy/authorization review for real data remain
+separate gates. A permission lock serializes cooperating writers, not a
+sandbox; a hung adapter can still delay revocation, and a local adapter is
+trusted code until a process isolation boundary is implemented.
+
+Regression tests exercise all 12 existing synthetic anchors and adversarial
+variants: clipped negation/exception, conflicting deadlines, partial source,
+metadata-only evidence, scope mismatch, future publication, forged offsets,
+changed proposal grade, nonfinite confidence, and revoked or mismatched
+authorization. The anchor labels are used only in tests and never by the
+verifier. This is diagnostic conformance, not a model accuracy benchmark.
 
 ## Example orchestration
 

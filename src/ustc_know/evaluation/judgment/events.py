@@ -11,7 +11,7 @@ from types import MappingProxyType
 
 from ustc_know.corpus.snapshot import digest, encoded
 from ustc_know.knowledge.evidence import Evidence, check_evidence
-from .permissions import AuthorizedView, GateDecision, _loads, query_fingerprint
+from .permissions import AuthorizedView, GateDecision, _loads
 from .schema import validate_object
 
 EVENT_SCHEMA = "judgment-event-v1.schema.json"
@@ -301,7 +301,7 @@ class EventStore:
                 "source_snapshot_id": authorized_view.gate.source_snapshot_id,
                 "evaluation_snapshot_id": authorized_view.gate.evaluation_snapshot_id,
                 "query_id": request.query_id,
-                "query_sha256": query_fingerprint(authorized_view.query),
+                "query_sha256": authorized_view.query_sha256,
                 "document_id": request.document_id,
                 "input_view_sha256": authorized_view.input_view_sha256,
                 "permission_sha256": decision.permission_sha256,
@@ -324,13 +324,14 @@ class EventStore:
                     raise PermissionError("decisions require an approved resolver role")
             else:
                 raise PermissionError("unsupported judgment actor kind")
-            validate_event_evidence(event, authorized_view.view)
         lock_fd = self._locked()
         try:
             prior = self._load_locked()
             existing = next((item for item in prior if item["event_id"] == event["event_id"]), None)
             if existing is not None:
                 if encoded(existing) == encoded(event):
+                    if authorized_view is not None:
+                        authorized_view.revalidate()
                     return False
                 raise ValueError("event ID already exists with different content")
             validate_event_relations(event, prior, identity_registry=self.identity_registry)
@@ -359,8 +360,9 @@ class EventStore:
             if event["input_view_sha256"] is not None:
                 created_view = False
                 try:
-                    with authorized_view.hold():
-                        created_view = self._write_view_once(event["input_view_sha256"], authorized_view.view)
+                    with authorized_view.hold() as projection:
+                        validate_event_evidence(event, projection)
+                        created_view = self._write_view_once(event["input_view_sha256"], projection)
                         append_bytes()
                 except Exception:
                     if created_view:
