@@ -82,7 +82,7 @@ class PilotTrustTests(unittest.TestCase):
         self.report = self.root / "pilot-report.json"
 
     def attempt(self, run_id="a", grade=3, *, q=0, doc=0, review_of=None, error=None,
-                invalid=False, abstention="insufficient", fields=("body", "published_date"), cited="body"):
+                invalid=False, abstention="insufficient", fields=("body", "title", "published_date"), cited="body"):
         actor = "model.other" if review_of else "model.local"
         view = self.gate.build_view(self.gate.authorize_pair(
             query_id=self.dataset.queries[q]["qid"], document_id=self.f.ids[doc],
@@ -260,6 +260,41 @@ class PilotTrustTests(unittest.TestCase):
             event = store.replay(expected_chain_sha256=head)[-1]
             self.assertIn("publication_scope_unknown", event["verification"]["semantic"]["findings"])
             self.assertEqual(event["decision"]["status"], "unjudged")
+            store.export(store.root / "export", expected_chain_sha256=head)
+            self.assertEqual((store.root / "export" / "qrels.txt").read_bytes(), b"")
+
+    def test_no_heading_in_a_reduced_view_cannot_silently_omit_a_withdrawal(self):
+        for review in (False, True):
+            fields = ("body", "published_date")
+            attempts = [self.attempt(fields=fields)]
+            if review:
+                attempts.append(self.attempt("b", review_of="a", fields=fields))
+            store = self.store(*attempts, name=f"no-heading-{review}")
+            for item in attempts:
+                head = item.append(store)
+            event = store.replay(expected_chain_sha256=head)[-1]
+            self.assertIn("title_qualification", event["verification"]["semantic"]["findings"])
+            self.assertEqual(event["decision"]["status"], "unjudged")
+            store.export(store.root / "export", expected_chain_sha256=head)
+            self.assertEqual((store.root / "export" / "qrels.txt").read_bytes(), b"")
+
+    def test_withdrawn_heading_blocks_both_single_and_reviewed_exports(self):
+        from test_pilot_semantic import AuthorizedReviewTests
+        fixture = AuthorizedReviewTests()
+        fixture.source_title = "本通知已撤销，请勿执行"
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        first = self.bound(fixture.primary, fixture.proposal, "initial")
+        other = self.bound(fixture.reviewer, fixture.run_proposal(fixture.reviewer), "second", "initial")
+        for length in (1, 2):
+            batch = PilotBatch("revoked", fixture.gate.manifest_sha256, first.diagnostics.permission_sha256,
+                               (first.run, other.run)[:length])
+            store = PilotStore(self.root / f"withdrawn-{length}", gate=fixture.gate, batch=batch)
+            for item in (first, other)[:length]:
+                head = item.append(store)
+            event = store.replay(expected_chain_sha256=head)[-1]
+            self.assertEqual(event["decision"]["status"], "unjudged")
+            self.assertIn("title_qualification", event["verification"]["semantic"]["findings"])
             store.export(store.root / "export", expected_chain_sha256=head)
             self.assertEqual((store.root / "export" / "qrels.txt").read_bytes(), b"")
 

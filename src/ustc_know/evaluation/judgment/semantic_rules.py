@@ -131,12 +131,43 @@ _OPERATION_RISK = re.compile(
     r"经办|废止|准予|严禁|条件|停办|校内|校外|退费|代办|公示")
 _TITLED_SUBJECT = re.compile(
     r"([\u4e00-\u9fffA-Za-z0-9]{2,24}?)(?:的)?"
-    r"(?:工作通知|情况说明|相关规定|办理说明|政策问答|通知汇编|申请通知|报名通知|招募通知|公告|文件|通知)")
+    r"(?:工作通知|情况说明|相关规定|办理说明|政策问答|通知汇编|招募通知|安排|公告|文件|通知)")
 _TITLE_QUALIFIER = re.compile(
     r"不|未|无权|无需|禁止|严禁|只限|限于|限定|仅|暂停|停止|中止|撤回|作废|废止|取消|"
+    r"撤销|替代|取代|停办|终止|中止|旧版|新版|存档|勿|暂缓|废止|"
     r"失效|过期|允许|可|准许|准予|接受|开放申请|除外|另行通知|延期|更新|更正|修订|"
     r"征求意见|草案|有效|生效|[0-9](?:月|时|点|[:：][0-9])|[0-9]{4}年(?!度)|"
     r"[零一二三四五六七八九十](?:时|点)")
+
+
+def _neutral_title(title, question, operative):
+    """A heading may label the known topic, never supply a missing premise."""
+    if title in {"通知", "公告", "政策问答", "办理说明", "工作通知"}:
+        return True
+    if title in {"申请通知", "报名通知"}:
+        return title[:-2] in question
+    if _TITLE_QUALIFIER.search(title):
+        return False
+    # A named heading has to match in both places. Do not assume a free
+    # sentence is harmless simply because it lacks a known qualifier.
+    named = _TITLED_SUBJECT.fullmatch(title)
+    if named:
+        label = named[1]
+        if _CAVEAT.search(label):
+            return False
+        # A fully parsed background sentence may establish a *different*
+        # referent, for which requiring the label in the question is wrong.
+        background = _BACKGROUND.fullmatch(operative)
+        if background:
+            return label == background[1]
+        return label in question and label in operative
+    materials = re.fullmatch(r"((?:申请|报名)材料)(?:提交|补交)期限", title)
+    if materials:
+        return materials[1] in question and materials[1] in operative
+    # A lookup can compare different documents. Require the entire instrument
+    # name as the literal heading in the operative text in this case.
+    return (operative.startswith(title) and not _CAVEAT.search(title)
+            and re.fullmatch(r"[\u4e00-\u9fff]{2,24}(?:办法|方案)", title) is not None)
 
 
 def _ancillary(clause, text, title):
@@ -237,18 +268,13 @@ def read_policy(query, document) -> Reading:
         if not stamp or date(*stamp).isoformat() != query.get("as_of"):
             return _unknown("query_time_mismatch", replace(scope, time="unknown"))
         text = text[cutoff.end():]
-    # A directive in the title might narrow or reverse an otherwise complete body.
-    if _TITLE_QUALIFIER.search(title):
-        return _unknown("title_qualification", scope)
+    operative_text = "\n".join(c.text for c in clauses)
+    if not _neutral_title(title, text, operative_text):
+        return _unknown("title_qualification", replace(scope, version="unknown"))
     if set(re.findall(r"[0-9]{4}年度", title)) - set(re.findall(r"[0-9]{4}年度", body)):
         return _unknown("title_time_mismatch", replace(scope, time="unknown"))
-    operative_text = "\n".join(c.text for c in clauses)
     if set(re.findall(_AUDIENCE, title)) - set(re.findall(_AUDIENCE, operative_text)):
         return _unknown("title_audience_mismatch", replace(scope, audience="unknown"))
-    named = _TITLED_SUBJECT.fullmatch(title)
-    if (named and named[1] not in {"申请", "报名", "资格", "政策", "办理", "材料", "项目"}
-            and named[1] not in operative_text):
-        return _unknown("title_subject_unknown", replace(scope, subject="unknown"))
     periods = []
     remaining = []
     for clause in clauses:
@@ -418,6 +444,8 @@ def _eligibility(who, rule, clauses, scope):
 # Entity and action slots are bounded opaque names. Slot equality is exact.
 # Do not let a hidden condition, negation, or modal become part of a name.
 _NAME = r"[\u4e00-\u9fffA-Za-z0-9]{1,24}?"
+_BACKGROUND = re.compile(rf"({_NAME})(?:介绍|展示|讲述)(?:了)?"
+                         r"[\u4e00-\u9fff]{0,24}(?:风俗|历史|历史沿革|概况|发展历程|背景|风光)")
 _CAVEAT = re.compile(r"不|非|仅|除|无|未|须|限|如果|原则上|尚|将|可能|可以|应|只要|条件|曾|或|且|批准|截止")
 _PERMIT = ("可以", "允许", "可", "准许", "接受", "准予", "并非不允许", "并非不能", "并非不可以",
            "不是不允许", "不是不能", "不是不可以")
@@ -772,8 +800,7 @@ def _topic(text, clauses, title, scope):
         rf"(?:有|如何查询|关于|想知道|能否说明)?({_NAME})(?:的|[，,])"
         r"((?:退款|退费|申请|报名|办理|参加|收费|资格)(?:方式|流程|步骤|时间|期限|限制|条件|标准))"
         r"(?:是什么|吗)?", text)
-    background = re.fullmatch(rf"({_NAME})(?:介绍|展示|讲述)(?:了)?"
-                              r"[\u4e00-\u9fff]{0,24}(?:风俗|历史|历史沿革|概况|发展历程|背景|风光)", clause.text)
+    background = _BACKGROUND.fullmatch(clause.text)
     if (question and background and not _CAVEAT.search(clause.text)
             and not re.search(r"退款|退费|退回|收费|办理|申请|条件|资格|期限|时间|通过|流程", clause.text)):
         if question[1] == background[1]:

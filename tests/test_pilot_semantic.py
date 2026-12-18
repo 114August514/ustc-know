@@ -371,6 +371,39 @@ class PolicyProofTests(unittest.TestCase):
         self.assertEqual(contrary.verdict, "disputed")
         self.assertEqual([ref.paragraph for ref in contrary.counterevidence], [1, 2])
 
+    def test_a_true_quote_cannot_dispose_of_a_withdrawn_or_unrecognized_heading(self):
+        q = "能否办理阅览证挂失？"
+        body = "可以办理阅览证挂失。"
+        self.assertEqual(_review(q, body, PERMIT).verdict, "supported")
+        for heading in (
+            "本通知已撤销", "本通知已撤销，请勿执行", "阅览证挂失业务已停办", "本通知已被新版替代",
+            "历史版本，业务终止", "以新文件为准", "此文勿再使用", "仅供存档", "尚待通过",
+            "旧稿", "存档，勿再使用", "业务中止公告", "失去效力", "暂停办理", "撤 销", "",
+        ):
+            with self.subTest(heading=heading):
+                for claim in (PERMIT, DENY):
+                    result = _review(q, body, claim, title=heading)
+                    self.assertEqual((result.literal, result.verdict), ("pass", "unknown"))
+                    self.assertIsNone(result.derived_grade)
+                    self.assertFalse(result.supporting)
+
+    def test_heading_requires_a_neutral_role_and_matched_subject(self):
+        q = "报名纸鸢大赛后是否允许现场登记？"
+        body = "纸鸢大赛参与者允许现场登记。"
+        for title in ("通知", "公告", "纸鸢大赛工作通知"):
+            self.assertEqual(_review(q, body, PERMIT, title=title).verdict, "supported")
+        for title in ("纸鸢大赛撤销通知", "纸鸢大赛工作通知（已终止）", "纸鸢大会工作通知",
+                      "旧版纸鸢大赛通知", "纸鸢大赛已被新规取代", "纸鸢大赛是旧政策"):
+            self.assertEqual(_review(q, body, PERMIT, title=title).verdict, "unknown")
+
+    def test_disjoint_background_title_needs_exact_source_subject(self):
+        q = "有星光社的退款方式吗？"
+        body = "青松地图介绍各地风俗。"
+        claim = "项目不同，适用范围不符。"
+        self.assertEqual(_review(q, body, claim, 0, title="青松地图情况说明").verdict, "supported")
+        for title in ("青松情况说明", "青松地图过期说明", "青松地图作废通知", "退款公告"):
+            self.assertEqual(_review(q, body, claim, 0, title=title).verdict, "unknown")
+
     def test_ancillary_rows_do_not_change_unicode_proof_or_hide_qualifiers(self):
         title, query = "纸鸢大赛工作通知", "请问，报名纸鸢大赛后是否允许现场登记？"
         policy = "纸鸢大赛参与者并非不能现场登记。"
@@ -446,7 +479,7 @@ class AuthorizedReviewTests(unittest.TestCase):
                                              return_value=datetime.fromisoformat("2026-06-01T00:00:00Z")))
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.body = getattr(self, "source_body", "本项目不得申请。")
-        row = dict(record(), title="申请通知", content_text=self.body)
+        row = dict(record(), title=getattr(self, "source_title", "申请通知"), content_text=self.body)
         raw = root / "raw.jsonl"
         raw.write_bytes(encoded(row))
         snapshot = build_snapshot(raw, root / "snapshots", "full")
@@ -503,6 +536,8 @@ class AuthorizedReviewTests(unittest.TestCase):
         self.assertNotIn("tier", receipt.to_dict())
         self.assertEqual(receipt, replay_semantic(*args, receipt))
         self.assertEqual(receipt, replay_semantic(*args, json.loads(raw)))
+        with self.assertRaises(ValueError):
+            replay_semantic(*args, dict(receipt.to_dict(), validator_id="semantic-review-3"))
         for substitute in (True, 1.0, 2, None):
             broken = json.loads(raw)
             broken["supporting"][0]["paragraph"] = substitute
@@ -578,6 +613,22 @@ class AuthorizedReviewTests(unittest.TestCase):
         self.assertEqual(replay_semantic(*args, disputed.to_dict(), **review), disputed)
         with self.assertRaises(ValueError):
             replay_semantic(*args, dict(disputed.to_dict(), verdict="supported"), **review)
+
+    def test_revoked_title_stays_unjudged_after_two_matching_answers_and_replay(self):
+        fixture = AuthorizedReviewTests()
+        fixture.source_title = "本通知已撤销，请勿执行"
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        args = fixture.primary, fixture.proposal, fixture.diagnostics
+        pair = dict(reviewer_view=fixture.reviewer, reviewer_proposal=fixture.run_proposal(fixture.reviewer))
+        result = check_semantic_review(*args, **pair)
+        self.assertEqual((result.verdict, result.reviewer_verdict), ("unknown", "unknown"))
+        self.assertEqual(replay_semantic(*args, result.to_dict(), **pair), result)
+        with self.assertRaises(ValueError):
+            replay_semantic(*args, dict(result.to_dict(), verdict="supported"), **pair)
+        no_title = self.view("primary", ("body", "published_date"))
+        primary = self.run_proposal(no_title)
+        self.assertEqual(verify_semantic(no_title, primary, verify_evidence(no_title, primary)).verdict, "unknown")
 
     def test_abstention_is_not_grade_zero(self):
         adapter = FakeLocalAdapter(dict(schema_version="judge-proposal-1", status="unjudged",

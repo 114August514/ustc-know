@@ -1,11 +1,13 @@
 # Restricted semantic review for the offline synthetic pilot
 
-`semantic-review-3` tests whether a checked proposal follows from the authorized
+`semantic-review-4` tests whether a checked proposal follows from the authorized
 query and document under a small Chinese policy grammar. It does not run a
 model or retrieve documents. Its output is diagnostic. It cannot create an
 event, authorize export, grant AI Verified or Gold, or measure real user
-relevance. Replay rejects receipts from version 1. A new grammar version
-requires fresh validation.
+relevance. A receipt must match the exact validator version. Reproduce the
+[retired classification experiment](phase2/README.md) only on its pinned
+revision under its original grant. Its version 3 receipts cannot be reissued
+by this implementation. New selection studies require fresh validation.
 
 ## Order of operations
 
@@ -98,6 +100,16 @@ requires the original authorized inputs. A missing canonical proposal digest
 precludes replay. Revoked or expired grants fail before use.
 
 ## Grammar and conservative limits
+
+- A usable heading must be part of the authorized projection. The reader
+  accepts neutral document labels and bounded headings anchored in the
+  question and operative text. A background description about a different
+  project requires the exact subject of its source sentence. A lookup can
+  match a policy instrument heading repeated at the start of the body.
+  A missing, withdrawn, superseded or unrecognized heading leaves the version
+  unresolved, even when both models agree and the entire body was quoted.
+  The caller cannot fetch extra fields to repair a restricted grant. This
+  closed grammar can abstain on genuine but unfamiliar notices.
 
 - The reader recognizes a restricted set of question openings, alternative
   word orders and ordinary ways of asking about a second channel. It extracts

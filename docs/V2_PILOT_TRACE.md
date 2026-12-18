@@ -128,7 +128,8 @@ proposal is screened separately, including the reviewer’s own citations.
 The trace preserves the original proposal and the actual diagnostic and
 semantic findings even when the final pair has no grade.
 
-- A partial source, a title-only citation, a missing publication date for
+- A missing or unresolved title, a partial source, a title-only citation,
+  a missing publication date for
   an as-of query, an instruction embedded in the source, a missing premise
   or an uncited decisive clause blocks a judged row. Splitting a premise
   across fragments is insufficient even if the fragments cover every
