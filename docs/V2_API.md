@@ -13,6 +13,28 @@ The fixed demonstration date is 2026-12-18. Only this mode returns
 form as CSV from its verified text. This never exposes a source file path.
 Export the shared schema with `--openapi web/openapi.json`.
 
+### Optional grounded answers
+
+The course app can use the official OpenAI Python SDK and the existing
+Qoder loopback gateway. See [ADR-019](adr/019-demo-reading.md). Install
+with `uv sync --locked --extra api --extra llm` and start with
+`PYTHONPATH=src uv run --offline --no-sync python scripts/serve_demo.py --qoder`.
+The operator supplies `QODER_API_KEY` in the environment, never the browser.
+The offline option for uv only disables dependency resolution on the network.
+The AI buttons use existing credits and send the fictional question and
+authorized demo text to a remote model. Never enter personal or real material.
+The prompt is bounded, requests are serial, limited to 48 seconds with no
+retry and capped at 24 per process. A timeout may still incur credit usage.
+
+Model requests require a user action confirming demo content, the
+`X-Demo-Question: confirmed` header and `use_model: true`. The demo rejects
+cross-origin browser requests and material outside the pinned readable set.
+The usual operator API rejects remote requests even if a key exists. Local
+extraction stays available. Responses distinguish `model`, `extractive` and
+`extractive_fallback`. Claims refer to one-based entries in `evidence`.
+Empty claims from the model mean insufficient evidence. Each accepted
+quotation must match the supplied text uniquely, including punctuation.
+
 ## Operator status and release boundary
 
 The V2 HTTP adapter is implemented in `src/ustc_know/api/app.py`. It accepts
@@ -63,7 +85,8 @@ stable document IDs and deterministic tie-breaking.
 | `GET /api/v2/documents/{document_id}` | Approved document metadata/body |
 | `GET /api/v2/documents/{document_id}/attachments` | Stable parent/attachment relation and paging |
 | `GET /api/v2/documents/{document_id}/analysis` | Knowledge fields, suggested questions and evidence excerpts |
-| `POST /api/v2/documents/{document_id}/questions` | Bounded extractive question answering |
+| `POST /api/v2/documents/{document_id}/questions` | Single-document question and sources |
+| `POST /api/v2/selection/questions` | Question over exactly the selected documents, with ordered IDs and evidence |
 | `POST /api/v2/selection/summary` | Exact ordered 1–12 distinct document IDs |
 | `GET /api/v2/feed` | Deadline, undated deadline or form feed |
 

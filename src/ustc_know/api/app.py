@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import uuid
 import ipaddress
+from dataclasses import asdict
 from datetime import date
 from typing import Annotated, Literal
 
@@ -12,6 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.concurrency import run_in_threadpool
 
 from ustc_know.knowledge.answer import analyze, ask, summarize_selected
 from ustc_know.knowledge.evidence import clean, is_noise
@@ -126,14 +128,25 @@ class AnalysisResponse(StrictModel):
 
 class QuestionRequest(StrictModel):
     question:str=Field(min_length=1,max_length=300)
+    use_model:bool=Field(default=False,strict=True)
 
-class QuestionResponse(StrictModel):
+class AnswerClaim(StrictModel):
+    text:str
+    refs:list[int]
+
+class AnswerResponse(StrictModel):
     snapshot_id:str
     backend:str
-    document_id:str
     status:Literal["evidence_found","insufficient_evidence"]
     mode:str
     evidence:list[EvidenceOut]
+    claims:list[AnswerClaim]
+    model:str|None=None
+    retrieval:str|None=None
+    fallback_reason:str|None=None
+
+class QuestionResponse(AnswerResponse):
+    document_id:str
 
 class SelectionRequest(StrictModel):
     document_ids:list[str]=Field(min_length=1,max_length=12)
@@ -154,6 +167,12 @@ class SelectionEvidenceOut(StrictModel):
     start:int
     end:int
     quote:str
+
+class SelectionQuestion(SelectionRequest,QuestionRequest):
+    pass
+
+class SelectionAnswer(AnswerResponse):
+    selected_ids:list[str]
 
 class SelectionItem(StrictModel):
     document_id:str
@@ -196,6 +215,7 @@ class HealthResponse(StrictModel):
     backend:str
     demo:bool|None=None
     demo_date:date|None=None
+    model:str|None=None
 
 
 def _snippet(body: str, query: str) -> str:
@@ -308,6 +328,7 @@ def _application(engine,knowledge:Knowledge,publication_receipt:dict|None,*,
     app.state.backend=engine.context.backend
     app.state.demo_sources={}
     app.state.demo_downloads={}
+    app.state.demo_provider=None
 
     @app.middleware("http")
     async def request_id(request:Request,call_next):
@@ -347,7 +368,8 @@ def _application(engine,knowledge:Knowledge,publication_receipt:dict|None,*,
     @app.get("/healthz",response_model=HealthResponse,response_model_exclude_none=True)
     def health():
         return HealthResponse(status="ok",snapshot_id=app.state.snapshot_id,backend=app.state.backend,
-            demo=True if demo_date else None,demo_date=demo_date)
+            demo=True if demo_date else None,demo_date=demo_date,
+            model=app.state.demo_provider.model if app.state.demo_provider else None)
 
     @app.get("/api/v2/sources",response_model=SourcesResponse,response_model_exclude_none=True)
     def sources(request:Request,backend:Literal["sqlite","hbase"],snapshot_id:Annotated[str,HttpQuery(pattern=r"^[0-9a-f]{64}$")]):
@@ -429,18 +451,74 @@ def _application(engine,knowledge:Knowledge,publication_receipt:dict|None,*,
             document_id=result["document_id"],knowledge=result["knowledge"],
             questions=result["questions"],key_excerpts=result["key_excerpts"])
 
+    async def answer_request(request,ids,payload):
+        from ustc_know.knowledge.context import retrieve
+        question=payload.question.strip()
+        if not question:
+            raise HTTPException(422,"Invalid question")
+        remote=payload.use_model
+        if remote:
+            # A loopback browser alone is not permission to use the gateway.
+            if (demo_date is None or app.state.snapshot_id != _DEMO_SNAPSHOT
+                    or request.url.hostname not in {"localhost","127.0.0.1","::1"}
+                    or request.headers.get("X-Demo-Question") != "confirmed"
+                    or request.headers.get("sec-fetch-site","same-origin") not in {"same-origin","none"}
+                    or request.headers.get("origin",str(request.base_url).rstrip("/")) != str(request.base_url).rstrip("/")):
+                raise HTTPException(403,"Remote reading is restricted to the confirmed demo")
+        try:
+            records=await run_in_threadpool(engine.documents,ids)
+        except Exception:
+            raise HTTPException(503,"Selected source unavailable") from None
+        if [doc["document_id"] for doc in records]!=ids:
+            raise HTTPException(404,"Document not found")
+        failed=None
+        if remote:
+            provider=app.state.demo_provider
+            if provider is None:
+                failed="not_configured"
+            else:
+                try:
+                    result=await provider.answer(records,question)
+                except PermissionError:
+                    raise HTTPException(403,"This selection cannot be sent") from None
+                except Exception:
+                    # No request text, credentials or raw upstream errors in logs.
+                    failed="provider_unavailable"
+                else:
+                    result["status"]="evidence_found" if result["evidence"] else "insufficient_evidence"
+                    return result
+        try:
+            if len(ids)==1:
+                result=await run_in_threadpool(ask,knowledge,ids[0],question)
+                if result is None:
+                    raise HTTPException(404,"Document not found")
+                evidence=result["evidence"]
+            else:
+                _,passages=await run_in_threadpool(retrieve,records,question)
+                evidence=[asdict(p) for p in passages[:6]]
+        except ValueError:
+            evidence=[]
+        return dict(status="evidence_found" if evidence else "insufficient_evidence",
+                    evidence=evidence,claims=[],mode="extractive_fallback" if failed else "extractive",
+                    fallback_reason=failed)
+
     @app.post("/api/v2/documents/{document_id}/questions",response_model=QuestionResponse)
-    def document_question(document_id:Annotated[str,Path(pattern=r"^[0-9a-f]{16}$")],payload:QuestionRequest,request:Request,
+    async def document_question(document_id:Annotated[str,Path(pattern=r"^[0-9a-f]{16}$")],payload:QuestionRequest,request:Request,
                            backend:Literal["sqlite","hbase"]=HttpQuery(...),
                            snapshot_id:str=HttpQuery(...,pattern=r"^[0-9a-f]{64}$")):
         require_context(backend,snapshot_id)
-        try:result=ask(knowledge,document_id,payload.question)
-        except ValueError:raise HTTPException(422,"Invalid question")
-        except Exception as exc:return backend_failure(request,exc)
-        if result is None:raise HTTPException(404,"Document not found")
+        result=await answer_request(request,[document_id],payload)
         return QuestionResponse(snapshot_id=app.state.snapshot_id,backend=app.state.backend,
-            document_id=result["document_id"],status=result["status"],mode=result["mode"],
-            evidence=result["evidence"])
+                                document_id=document_id,**result)
+
+    @app.post("/api/v2/selection/questions",response_model=SelectionAnswer)
+    async def selection_question(payload:SelectionQuestion,request:Request,
+                                 backend:Literal["sqlite","hbase"]=HttpQuery(...),
+                                 snapshot_id:str=HttpQuery(...,pattern=r"^[0-9a-f]{64}$")):
+        require_context(backend,snapshot_id)
+        result=await answer_request(request,payload.document_ids,payload)
+        return SelectionAnswer(snapshot_id=app.state.snapshot_id,backend=app.state.backend,
+                               selected_ids=payload.document_ids,**result)
 
     @app.post("/api/v2/selection/summary",response_model=SelectionResponse)
     def selected_summary(payload:SelectionRequest,request:Request,

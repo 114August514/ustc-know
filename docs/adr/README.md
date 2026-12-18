@@ -20,3 +20,4 @@
 - [ADR-016：契约先行，多工作线并行](016-roadmap.md)
 - [ADR-017：版本化离线 AI 相关性判断与重评分](017-ai-judgment-pipeline.md)
 - [ADR-018：合成材料的远程单模型评审](018-synthetic-llm-screen.md)
+- [ADR-019：演示资料的文档问答](019-demo-reading.md)

@@ -7,7 +7,9 @@ boilerplate and repeated titles. The original offsets and requested document
 order are preserved. Scans without text, restricted material and questions
 with insufficient lexical support receive no invented answer. Vocabulary
 mismatches may still cause abstention. The client must allow direct reading
-and label excerpts as excerpts.
+and label excerpts as excerpts. [ADR-019](adr/019-demo-reading.md) adds an
+explicit model-assisted option limited to the fictional course documents.
+The historical Phase 04 results below describe the original local flow.
 
 ## Contract
 
