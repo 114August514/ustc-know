@@ -1,6 +1,6 @@
 # 科大知道 V2 界面规范
 
-2026-12-18 · 先读[设计契约](design-contract.md)和[交接说明](implementation-handoff.md)。设计判断依次依据真实需求与场景、对应功能的成熟产品、Material Design 3、V1 已验证的优点、设计者补足的细节。使用 [ADR-009](../docs/adr/009-frontend.md) 选定的工程栈。
+设计依据与取舍见[参考契约](design-contract.md)，工程选型见 [ADR-009](../docs/adr/009-frontend.md)。
 
 ## 1. Visual Theme & Atmosphere
 

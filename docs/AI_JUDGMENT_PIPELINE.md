@@ -1,40 +1,8 @@
 # AI Judgment Pipeline v1
 
-Status: Offline judgment foundations, adapter contract, synthetic anchors,
-deterministic evidence diagnostics and the opt-in [supervised local worker](LOCAL_JUDGE_RUNTIME.md)
-implemented. No production or remote model adapter is enabled.
+This offline subsystem authorizes a specific judgment view and records append-only proposals and decisions for replay. It stays separate from search and product question answering. Trust levels and their limits are defined in [ADR-017](adr/017-ai-judgment-pipeline.md).
 
-This is an offline evaluation subsystem. It is not imported by the production
-retrieval or HTTP request path. Its job is to authorize an exact judgment view,
-record proposals and decisions as append-only events, and preserve the evidence
-and provenance needed to replay an evaluation. It does not establish human
-relevance truth by itself.
-
-## Current artifacts
-
-- `src/ustc_know/evaluation/judgment/judgment-event-v1.schema.json`: the
-  reviewed JSON Schema 2020-12 event contract.
-- `src/ustc_know/evaluation/judgment/evaluation-permissions-v1.schema.json`:
-  the v1 exact-scope permission ledger contract.
-- `src/ustc_know/evaluation/judgment/permissions.py`: protected ledger loading,
-  monotonic ledger updates, default-deny authorization, and authorized view
-  construction.
-- `src/ustc_know/evaluation/judgment/events.py`: append-only event storage,
-  relational lineage checks, and exact evidence verification.
-- `src/ustc_know/evaluation/judgment/adapter.py`: runtime-neutral local adapter
-  protocol, immutable request projection, proposal validation, and abstention handling.
-- `src/ustc_know/evaluation/judgment/judge-proposal-v1.schema.json`: strict
-  schema for untrusted adapter responses.
-- `src/ustc_know/evaluation/judgment/synthetic-anchor-v1.schema.json`: schema
-  for synthetic conformance anchors.
-- `tests/fixtures/judgment/synthetic-anchors-v1.jsonl`: 12 synthetic query /
-  document anchors covering answer quality, scope, negation, exceptions, time,
-  insufficiency, conflicts, and partial parsing.
-- `tests/fixtures/judgment/synthetic.events.jsonl`: the 12 reviewed synthetic
-  events supplied with the architecture design. No corpus judgments are stored
-  in either fixture.
-
-The JSON Schema validator is provided by `jsonschema` in the `eval` extra.
+For exact field names and types, use the versioned [event](../src/ustc_know/evaluation/judgment/judgment-event-v1.schema.json), [permission](../src/ustc_know/evaluation/judgment/evaluation-permissions-v1.schema.json), [proposal](../src/ustc_know/evaluation/judgment/judge-proposal-v1.schema.json) and [anchor](../src/ustc_know/evaluation/judgment/synthetic-anchor-v1.schema.json) schemas. The [worked examples](../tests/fixtures/judgment) are synthetic. See [worker supervision](LOCAL_JUDGE_RUNTIME.md) for process isolation and [pilot evidence](phase2/README.md) for measured outcomes.
 
 ## Permission model
 

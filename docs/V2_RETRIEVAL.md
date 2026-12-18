@@ -1,5 +1,19 @@
 # Phase 02 — reference retrieval
 
+## Reproduce a local reference query
+
+For the built-in fictional dataset, use the [course demo](../README.md#本机演示). To inspect an independently authorized JSONL source, run these commands from the repository root. Keep input and output private. Use a new destination for each distinct build.
+
+```sh
+PYTHONPATH=src uv run --offline --no-sync python -m ustc_know.cli snapshot-build \
+  --input "${APPROVED_INPUT:?set APPROVED_INPUT}" --root data/snapshots --kind full
+# Use the printed snapshot directory as SNAPSHOT.
+PYTHONPATH=src uv run --offline --no-sync python -m ustc_know.cli index-build "$SNAPSHOT" --root data/indexes
+# Set INDEX to the returned index path.
+PYTHONPATH=src uv run --offline --no-sync python -m ustc_know.cli search \
+  --index "$INDEX" --snapshot "$(basename "$SNAPSHOT")" '转专业' --limit 10
+```
+
 ## Contract
 - Explicit snapshot ID and backend in every result; no silent fallback. Document ID is the primary lookup key for every source. Batch lookup preserves requested order (deduplicated).
 - Deterministic NFKC/casefold normalization, Han unigrams + overlapping bigrams and Latin tokens with +/# support, same vocabulary for indexing and retrieval. Lossless FTS token encoding.

@@ -1,6 +1,6 @@
 # Phase 04 — snapshot-bound knowledge and document services
 
-The integrated [local demo](V2_API.md) uses the same extractive reader.
+The integrated [local demo](../README.md#本机演示) uses the same extractive reader.
 Proposed questions come from actual passages. Material, procedure and
 deadline questions prioritize excerpts with corresponding cues over
 boilerplate and repeated titles. The original offsets and requested document
@@ -63,6 +63,12 @@ python scripts/export_knowledge_review.py --snapshot "$SNAPSHOT" --index "$SQLIT
 ```
 
 Other CLI operations: document-text, attachments, selected-summary and file-locate. The CLI verifies the explicit snapshot/index before opening knowledge; service instances can be reused without repeated full verification. It is not an HTTP server.
+
+## Runtime and deep verification on the recovery snapshot
+
+The default runtime checks artifact identity and metadata on previously verified, immutable local inputs. Deep verification scans the complete snapshot and index. It is appropriate after a suspected mutation or before release. Runtime checks alone cannot detect arbitrary post-verification changes or authorize distribution.
+
+On recovery snapshot `d053d76c`, six alternating pairs of `knowledge-feed --kind form` runs included process startup and JSON output. With a warm cache and the first pair discarded, five runs per mode produced identical JSON. Median runtime was 113.70 ms with default checks and 1,214.13 ms with `--verify-deep` (10.68× for this command). The measurement applies to the local CLI only.
 
 ## Actual local acceptance (Dec 17, 2026)
 

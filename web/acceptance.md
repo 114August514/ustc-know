@@ -34,7 +34,7 @@
 
 ## 如何重放
 
-1. 按 [本地说明](README.md) 启动演示。运行 `cd web && bun run check`，再用 `KNOW_URL=http://127.0.0.1:8000 bun run browser:check` 走真实页面。只允许回环地址，脚本拦截模型请求，截图保存在本地 `web/output/playwright`。离线模式不显示 AI 控件。
+1. 按[开发说明](README.md#验证改动)启动并执行浏览器验收。
 2. 同条件比较 `v2-search.png`、`v2-reader.png`、`v2-question-cite.png`、`v2-desktop-deadline.png` 与 `v2-mobile-deadline.png`。按相同条件复查小屏切换、长标题、首屏可见性、遮挡和键盘操作。
 3. 另做过受控故障注入。快速 A→B→A 切换丢弃迟到回答，未知问题保持缺证，反序来源、错误快照、篡改正文指纹均被拒绝，服务暂时失败后可重试。使用伪造坏响应只测试拒绝路径，不计入模型实测。
 4. 视觉审查先对照实际截图和参考设计，再跑 `impeccable detect --json src index.html`。静态检查不能替代交互测试。未登录外部站点、未用真实校务文件推理、未实测 iOS Safari 或 Android 软键盘。
