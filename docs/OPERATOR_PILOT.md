@@ -34,6 +34,8 @@ and a single development query. Never point this entry at an existing
 full corpus or let it sample records to create its own inputs. Use
 owner-only directories (0700) and private regular files (0600) outside
 the source checkout. Use absolute canonical paths without symlinks.
+Use canonical UTF-8 JSON and Unix line endings. The operator checks the
+exact bytes of the single query and document, without newline translation.
 
 | Relative to the approved inputs directory | Required contents |
 | --- | --- |

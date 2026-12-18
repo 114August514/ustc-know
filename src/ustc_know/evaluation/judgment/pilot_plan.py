@@ -1,7 +1,6 @@
 """Pre-registration for a synthetic, offline CPU-only model experiment."""
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
-import json
 import os
 from pathlib import Path
 import platform
@@ -12,6 +11,7 @@ from ustc_know.evaluation.ir import _git_identity
 from . import linear_worker
 from .benchmark import _private_write, cases
 from .isolation import Limits
+from .permissions import _loads
 from .train_local import VARIANTS, INSTRUCTION, fit_candidates, pinned
 
 HERE = Path(__file__).parent
@@ -57,7 +57,7 @@ def verify_preflight(path, expected):
 def verify_preflight_bytes(raw, expected):
     if digest(raw) != expected:
         raise ValueError("unrecognized preflight receipt")
-    flight = json.loads(raw)
+    flight = _loads(raw)
     expected_sources = {p.name:_hash(p) for p in (HERE / "isolation.py", HERE / "runtime.py",
                         HERE / "permissions.py", ROOT / "tests/pilot_faults.py")}
     if (flight["kind"] != "synthetic-workers" or flight["preflight_version"] != "pilot-faults-1"
@@ -174,7 +174,7 @@ def load_bundle(root, plan_sha256):
     raw = (root / "plan.json").read_bytes()
     if digest(raw) != plan_sha256:
         raise ValueError("unexpected experiment plan")
-    plan = json.loads(raw)
+    plan = _loads(raw)
     check_window(plan)
     if (plan["version"] != VERSION or plan["synthetic_only"] is not True
             or plan["code_revision"] != _revision() or encoded(plan["schedule"]) != encoded(_schedule())

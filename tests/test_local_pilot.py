@@ -71,6 +71,9 @@ class PilotTests(unittest.TestCase):
             self.assertEqual(pilot_plan.verify_preflight(path, digest(path.read_bytes())), proof)
             with self.assertRaises(ValueError):
                 pilot_plan.verify_preflight(path, "f"*64)
+            duplicate = b'{"kind":"other",' + encoded(proof)[1:]
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                pilot_plan.verify_preflight_bytes(duplicate, digest(duplicate))
             for key, bad in [("count", 19), ("max_elapsed_ms", 901), ("max_intervention_ms", 201)]:
                 modified = copy.deepcopy(proof)
                 modified["cases"]["cancel"][key] = bad

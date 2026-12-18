@@ -410,7 +410,7 @@ class OperatorPilotTests(unittest.TestCase):
     def test_two_rows_under_a_single_document_manifest_cannot_be_loaded(self):
         path = self.snap / "documents.jsonl"
         self.put(path, path.read_bytes() + b'{"second":"unapproved"}\n')
-        with (patch.object(pilot.permissions.EvaluationPermissionGate, "from_verified_files",
+        with (patch.object(pilot.permissions.EvaluationPermissionGate, "from_single_pair_bytes",
                            side_effect=AssertionError("must not verify a larger corpus")),
               self.assertRaises(PermissionError)):
             self.invoke()
