@@ -104,12 +104,19 @@ precludes replay. Revoked or expired grants fail before use.
 - A usable heading must be part of the authorized projection. The reader
   accepts neutral document labels and bounded headings anchored in the
   question and operative text. A background description about a different
-  project requires the exact subject of its source sentence. A lookup can
-  match a policy instrument heading repeated at the start of the body.
+  project requires the exact subject of its source sentence, after checking
+  any effective period separately. A lookup can match a limited vocabulary
+  of administrative instruments (such as a study plan) repeated at the
+  start of the body. Repetition of an arbitrary title is insufficient.
   A missing, withdrawn, superseded or unrecognized heading leaves the version
   unresolved, even when both models agree and the entire body was quoted.
   The caller cannot fetch extra fields to repair a restricted grant. This
   closed grammar can abstain on genuine but unfamiliar notices.
+- When an eligibility clause says only “this project”, the exact subject
+  in a recognized eligibility title is a decisive premise. Each actor
+  must cite both the complete title and the operative body clause. The
+  title carries its own field fingerprint and offsets. Its paragraph is
+  null because physical line numbers belong only to body evidence.
 
 - The reader recognizes a restricted set of question openings, alternative
   word orders and ordinary ways of asking about a second channel. It extracts

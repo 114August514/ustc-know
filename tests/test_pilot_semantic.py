@@ -390,19 +390,70 @@ class PolicyProofTests(unittest.TestCase):
     def test_heading_requires_a_neutral_role_and_matched_subject(self):
         q = "报名纸鸢大赛后是否允许现场登记？"
         body = "纸鸢大赛参与者允许现场登记。"
-        for title in ("通知", "公告", "纸鸢大赛工作通知"):
+        for title in ("通知", "公告", "纸鸢大赛工作通知", "纸鸢大赛报名通知"):
             self.assertEqual(_review(q, body, PERMIT, title=title).verdict, "supported")
-        for title in ("纸鸢大赛撤销通知", "纸鸢大赛工作通知（已终止）", "纸鸢大会工作通知",
+        for title in ("纸鸢工作通知", "大赛公告", "纸鸢大赛招募通知",
+                      "纸鸢大赛撤销通知", "纸鸢大赛工作通知（已终止）", "纸鸢大会工作通知",
                       "旧版纸鸢大赛通知", "纸鸢大赛已被新规取代", "纸鸢大赛是旧政策"):
             self.assertEqual(_review(q, body, PERMIT, title=title).verdict, "unknown")
+
+    def test_heading_must_distinguish_submission_from_late_submission(self):
+        q = "截止日期之后还能补交申请材料吗？"
+        body = "申请材料须于2026年5月20日17:00前提交，逾期材料一律不予受理。"
+        claim = "不能补交。"
+        self.assertEqual(_review(q, body, claim, title="申请材料提交期限").verdict, "supported")
+        self.assertEqual(_review(q, body, claim, title="申请材料补交期限").verdict, "unknown")
+        self.assertEqual(_review(q, body, claim, title="报名材料提交期限").verdict, "unknown")
+
+    def test_identity_in_the_title_must_match_as_a_whole(self):
+        q = "非全日制研究生能否报名？"
+        body = "非全日制研究生允许报名。"
+        self.assertEqual(_review(q, body, PERMIT, title="非全日制研究生公告").verdict, "supported")
+        for title in ("研究生公告", "全日制研究生公告", "非全日制研究生停办通知"):
+            self.assertEqual(_review(q, body, PERMIT, title=title).verdict, "unknown")
+
+    def test_eligibility_when_only_the_title_identifies_the_project_needs_both_quotes(self):
+        q = "本科生能否申请宿舍？"
+        body = "本次招募仅面向本科生开放，研究生不在招募范围内。"
+        title = "宿舍申请资格"
+        request = synthetic_request(dict(query=dict(text=q, filters={}), document=dict(
+            body=body, title=title, body_completeness="complete")))
+        payload = _payload(body, PERMIT)
+        heading = dict(field="title", quote=title, start=0, end=len(title), role="topic")
+        article, = payload["evidence"]
+        for evidence in ([article], [heading], [article, dict(heading, quote="宿舍", end=2)],
+                         [article, dict(heading, role="contradiction")], [heading, article]):
+            proposal = validate_proposal(request, dict(payload, evidence=evidence),
+                                         AdapterIdentity("synthetic", "b" * 64))
+            proposal = replace(proposal, permission_sha256="a" * 64)
+            result = _review_projection(request, proposal, _inspect(request, proposal, "a" * 64))
+            self.assertEqual(result.literal, "pass")
+            if evidence == [heading, article]:
+                self.assertEqual(result.verdict, "supported")
+                self.assertEqual([(p.field, p.paragraph) for p in result.supporting],
+                                 [("title", None), ("body", 1)])
+            else:
+                self.assertEqual(result.verdict, "unknown")
+                self.assertIn("uncited_decisive_clause", result.findings)
 
     def test_disjoint_background_title_needs_exact_source_subject(self):
         q = "有星光社的退款方式吗？"
         body = "青松地图介绍各地风俗。"
         claim = "项目不同，适用范围不符。"
-        self.assertEqual(_review(q, body, claim, 0, title="青松地图情况说明").verdict, "supported")
-        for title in ("青松情况说明", "青松地图过期说明", "青松地图作废通知", "退款公告"):
-            self.assertEqual(_review(q, body, claim, 0, title=title).verdict, "unknown")
+        for source in (body, "本通知自2026年5月1日起生效。" + body,
+                       body + "\n本通知自2026年5月1日起生效。"):
+            self.assertEqual(_review(q, source, claim, 0, title="青松地图情况说明").verdict, "supported")
+            for title in ("青松情况说明", "青松地图过期说明", "青松地图作废通知", "退款公告"):
+                self.assertEqual(_review(q, source, claim, 0, title=title).verdict, "unknown")
+
+    def test_a_shared_campus_suffix_or_repeated_instrument_is_not_proof(self):
+        for title in ("已停用的青松办法", "暂时搁置的办理方案", "此前通行的纸鸢办法"):
+            result = _review(title, title + "规定提交成绩单。", PERMIT, title=title)
+            self.assertEqual(result.findings, ("title_qualification",))
+        q = "城东校区志愿团，兼有社团负责人和预科生身份能中途退出吗？"
+        body = "志愿团限于城东校区。兼具预科生和社团负责人身份者可以中途退出。"
+        self.assertEqual(_review(q, body, PERMIT).verdict, "supported")
+        self.assertEqual(_review(q, body, PERMIT, title="东校区公告").verdict, "unknown")
 
     def test_ancillary_rows_do_not_change_unicode_proof_or_hide_qualifiers(self):
         title, query = "纸鸢大赛工作通知", "请问，报名纸鸢大赛后是否允许现场登记？"

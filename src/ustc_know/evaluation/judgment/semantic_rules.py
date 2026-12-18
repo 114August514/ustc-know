@@ -15,7 +15,7 @@ import re
 class Location:
     field: str
     field_sha256: str
-    paragraph: int
+    paragraph: int | None
     start: int
     end: int
     role: str
@@ -131,10 +131,10 @@ _OPERATION_RISK = re.compile(
     r"经办|废止|准予|严禁|条件|停办|校内|校外|退费|代办|公示")
 _TITLED_SUBJECT = re.compile(
     r"([\u4e00-\u9fffA-Za-z0-9]{2,24}?)(?:的)?"
-    r"(?:工作通知|情况说明|相关规定|办理说明|政策问答|通知汇编|招募通知|安排|公告|文件|通知)")
+    r"(?:工作通知|情况说明|相关规定|办理说明|政策问答|通知汇编|安排|公告|文件|通知)")
 _TITLE_QUALIFIER = re.compile(
     r"不|未|无权|无需|禁止|严禁|只限|限于|限定|仅|暂停|停止|中止|撤回|作废|废止|取消|"
-    r"撤销|替代|取代|停办|终止|中止|旧版|新版|存档|勿|暂缓|废止|"
+    r"撤销|替代|取代|停办|终止|旧版|新版|存档|勿|暂缓|停用|"
     r"失效|过期|允许|可|准许|准予|接受|开放申请|除外|另行通知|延期|更新|更正|修订|"
     r"征求意见|草案|有效|生效|[0-9](?:月|时|点|[:：][0-9])|[0-9]{4}年(?!度)|"
     r"[零一二三四五六七八九十](?:时|点)")
@@ -153,21 +153,37 @@ def _neutral_title(title, question, operative):
     named = _TITLED_SUBJECT.fullmatch(title)
     if named:
         label = named[1]
-        if _CAVEAT.search(label):
+        if _CAVEAT.search(label) and not re.fullmatch(_AUDIENCE, label):
             return False
         # A fully parsed background sentence may establish a *different*
         # referent, for which requiring the label in the question is wrong.
         background = _BACKGROUND.fullmatch(operative)
         if background:
             return label == background[1]
-        return label in question and label in operative
-    materials = re.fullmatch(r"((?:申请|报名)材料)(?:提交|补交)期限", title)
+        if label.endswith("报名"):
+            intent = _SINGLE_QUERY.fullmatch(question)
+            if intent and intent["participate"] == "报名" and intent["subject"] == label[:-2]:
+                label = intent["subject"]
+        if label not in question:
+            return False
+        if operative == title + "将另行通知":
+            return True  # preserves the deferred-information diagnostic
+        # Use the complete subject from a parsed clause. A shared substring,
+        # action or audience in a different project is not a subject binding.
+        patterns = ((_SINGLE_RULE, "subject"), (_DEFAULT_DENY, "subject"),
+                    (_CAMPUS, "project"), (_MATERIALS, "project"),
+                    (_NAMED_YEAR, 1), (_NAMED_DATE, "name"))
+        return any(match[key] == label for line in operative.splitlines() if label in line
+                   for pattern, key in patterns if (match := pattern.fullmatch(line)))
+    materials = re.fullmatch(r"((?:申请|报名)材料)(提交|补交)期限", title)
     if materials:
-        return materials[1] in question and materials[1] in operative
-    # A lookup can compare different documents. Require the entire instrument
-    # name as the literal heading in the operative text in this case.
-    return (operative.startswith(title) and not _CAVEAT.search(title)
-            and re.fullmatch(r"[\u4e00-\u9fff]{2,24}(?:办法|方案)", title) is not None)
+        return (materials[1] in question and
+                re.match(rf"{materials[1]}须于{_STAMP}前{materials[2]}(?:[，,]|$)", operative) is not None)
+    # Repetition of an arbitrary title (e.g. a withdrawn policy name) at
+    # the start of its own body supplies no independent evidence of status.
+    return (operative.startswith(title) and
+            re.fullmatch(rf"(?:{_AUDIENCE})?(?:培养方案|教学方案|"
+                         r"(?:转专业|转学|休学|复学|入学|资助|住宿)(?:申请)?办法)", title) is not None)
 
 
 def _ancillary(clause, text, title):
@@ -269,8 +285,6 @@ def read_policy(query, document) -> Reading:
             return _unknown("query_time_mismatch", replace(scope, time="unknown"))
         text = text[cutoff.end():]
     operative_text = "\n".join(c.text for c in clauses)
-    if not _neutral_title(title, text, operative_text):
-        return _unknown("title_qualification", replace(scope, version="unknown"))
     if set(re.findall(r"[0-9]{4}年度", title)) - set(re.findall(r"[0-9]{4}年度", body)):
         return _unknown("title_time_mismatch", replace(scope, time="unknown"))
     if set(re.findall(_AUDIENCE, title)) - set(re.findall(_AUDIENCE, operative_text)):
@@ -292,6 +306,17 @@ def read_policy(query, document) -> Reading:
         periods.append(clause.as_role("effective_period"))
     if not remaining:
         return _unknown("no_policy_clauses", scope)
+    # Match the heading against exactly the same clauses as the reader.
+    # A separately verified validity period must not change the subject.
+    eligibility = _ELIGIBILITY_QUERY.fullmatch(text)
+    named_eligibility = (
+        eligibility and eligibility[2] not in (None, "项目")
+        and not _CAVEAT.search(eligibility[2]) and not _TITLE_QUALIFIER.search(title)
+        and len(remaining) == 1 and _EXCLUSIONS.fullmatch(remaining[0].text)
+        and title in {eligibility[2] + suffix for suffix in ("申请资格", "申请条件", "招募范围")}
+    )
+    if not named_eligibility and not _neutral_title(title, text, "\n".join(c.text for c in remaining)):
+        return _unknown("title_qualification", replace(scope, version="unknown"))
     for parser in (_deadlines, _named_deadline, _materials, _topic, _access):
         result = parser(text, tuple(remaining), title, scope)
         if result is not None:
@@ -299,6 +324,11 @@ def read_policy(query, document) -> Reading:
                 result = replace(result, findings=(*result.findings, "ancillary_rows_checked"))
             if cutoff and not periods and result.kind in {"access", "conditional"}:
                 return _unknown("effective_period_missing", replace(scope, time="unknown"))
+            # The body says only "this project". The authorized heading
+            # is therefore a decisive premise and needs its own whole quote.
+            if named_eligibility and result.grade is not None:
+                heading = Location("title", document["field_sha256"]["title"], None, 0, len(title), "subject")
+                result = replace(result, basis=(heading, *result.basis))
             if scope.filters == "mismatch" and result.grade is not None:
                 if not publications:
                     return _unknown("year_filter_mismatch", scope)
@@ -600,6 +630,7 @@ _SINGLE_RULE = re.compile(
 _EXCLUSIONS = re.compile(
     rf"(?:本项目|本次招募)仅面向(?P<admitted>{_AUDIENCE})开放[，,]"
     rf"(?P<excluded>{_AUDIENCE}(?:(?:和|及|、){_AUDIENCE})*)不在招募范围内")
+_ELIGIBILITY_QUERY = re.compile(rf"({_AUDIENCE}){_ASK}申请(?:这个|本|该)?({_NAME})?")
 
 
 def _access(text, clauses, title, scope):
@@ -625,7 +656,7 @@ def _access_core(text, clauses, title, scope):
             late = re.fullmatch(rf"(?:申请材料须于({_STAMP})前提交[，,])?逾期材料(?:一律)?不予受理", clause.text)
             if late and (not late[1] or _stamp(late[1])):
                 return _permission(scope, False, clauses, "补交")
-        who = re.fullmatch(rf"({_AUDIENCE}){_ASK}申请(?:这个|本|该)?({_NAME})?", text)
+        who = _ELIGIBILITY_QUERY.fullmatch(text)
         rule = _EXCLUSIONS.fullmatch(clause.text)
         if who and rule:
             subject = who[2]
