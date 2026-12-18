@@ -1,10 +1,11 @@
 # Restricted semantic review for the offline synthetic pilot
 
-This component tests whether a checked proposal follows from the authorized
+`semantic-review-2` tests whether a checked proposal follows from the authorized
 query and document under a small Chinese policy grammar. It does not run a
 model or retrieve documents. Its output is diagnostic. It cannot create an
 event, authorize export, grant AI Verified or Gold, or measure real user
-relevance. A new grammar version requires fresh validation.
+relevance. Replay rejects receipts from version 1. A new grammar version
+requires fresh validation.
 
 ## Order of operations
 
@@ -21,8 +22,10 @@ relevance. A new grammar version requires fresh validation.
    rejects a supplied diagnostic that differs from the recomputed one. It then
    tests the **whole** rationale against the previously derived answer and
    separately tests the grade. A confidence value never overrides either test.
-4. Support requires a resolved reading and citations covering every decisive
-   clause. A counterexample can be outside the proposed quotations. The host
+4. Support requires a resolved reading and an intact citation for each
+   decisive clause. Reordering detached words cannot recover a premise,
+   even when their union covers every character. A counterexample can lie
+   outside the proposed quotations. The host
    revalidates the grants on completion. Replay performs the same work again
    and compares the entire receipt with strict JSON types.
 
@@ -54,8 +57,9 @@ replay_semantic(
 
 Both proposals use the existing `JudgeProposal` contract. Each actor must be
 separately authorized for the identical projection, pair, manifest, fields and
-ledger revision. A reviewer receives the ordinary judgment request independently
-of the proposer. The host must enforce this separation, authenticate executions
+ledger revision. The checker matches both actor and grant identifiers.
+A reviewer receives the ordinary judgment request independently of the
+proposer. The host must enforce this separation, authenticate executions
 and check model artifacts. Distinct actor names and prompt hashes cannot attest
 to blinding, model independence or uncorrelated errors. The method name
 `independent_review` identifies the two-input protocol.
@@ -95,26 +99,54 @@ precludes replay. Revoked or expired grants fail before use.
 
 ## Grammar and conservative limits
 
+- The reader recognizes a restricted set of question openings, alternative
+  word orders and ordinary ways of asking about a second channel. It extracts
+  project, action, audience, campus, cause, approving office and period from
+  clauses before checking the claim. Named subjects must match at the slot
+  boundary. A shared prefix or a reference to another project's history
+  cannot establish a different scope by itself.
 - The reader uses complete-clause patterns. It understands a bounded set of
   direct permissions and prohibitions, explicit double negatives, exclusions,
   conjunctions and alternatives, a two-identity campus rule, and an exception
   requiring a reason, named approval and day window. Unsatisfied sufficient
   conditions alone cannot prove a prohibition. A calendar day differs from
-  a working day. Unresolved identities and incomplete predicates stay unknown.
+  a working day. Different descriptions of a cause cannot establish that
+  an exception is unavailable. They leave the result unknown.
+- Enrollment status and study stage are separate attributes. Intentional
+  vocabulary assumptions include graduate status for masters and doctoral
+  students and disjoint full-time and part-time status for one enrollment.
+  If a rule explicitly admits full-time graduate students and excludes all
+  graduate students, the reader reports a dispute. Possible intersections
+  outside the vocabulary remain unknown. “After signing up” is treated as
+  participation only in the controlled synthetic activity vocabulary.
 - Deadline rows distinguish the action and audience. The reader retains date
   and minute precision. It requires an explicit, unambiguous correction to
   replace an earlier time. A later mention alone cannot win. Publication,
-  stated validity intervals and annual scope are separate checks. A historical
-  deadline cannot establish that applications are currently open.
+  stated validity intervals and annual scope are separate checks. A question
+  asking for both the day and time requires clock precision. A title indicating
+  another cutoff or version blocks support. A historical deadline cannot
+  establish that applications are currently open. Explicit as-of permission
+  questions require a cited effective period covering the requested date.
 - Limited multi-part questions cover materials or permission plus a submission
   channel. A complete document answering only one part can be grade 2. A
-  partial parse stays unknown. Narrow background and subject mismatch patterns
+  partial parse stays unknown. A possible destination inside a list of papers
+  prevents a proof that no channel is supplied. Narrow background and subject mismatch patterns
   require examining the whole source. Unrecognized additional clauses withhold
   support, including for grades 0 and 1.
 - Supported hard filters use only authorized metadata. A requested publication
   year is distinct from the policy year. A grade-0 year mismatch proof also
-  requires a matching publication statement in the cited body. Missing
-  metadata cannot prove a match. Sort order has no bearing on applicability.
+  requires a matching publication statement in the cited body. First check
+  source completeness, context, applicability and the underlying grammar.
+  An unknown clause or unresolved conflict blocks a year-based grade even
+  when the metadata alone shows a mismatch. Sort order has no bearing on
+  applicability. Missing authorized metadata cannot prove a match.
+- Standalone navigation headers, title-linked index entries, label codes and
+  narrowly recognized equipment or housekeeping instructions can be left out
+  of the decisive evidence. The latter require a structured heading and
+  recognized operations without policy cues. Unrecognized rows remain in
+  the policy analysis. Offsets always refer to the original text, including
+  combining characters and physical line endings. No paragraph is truncated,
+  rewritten or recounted.
 - Controlled rationales include `按所述条件，允许办理。`,
   `按所述条件，不允许办理。`, `生效的截止时间为2026年5月1日17:00。`
   and `仅回答材料问题，未说明办理渠道。`. The conditional shorthand refers
@@ -128,7 +160,12 @@ precludes replay. Revoked or expired grants fail before use.
   neither an unrestricted entailment model nor a general prompt-injection
   detector. Unseen language can still be misinterpreted.
 
-Run `python -m pytest -p no:cacheprovider tests/test_pilot_semantic.py`
+The grammar was developed with public synthetic examples and adversarial
+counterexamples. Results on those examples are development diagnostics.
+They cannot estimate performance on sealed examples or real campus policy.
+The reader has no dependency on the benchmark generator or its answer key.
+
+Run `uv run python -m pytest -p no:cacheprovider tests/test_pilot_semantic.py`
 in the project test environment. The fixtures use synthetic documents,
 local stub adapters and temporary private ledgers. Passing these tests
 establishes conformance to the listed cases only.

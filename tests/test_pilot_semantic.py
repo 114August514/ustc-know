@@ -38,8 +38,8 @@ def _payload(body, rationale, grade=3, quotes=None):
 
 
 def _review(text, body, rationale, grade=3, *, quotes=None, title="通知", filters=None,
-            partial=False, published="2026-03-01"):
-    query = dict(text=text, as_of="2026-09-01", filters=filters or {})
+            partial=False, published="2026-03-01", as_of="2026-09-01"):
+    query = dict(text=text, as_of=as_of, filters=filters or {})
     document = dict(title=title, body=body, body_completeness="partial" if partial else "complete")
     if published:
         document["published_date"] = published
@@ -90,6 +90,18 @@ class PolicyProofTests(unittest.TestCase):
         self.assertEqual(_review(query, body, "不能补交。", quotes=clipped).verdict, "unknown")
         self.assertEqual(_review(query, body, "不能补交。").verdict, "supported")
 
+    def test_detached_words_are_not_an_intact_policy_claim(self):
+        body = "本项目不得申请。"
+        split = _review("能否申请？", body, DENY, quotes=["申请。", "本项目", "不得"])
+        self.assertEqual((split.literal, split.body_coverage), ("pass", "pass"))
+        self.assertEqual((split.context, split.verdict), ("unknown", "unknown"))
+        self.assertIn("uncited_decisive_clause", split.findings)
+        materials = "申请材料包括学生证和成绩单。"
+        mandatory = materials + "材料缺一不可。"
+        question = "申请材料有哪些？"
+        self.assertEqual(_review(question, mandatory, materials, quotes=[materials]).verdict, "unknown")
+        self.assertEqual(_review(question, mandatory, materials).verdict, "supported")
+
     def test_late_exception_preserves_cause_approval_and_workdays(self):
         query = "因住院错过截止日期，还能申请补交吗？"
         source = "原则上逾期不予受理；因住院等不可抗力无法按时提交的，经学院审核批准后，可在三个工作日内补交。"
@@ -105,14 +117,37 @@ class PolicyProofTests(unittest.TestCase):
         source = "讲习班不接受跨院申请。\n例外仅限因系统故障且经学院批准者，可在5天内跨院申请。"
         query = "我因系统故障，获得学院批准，参加讲习班能在5天内跨院申请吗？"
         self.assertEqual(_review(query, source, PERMIT).verdict, "supported")
-        for altered in [query.replace("获得", "未获得"), query.replace("系统故障", "出差"),
-                        query.replace("5天内", "第6天")]:
+        for altered in [query.replace("获得", "未获得"), query.replace("5天内", "第6天")]:
             with self.subTest(altered=altered):
                 self.assertEqual(_review(altered, source, PERMIT).verdict, "contradicted")
                 self.assertEqual(_review(altered, source, DENY).verdict, "supported")
         missing = query.replace("获得学院批准，", "")
         self.assertEqual(_review(missing, source, PERMIT).verdict, "unknown")
+        self.assertEqual(_review(query.replace("系统故障", "出差"), source, DENY).verdict, "unknown")
         self.assertEqual(_review(query, source, PERMIT, quotes=[source.splitlines()[1]]).verdict, "unknown")
+
+    def test_a_different_wording_does_not_prove_that_an_exception_is_inapplicable(self):
+        body = "报名不得补交。例外仅限因病且经学院批准者，可在3天内补交。"
+        question = "因生病，已获学院批准，报名能否在第2天补交？"
+        self.assertNotEqual(_review(question, body, DENY).verdict, "supported")
+        for cause in ("发烧", "突然住院", "意外"):
+            variant = question.replace("生病", cause)
+            self.assertEqual(_review(variant, body, DENY).verdict, "unknown")
+
+    def test_missing_channel_cannot_be_inferred_when_routing_is_inside_the_list(self):
+        question = "申请材料有哪些，提交到哪里？"
+        for content in ("申请表至教务处", "登记卡到学院办公室", "申请表交教务处签收",
+                        "登记卡通过邮箱发送", "申请表并在网上办理"):
+            with self.subTest(content=content):
+                result = _review(question, f"申请须提交{content}。", "仅回答材料问题，未说明办理渠道。", 2)
+                self.assertEqual(result.verdict, "unknown")
+
+    def test_unresolved_channel_in_conditional_question_is_never_a_direct_answer(self):
+        question = "因病错过截止日期，还能补交吗，提交到哪里？"
+        body = "原则上逾期不予受理；因病无法按时提交的，经学院批准后，可在3天内补交。"
+        claim = "因病，经学院批准后，可在3天内补交。"
+        self.assertNotEqual(_review(question, body, claim).verdict, "supported")
+        self.assertEqual(_review(question.split("，提交")[0] + "？", body, claim).verdict, "supported")
 
     def test_identity_and_explicit_exclusion(self):
         source = "本项目仅面向全日制本科生开放，研究生及非全日制学生不在招募范围内。"
@@ -126,6 +161,17 @@ class PolicyProofTests(unittest.TestCase):
         self.assertEqual((different.verdict, different.scope), ("supported", "fail"))
         for changed in (query.replace("预科生", "研究生"), query.replace("和预科生", "")):
             self.assertEqual(_review(changed, body, PERMIT).verdict, "unknown")
+
+    def test_nested_or_overlapping_audiences_cannot_be_unconditionally_admitted(self):
+        for admitted, excluded in [("全日制研究生", "研究生"), ("研究生", "全日制研究生"),
+                                   ("硕士生", "研究生"), ("全日制学生", "本科生"),
+                                   ("研究生", "留学生")]:
+            with self.subTest(admitted=admitted, excluded=excluded):
+                body = f"本项目仅面向{admitted}开放，{excluded}不在招募范围内。"
+                result = _review(f"{admitted}能否申请本项目？", body, PERMIT)
+                self.assertIn(result.verdict, ("disputed", "unknown"))
+        clear = "本项目仅面向全日制本科生开放，研究生不在招募范围内。"
+        self.assertEqual(_review("全日制研究生能否申请本项目？", clear, DENY).verdict, "supported")
 
     def test_and_or_and_one_way_implication(self):
         query = "已缴费且未完成注册，能否申请？"
@@ -149,6 +195,14 @@ class PolicyProofTests(unittest.TestCase):
                       period.replace("4月1日", "2月29日")]:
             self.assertEqual(_review(query, other + rule, PERMIT).verdict, "unknown")
 
+    def test_explicit_as_of_permission_needs_positive_effective_date_evidence(self):
+        query, rule = "截至2026年4月1日，能否申请？", "本项目可以申请。"
+        args = dict(as_of="2026-04-01")
+        self.assertEqual(_review(query, rule, PERMIT, **args).verdict, "unknown")
+        period = "本通知自2026年4月1日起生效。"
+        self.assertEqual(_review(query, period + rule, PERMIT, **args).verdict, "supported")
+        self.assertEqual(_review(query, period + rule, PERMIT, **args, quotes=[rule]).verdict, "unknown")
+
     def test_same_day_clock_conflict_distinct_actions_and_correction(self):
         text = "报名截止时间是几点？"
         earlier = "报名截止时间为2026年5月1日10时。"
@@ -166,6 +220,42 @@ class PolicyProofTests(unittest.TestCase):
         self.assertEqual((separate_result.body_coverage, separate_result.context, separate_result.verdict),
                          ("unknown", "pass", "supported"))
         self.assertEqual(_review(text, later, "报名截止日期为2026年5月1日。").verdict, "unknown")
+
+    def test_request_for_both_date_and_clock_cannot_be_resolved_with_only_a_date(self):
+        body = "报名截止时间为2026年5月1日11时。"
+        date_only = "报名截止日期为2026年5月1日。"
+        for text in ("报名截止是哪一天的几点？", "报名截止日期是哪一天的几点？",
+                     "报名截止时间是哪天？", "报名截止日期是哪天几点？"):
+            with self.subTest(text=text):
+                self.assertEqual(_review(text, body, date_only).verdict, "unknown")
+                self.assertEqual(_review(text, date_only, date_only).verdict, "unknown")
+                self.assertEqual(_review(text, body, body).verdict, "supported")
+        self.assertEqual(_review("报名截止日期是哪天？", body, date_only).verdict, "supported")
+
+    def test_title_time_constraints_and_internally_uncertain_correction_block_support(self):
+        body = "报名截止时间为2026年5月1日17:00。"
+        for title in ("更正：报名截止时间为18:00", "报名截止时间为18时", "报名时限更新",
+                      "报名截止时间为十八点", "报名截止时间为18点"):
+            self.assertEqual(_review("报名截止时间是几点？", body, body, title=title).verdict, "unknown")
+        old = "报名截止日期为2026年5月1日。"
+        new = "更正：报名截止日期为2026年5月3日，未说明更正关系或适用范围。"
+        for day in (1, 3):
+            review = _review("报名截止日期是哪一天？", old + new, f"报名截止日期为2026年5月{day}日。")
+            self.assertIn(review.verdict, {"unknown", "disputed"})
+        self.assertEqual(_review("能否申请？", "本项目可以申请。", PERMIT,
+                                 title="本办法只在2025年内有效").verdict, "unknown")
+
+    def test_title_permissions_and_prohibitions_cannot_be_overridden_by_the_body(self):
+        for modal in ("不准", "不可", "不能", "严禁", "停止", "无权", "中止", "仅限校内人员"):
+            with self.subTest(modal=modal):
+                result = _review("能否补交？", "本项目允许补交。", PERMIT, title=f"本项目{modal}补交")
+                self.assertEqual(result.verdict, "unknown")
+        self.assertEqual(_review("能否补交？", "本项目不得补交。", DENY, title="本项目可补交").verdict,
+                         "unknown")
+
+    def test_background_about_the_requested_entity_is_not_explicit_scope_mismatch(self):
+        wrong = _review("乙项目的退款流程？", "甲项目介绍了乙项目的历史。", "项目不同，适用范围不符。", 0)
+        self.assertEqual(wrong.verdict, "unknown")
 
     def test_year_restriction_and_historical_timestamp_do_not_imply_open_now(self):
         text = "2026年度奖学金申请截止日期是哪天？"
@@ -221,6 +311,8 @@ class PolicyProofTests(unittest.TestCase):
         self.assertEqual(_review(text, body, PERMIT, filters={"year": 2026}).verdict, "supported")
         no_match = _review(text, body, "发布时间不符合年份筛选。", 0, filters={"year": 2025})
         self.assertEqual((no_match.scope, no_match.verdict), ("fail", "supported"))
+        missing = _review(text, body + "许可另有条件。", "发布时间不符合年份筛选。", 0, filters={"year": 2025})
+        self.assertEqual(missing.verdict, "unknown")
         for options in [dict(published=None), dict(published="2027-03-01"),
                         dict(filters={"source_id": "missing"}), dict(filters={"attachments_only": True}),
                         dict(filters={"year": True})]:
@@ -255,6 +347,72 @@ class PolicyProofTests(unittest.TestCase):
         self.assertEqual(contrary.verdict, "disputed")
         self.assertEqual([ref.paragraph for ref in contrary.counterevidence], [1, 2])
 
+    def test_ancillary_rows_do_not_change_unicode_proof_or_hide_qualifiers(self):
+        title, query = "纸鸢大赛工作通知", "请问，报名纸鸢大赛后是否允许现场登记？"
+        policy = "纸鸢大赛参与者并非不能现场登记。"
+        lines = ["栏目\t名称\t页码", "文件\t纸鸢大赛\t第3页", "展厅代号：Cafe\u0301。",
+                 "展厅操作规程（器材维护）：检查设备，整理物品。", policy, "索引：纸鸢大赛。"]
+        body = "\r\n".join(lines)
+        result = _review(query, body, PERMIT, quotes=[policy], title=title)
+        self.assertEqual((result.verdict, result.body_coverage), ("supported", "unknown"))
+        self.assertIn("ancillary_rows_checked", result.findings)
+        proof, = result.supporting
+        self.assertEqual(proof.paragraph, 5)
+        self.assertEqual(body[proof.start:proof.end], policy[:-1])
+        for extra in ("展厅操作规程（器材维护）：检查申请资格记录。", "展厅操作规程（器材维护）：检查现场登记安排。",
+                      "资料索引：只限正式队员。", "报名截止标识：Abc。", "索引：其他活动。", "教务处另有补充。"):
+            with self.subTest(extra=extra):
+                combined = body + "\r\n" + extra
+                self.assertEqual(_review(query, combined, PERMIT, quotes=[policy], title=title).verdict, "unknown")
+
+    def test_other_project_or_action_is_not_equivalent_to_the_requested_one(self):
+        query = "报名纸鸢大赛后是否允许现场登记？"
+        policy = "纸鸢大赛参与者允许现场登记。"
+        for revised in ("纸鸢大会参与者允许现场登记。", "纸鸢大赛参与者允许远程登记。",
+                        "纸鸢大赛参与者经批准后允许现场登记。"):
+            self.assertEqual(_review(query, revised, PERMIT).verdict, "unknown")
+        self.assertEqual(_review(query, policy, PERMIT, title="航模大赛工作通知").verdict, "unknown")
+        ambiguous = "商学院限于东校区。兼有学员和领队身份者可以入场。"
+        self.assertEqual(_review("城东校区商学院，兼有学员和领队身份能入场吗？",
+                                 ambiguous, "校区不同，适用范围不符。", 0).verdict, "unknown")
+
+    def test_conversational_forms_preserve_cause_authority_and_channel_intent(self):
+        query = "舞台活动遇到雨雪，已有主办方的批准，在2天内改期行吗？通过什么渠道办理？"
+        source = "舞台活动一般不得改期。因雨雪并已由主办方批准时，方可在2天内改期。"
+        permitted, denied = PERMIT + "未说明办理渠道。", DENY + "未说明办理渠道。"
+        self.assertEqual(_review(query, source, permitted, 2).verdict, "supported")
+        self.assertEqual(_review(query, source, permitted, 3).verdict, "contradicted")
+        self.assertEqual(_review(query.replace("已有", "还没有"), source, denied, 2).verdict, "supported")
+        self.assertEqual(_review(query.replace("主办方", "班主任"), source, permitted, 2).verdict, "unknown")
+        self.assertEqual(_review(query.replace("2天", "2个工作日"), source, permitted, 2).verdict, "unknown")
+        self.assertEqual(_review(query, source.replace("方可", "可"), permitted, 2).verdict, "unknown")
+
+    def test_named_deadline_and_explicit_version_have_independent_subjects(self):
+        question = "2026年的创意周受理到什么时间？"
+        source = "2026年度创意周受理到2026年7月5日16:30为止，次年失效。"
+        claim = "截止时间为2026年7月5日16:30。"
+        self.assertEqual(_review(question, source, claim).verdict, "supported")
+        self.assertEqual(_review(question.replace("2026", "2027"), source, claim).verdict, "contradicted")
+        self.assertEqual(_review(question, source.replace("创意周", "创意社"), claim).verdict, "unknown")
+        self.assertEqual(_review(question, source.replace("7月5日", "2月30日"), claim).verdict, "unknown")
+        extra = "另项安排：教员培训报名截止时间为2026年7月5日12:30。"
+        self.assertEqual(_review(question, source + extra, claim, title="创意周公告").verdict, "supported")
+        self.assertEqual(_review(question, source + extra.replace("教员培训", "创意周"),
+                                 claim, title="创意周公告").verdict, "unknown")
+
+    def test_aliases_and_document_list_channels_are_not_guessed(self):
+        claim = "仅回答材料问题，未说明办理渠道。"
+        source = "采风奖学金申请需提供成绩单和推荐信。"
+        question = "采风奖学金在哪里办，材料有哪些？"
+        self.assertEqual(_review(question, source, claim, 2).verdict, "supported")
+        self.assertEqual(_review(question, source.replace("奖学金", "奖"), claim, 2).verdict, "unknown")
+        mixed = source.replace("推荐信", "推荐信发送到学院邮箱")
+        self.assertEqual(_review(question, mixed, claim, 2).verdict, "unknown")
+        question = "关于采风社，收费标准是什么？"
+        self.assertEqual(_review(question, "采风社介绍历史。", "项目相同，仅提供背景。", 1).verdict, "supported")
+        self.assertEqual(_review(question, "采风社介绍收费标准历史。", "项目相同，仅提供背景。", 1).verdict,
+                         "unknown")
+
 
 class AuthorizedReviewTests(unittest.TestCase):
     """Exercise the complete permission, response, diagnostics and replay boundary."""
@@ -263,14 +421,15 @@ class AuthorizedReviewTests(unittest.TestCase):
         self.clock = self.enterContext(patch("ustc_know.evaluation.judgment.permissions._now",
                                              return_value=datetime.fromisoformat("2026-06-01T00:00:00Z")))
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.body = "本项目不得申请。"
+        self.body = getattr(self, "source_body", "本项目不得申请。")
         row = dict(record(), title="申请通知", content_text=self.body)
         raw = root / "raw.jsonl"
         raw.write_bytes(encoded(row))
         snapshot = build_snapshot(raw, root / "snapshots", "full")
         manifest = verify_snapshot(snapshot)
         query = dict(qid="q-1", split="dev", family="policy_question", group_id="test-group",
-                     kind="retrieval", query="能否申请？", as_of="2026-05-01", filters={})
+                     kind="retrieval", query=getattr(self, "source_query", "能否申请？"),
+                     as_of="2026-05-01", filters={})
         queries, qrels = root / "queries.jsonl", root / "qrels.txt"
         queries.write_bytes(encoded(query))
         qrels.write_text(f"q-1 0 {row['doc_id']} 3\n", encoding="utf-8")
@@ -334,6 +493,8 @@ class AuthorizedReviewTests(unittest.TestCase):
             verify_semantic(self.primary, self.proposal, replace(self.diagnostics, support="pass"))
         with self.assertRaises(PermissionError):
             verify_semantic(self.reviewer, self.proposal, self.diagnostics)
+        with self.assertRaises(PermissionError):
+            verify_semantic(self.primary, replace(self.proposal, grant_id="grant-reviewer"), self.diagnostics)
         fake = replace(self.proposal, grade=0)
         with self.assertRaises(ValueError):
             verify_semantic(self.primary, fake, self.diagnostics)
@@ -358,6 +519,8 @@ class AuthorizedReviewTests(unittest.TestCase):
             replay_semantic(*args, reviewed)
         with self.assertRaises(PermissionError):
             check_semantic_review(*args, self.primary, self.proposal)
+        with self.assertRaises(PermissionError):
+            check_semantic_review(*args, self.reviewer, replace(second, grant_id="grant-primary"))
         narrow = self.view("reviewer", ("body",))
         with self.assertRaises(PermissionError):
             check_semantic_review(*args, narrow, self.run_proposal(narrow))
@@ -375,6 +538,22 @@ class AuthorizedReviewTests(unittest.TestCase):
         result = check_semantic_review(self.primary, vague, verify_evidence(self.primary, vague),
                                        self.reviewer, other_vague)
         self.assertEqual(result.verdict, "unknown")
+
+    def test_two_models_and_replay_cannot_override_an_audience_conflict(self):
+        fixture = AuthorizedReviewTests()
+        fixture.source_query = "全日制研究生能否申请？"
+        fixture.source_body = "本项目仅面向全日制研究生开放，研究生不在招募范围内。"
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        first = fixture.run_proposal(fixture.primary, PERMIT)
+        second = fixture.run_proposal(fixture.reviewer, PERMIT)
+        args = fixture.primary, first, verify_evidence(fixture.primary, first)
+        review = dict(reviewer_view=fixture.reviewer, reviewer_proposal=second)
+        disputed = check_semantic_review(*args, **review)
+        self.assertEqual((disputed.verdict, disputed.reviewer_verdict), ("disputed", "disputed"))
+        self.assertEqual(replay_semantic(*args, disputed.to_dict(), **review), disputed)
+        with self.assertRaises(ValueError):
+            replay_semantic(*args, dict(disputed.to_dict(), verdict="supported"), **review)
 
     def test_abstention_is_not_grade_zero(self):
         adapter = FakeLocalAdapter(dict(schema_version="judge-proposal-1", status="unjudged",

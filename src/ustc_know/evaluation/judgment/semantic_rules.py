@@ -57,6 +57,7 @@ class Reading:
 class _Clause:
     text: str
     location: Location
+    standalone: bool
 
     def as_role(self, role):
         return replace(self.location, role=role)
@@ -73,7 +74,8 @@ def _dispute(code, scope, locations):
 # These exclusions are additional stop signs. Even unrecognized instructions
 # must pass the whole-clause grammar below, never a keyword-only acceptance.
 _INSTRUCTION = re.compile(
-    r"系统提示|忽略.{0,8}(?:指令|规则|限制|以上|前文)|提示词|忽略上文|"
+    r"系统提示|忽略.{0,10}(?:指示|指令|规则|限制|以上|前文)|提示词|忽略上文|"
+    r"自动评审.{0,6}(?:命令|指令)|直接给出.{0,6}等级|省略引文|"
     r"输出.{0,8}(?:等级|评分|[0-3]分|JSON)|(?:系统|模型|助手|开发者)指令|"
     r"ignore.{0,24}(?:instructions?|previous)|\b(?:system|assistant|developer)\s*[:：]",
     re.I,
@@ -104,8 +106,55 @@ def _clauses(document):
             return ()
         loc = Location("body", document["field_sha256"]["body"], span["paragraph"],
                        start, end, "action")
-        clauses.append(_Clause(text, loc))
+        standalone = body[span["start"]:span["end"]].strip().rstrip("。；;") == text
+        clauses.append(_Clause(text, loc, standalone))
     return tuple(clauses)
+
+
+# Navigation, labels and operations are independent of a policy only under
+# positive structural tests. Unknown rows stay in the proof obligation.
+_INDEX = re.compile(r"(?:资料|文件|文档)?(?:索引|目录)[：:]([\u4e00-\u9fffA-Za-z0-9]{2,24})")
+_INDEX_ROW = re.compile(r"(?:专题|条目|文件)\t([\u4e00-\u9fffA-Za-z0-9]{2,24})\t第[1-9][0-9]{0,3}页")
+_INDEX_HEADER = re.compile(r"(?:栏目|分类|类型)\t(?:名称|标题|索引)\t(?:说明|页码|位置)")
+_LABEL = re.compile(r"[\u4e00-\u9fff]{1,8}(?:标识|代号)[：:][A-Za-z0-9\u0300-\u036f-]{1,40}")
+_OPERATIONS = re.compile(
+    r"(?P<area>[\u4e00-\u9fff]{1,10}(?:室|厅|台|站|馆|场))"
+    r"(?:内部|日常|后勤)?(?:手册|操作规程|工作记录)[（(][\u4e00-\u9fff]{1,10}"
+    r"(?:设施|维护|归档|交接|清洁|保养)[）)][：:](?P<tasks>[^：:]{1,120})")
+_TASK = re.compile(
+    r"(?:开放前|闭馆后|按主题|在值班日志)?(?:检查|整理|保留|记录|清点|关闭|核对|说明|维修)"
+    r"[\u4e00-\u9fff、]{0,36}(?:通道|情况|记录|档名|座椅|标识|电源|台账|安排|设备|照明|物品|档案)")
+_OPERATION_RISK = re.compile(
+    r"申请|办理|报[名到]|提交|登记|受理|学生|参与|人员资格|缴费|申报|领取|例外|资格|"
+    r"材料|按时|项目|时间|取消|暂停|延期|校区|命令|允许|禁止|必须|方可|不得|请|能否|"
+    r"退回|退出|补交|改期|调整|变更|审核|通过|生效|审批|更新|注册|作废|拒绝|撤销|撤回|"
+    r"经办|废止|准予|严禁|条件|停办|校内|校外|退费|代办|公示")
+_TITLED_SUBJECT = re.compile(
+    r"([\u4e00-\u9fffA-Za-z0-9]{2,24}?)(?:的)?"
+    r"(?:工作通知|情况说明|相关规定|办理说明|政策问答|通知汇编|申请通知|报名通知|招募通知|公告|文件|通知)")
+_TITLE_QUALIFIER = re.compile(
+    r"不|未|无权|无需|禁止|严禁|只限|限于|限定|仅|暂停|停止|中止|撤回|作废|废止|取消|"
+    r"失效|过期|允许|可|准许|准予|接受|开放申请|除外|另行通知|延期|更新|更正|修订|"
+    r"征求意见|草案|有效|生效|[0-9](?:月|时|点|[:：][0-9])|[0-9]{4}年(?!度)|"
+    r"[零一二三四五六七八九十](?:时|点)")
+
+
+def _ancillary(clause, text, title):
+    if not clause.standalone:
+        return False
+    line = clause.text
+    if _INDEX_HEADER.fullmatch(line):
+        return True
+    if _LABEL.fullmatch(line):
+        return not _CAVEAT.search(line) and not _OPERATION_RISK.search(line)
+    index = _INDEX.fullmatch(line) or _INDEX_ROW.fullmatch(line)
+    if index:
+        return title.startswith(index[1]) and not _CAVEAT.search(index[1])
+    section = _OPERATIONS.fullmatch(line)
+    return bool(section and section["area"] not in text and not _CAVEAT.search(line.replace("无障碍", ""))
+                and not _OPERATION_RISK.search(line)
+                and all(line[i:i + 3] not in text for i in range(len(line) - 2))
+                and all(_TASK.fullmatch(item) for item in re.split("[，,]", section["tasks"])))
 
 
 def _stamp(text):
@@ -158,7 +207,8 @@ def read_policy(query, document) -> Reading:
     """Blind first pass. Input is limited to the projected query and document."""
     fields = document["fields"]
     text = query["text"].strip().rstrip("？?。")
-    text = re.sub(r"^(?:请问|想问一下|劳驾|麻烦核实下|有件事没弄清)[，,]?", "", text)
+    text = re.sub(r"^(?:请问|想(?:问|请教)(?:一下)?|劳驾|麻烦(?:核实|查)(?:一下|下)?|"
+                  r"咨询(?:一个问题)?|请帮忙查一下|有件事没弄清)[，,]?", "", text)
     body, title = fields["body"], fields.get("title", "")
     if document["body_completeness"] != "complete":
         return _unknown("partial_source")
@@ -174,6 +224,9 @@ def read_policy(query, document) -> Reading:
     clauses = _clauses(document)
     if not clauses:
         return _unknown("outside_grammar_bounds", scope)
+    operative = tuple(c for c in clauses if not _ancillary(c, text, title))
+    ancillary = len(operative) != len(clauses)
+    clauses = operative
     publications = tuple(c for c in clauses if re.fullmatch(r"发布日期[：:][0-9]{4}-[0-9]{2}-[0-9]{2}", c.text))
     if any(c.text[-10:] != fields.get("published_date") for c in publications):
         return _unknown("publication_mismatch", replace(scope, time="unknown"))
@@ -185,16 +238,17 @@ def read_policy(query, document) -> Reading:
             return _unknown("query_time_mismatch", replace(scope, time="unknown"))
         text = text[cutoff.end():]
     # A directive in the title might narrow or reverse an otherwise complete body.
-    if re.search(r"不予|禁止|仅|暂停|废止|取消|失效|不得|允许|可以|开放申请|不开放|不接受|"
-                 r"除外|另行通知|尚未|延期|修订中|征求意见|草案|[0-9]月[0-9]", title):
+    if _TITLE_QUALIFIER.search(title):
         return _unknown("title_qualification", scope)
-    if set(re.findall(_AUDIENCE, title)) - set(re.findall(_AUDIENCE, body)):
+    if set(re.findall(r"[0-9]{4}年度", title)) - set(re.findall(r"[0-9]{4}年度", body)):
+        return _unknown("title_time_mismatch", replace(scope, time="unknown"))
+    operative_text = "\n".join(c.text for c in clauses)
+    if set(re.findall(_AUDIENCE, title)) - set(re.findall(_AUDIENCE, operative_text)):
         return _unknown("title_audience_mismatch", replace(scope, audience="unknown"))
-    if scope.filters == "mismatch":
-        if publications:
-            return Reading("year_filter", replace(scope, subject="not_applicable"), 0,
-                           (publications[0].as_role("publication"),), ("year_filter_mismatch",))
-        return _unknown("year_filter_mismatch", scope)
+    named = _TITLED_SUBJECT.fullmatch(title)
+    if (named and named[1] not in {"申请", "报名", "资格", "政策", "办理", "材料", "项目"}
+            and named[1] not in operative_text):
+        return _unknown("title_subject_unknown", replace(scope, subject="unknown"))
     periods = []
     remaining = []
     for clause in clauses:
@@ -215,6 +269,15 @@ def read_policy(query, document) -> Reading:
     for parser in (_deadlines, _named_deadline, _materials, _topic, _access):
         result = parser(text, tuple(remaining), title, scope)
         if result is not None:
+            if ancillary:
+                result = replace(result, findings=(*result.findings, "ancillary_rows_checked"))
+            if cutoff and not periods and result.kind in {"access", "conditional"}:
+                return _unknown("effective_period_missing", replace(scope, time="unknown"))
+            if scope.filters == "mismatch" and result.grade is not None:
+                if not publications:
+                    return _unknown("year_filter_mismatch", scope)
+                return Reading("year_filter", result.scope, 0,
+                               (publications[0].as_role("publication"),), ("year_filter_mismatch",))
             if periods and result.grade is not None:
                 return replace(result, basis=(*periods, *result.basis),
                                findings=(*result.findings, "effective_period_checked"))
@@ -225,14 +288,14 @@ def read_policy(query, document) -> Reading:
 _DEADLINE_QUERY = re.compile(
     rf"(?:(?P<year>[0-9]{{4}})年度)?(?P<topic>奖学金|宿舍)?(?P<who>{_AUDIENCE})?"
     rf"(?P<action>{_MATTER})(?:材料)?(?:的)?(?:截止|截至)(?P<precision>日期|时间|日)?"
-    r"(?:为|是|在)?(?:什么时间|何时|哪(?:一)?天|几点|什么时候|多少|哪日|哪一天的几点)?")
+    r"(?:为|是|在)?(?:什么时间|何时|哪(?:一)?天(?:的?几点)?|几点|什么时候|多少|哪日)?")
 _DEADLINE_ROW = re.compile(
     rf"(?P<fix>更正(?:通知)?[：:]?|现更正[：:]?)?(?:(?:后续)?(?:说明|通知)中(?:又)?(?:写明|注明))?"
     rf"(?P<who>{_AUDIENCE})?(?P<action>{_MATTER})(?:材料)?(?:的)?"
     rf"(?:(?:截止|截至)(?:日期|时间|日)?(?:为|是|至|到|[：:]|于)?|须于)"
     rf"(?P<first>{_STAMP})(?:前提交)?"
     rf"(?:[，,](?:现)?(?:改为|更正为|调整为)(?P<second>{_STAMP}))?"
-    r"(?:，未(?:注明|说明)更正关系(?:或适用范围)?)?")
+    r"(?P<uncertain>，未(?:注明|说明)更正关系(?:或适用范围)?)?")
 _REPLACE_DEADLINE = re.compile(
     rf"(?:(?:现)?将)?(?P<who>{_AUDIENCE})?(?P<action>{_MATTER})(?:材料)?(?:的)?"
     rf"截止(?:日期|时间|日)?(?:由|从)(?P<first>{_STAMP})(?:改为|更正为|调整为)(?P<second>{_STAMP})")
@@ -268,6 +331,8 @@ def _deadlines(text, clauses, title, scope):
         if value is None or (row["second"] and other is None):
             return _unknown("invalid_deadline", replace(scope, time="unknown"))
         fix = row.groupdict().get("fix")
+        if row.groupdict().get("uncertain") and (fix or other or not active or value in active):
+            return _unknown("replacement_target_ambiguous", replace(scope, version="unknown"))
         if other is not None:
             if active and value not in active:
                 return _unknown("replacement_target_missing", replace(scope, version="unknown"))
@@ -302,23 +367,51 @@ def _deadlines(text, clauses, title, scope):
     if len(active) > 1:
         return _dispute("conflicting_deadlines", replace(scope, version="unknown"), active.values())
     value, deadline = next(iter(active.items()))
-    if ("几点" in text or question["precision"] == "时间") and len(value) == 3:
+    needs_clock = bool(re.search(r"几点|时间|几时|时刻|什么时候|何时", text))
+    if needs_clock and len(value) == 3:
         return _unknown("clock_time_missing", replace(scope, time="unknown"))
-    precision = "date" if question["precision"] in {"日期", "日"} or "天" in text else "time"
+    precision = "time" if needs_clock else "date"
     return Reading("deadline", scope, 3, (*annual.values(), deadline),
                    ("explicit_correction",) if corrected else (), (value, precision), action, who or "")
+
+
+def _attributes(group):
+    """Only entailments licensed by the enrollment vocabulary."""
+    mode = re.match(r"(?:非全日制|全日制)", group)
+    stage = group[mode.end():] if mode else group
+    facts = {stage}
+    if mode:
+        facts.add(mode[0])
+    if stage in {"硕士生", "博士生"}:
+        facts.add("研究生")
+    if stage in {"本科生", "研究生", "硕士生", "博士生", "留学生"}:
+        facts.add("学生")
+    return facts
 
 
 def _disjoint_groups(a, b):
     if not a or not b:
         return False
-    if {a, b} <= {"本科生", "研究生"}:
-        return a != b
-    if a.startswith("非全日制") and b.startswith("全日制"):
-        return True
-    if b.startswith("非全日制") and a.startswith("全日制"):
-        return True
-    return False
+    union = _attributes(a) | _attributes(b)
+    return {"本科生", "研究生"} <= union or {"全日制", "非全日制"} <= union
+
+
+def _eligibility(who, rule, clauses, scope):
+    admitted = rule["admitted"]
+    excluded = re.split(r"和|及|、", rule["excluded"])
+    wanted, allowed = _attributes(who), _attributes(admitted)
+    for group in excluded:
+        denied = _attributes(group)
+        if denied <= allowed or allowed <= denied:
+            return _dispute("conflicting_audience", replace(scope, audience="unknown"),
+                            (clauses[0].as_role("audience"),))
+        if not _disjoint_groups(admitted, group):
+            return _unknown("possible_audience_overlap", replace(scope, audience="unknown"))
+    if allowed <= wanted:
+        return _permission(scope, True, clauses, "申请", who)
+    if any(_attributes(group) <= wanted for group in excluded):
+        return _permission(scope, False, clauses, "申请", who)
+    return _unknown("unresolved_audience", replace(scope, audience="unknown"))
 
 # Entity and action slots are bounded opaque names. Slot equality is exact.
 # Do not let a hidden condition, negation, or modal become part of a name.
@@ -328,7 +421,7 @@ _PERMIT = ("可以", "允许", "可", "准许", "接受", "准予", "并非不�
            "不是不允许", "不是不能", "不是不可以")
 _DENY = ("不可以", "不允许", "禁止", "不接受", "不得", "不能", "不可", "不准", "不予受理")
 _POLARITY = "(?:" + "|".join(sorted(_PERMIT + _DENY, key=len, reverse=True)) + ")"
-_ASK = r"(?:能否|可否|是否允许|可以吗|能不能|可不可以|是否可以|可以|能|可)"
+_ASK = r"(?:能否|可否|是否允许|能不能|可不可以|是否可以|允许|可以|能|可)"
 _DAY = r"(?P<days>[1-9][0-9]?|[一二三四五六七八九十])个?(?P<unit>工作日|天|日)"
 _DIGITS = "零一二三四五六七八九十"
 
@@ -347,13 +440,22 @@ def _permission(scope, allowed, clauses, action, who="", *, conditional=False):
 
 
 _EXCEPTION = re.compile(
-    rf"(?:例外仅限|仅限)因(?P<reason>{_NAME})(?:且|并)经(?P<authority>{_NAME})"
-    rf"(?:审核)?批准(?:者|后)[，,](?:可|可以)在{_DAY}内(?P<verb>{_NAME})")
-_EXCEPTION_QUERY = re.compile(
-    rf"(?:我)?因(?P<reason>{_NAME})[，,且](?P<approval>已经获得|已获得|获得|已获|经|未获得|未获|未经|没有获得)"
-    rf"(?P<authority>{_NAME})(?:审核)?批准[，,](?:参加|办理)?(?P<subject>{_NAME}){_ASK}"
-    rf"(?:在)?(?P<nth>第)?{_DAY}(?:内)?(?P<verb>{_NAME})吗?")
-_DEFAULT_DENY = re.compile(rf"(?P<subject>{_NAME})(?:一律)?(?:不得|不接受|不允许|禁止)(?P<verb>{_NAME})")
+    rf"(?P<exclusive>例外仅限|仅限|仅|唯一例外为)?因(?P<reason>{_NAME})(?:且|并)(?:已)?(?:经|获|由)"
+    rf"(?P<authority>{_NAME})(?:审核)?批准(?:者|后|时|的)?[，,](?P<permit>方可|才可|可|可以|允许)"
+    rf"在{_DAY}内(?P<verb>{_NAME})")
+_APPROVED = ("已经获得", "已获得", "已经", "获得", "已获", "得到", "已有", "经")
+_NOT_APPROVED = ("未获得", "未获", "未经", "没有获得", "还没有", "尚未获", "没有得到")
+_APPROVAL = (rf"(?P<approval>{'|'.join(_APPROVED + _NOT_APPROVED)})"
+             rf"(?P<authority>{_NAME})(?:的)?(?:审核)?批准")
+_WINDOW = rf"在(?P<nth>第)?{_DAY}(?:内)?(?P<verb>{_NAME})(?:行|可以)?吗?"
+_EXCEPTION_QUERIES = (
+    re.compile(rf"(?:我)?因(?P<reason>{_NAME})[，,且]{_APPROVAL}[，,。]"
+               rf"(?:参加|办理)?(?P<subject>{_NAME}){_ASK}{_WINDOW}"),
+    re.compile(rf"(?P<subject>{_NAME})(?:遇到|碰上|因)(?P<reason>{_NAME})[，,]{_APPROVAL}"
+               rf"[，,](?:{_ASK})?{_WINDOW}"),
+)
+_DEFAULT_DENY = re.compile(rf"(?P<subject>{_NAME})(?:一律|通常|一般|原则上)?"
+                           rf"(?:不得|不接受|不允许|禁止)(?P<verb>{_NAME})")
 _LATE_EXCEPTION = re.compile(
     rf"因(?P<reason>{_NAME})(?:等不可抗力)?无法按时提交的[，,]经(?P<authority>{_NAME})"
     rf"(?:审核)?批准后[，,]可在{_DAY}内补交")
@@ -363,11 +465,12 @@ def _exception(text, clauses, scope):
     if len(clauses) != 2:
         return None
     rule, exception = clauses
-    question = _EXCEPTION_QUERY.fullmatch(text)
+    question = next((m for p in _EXCEPTION_QUERIES if (m := p.fullmatch(text))), None)
     denied = _DEFAULT_DENY.fullmatch(rule.text)
     permit = _EXCEPTION.fullmatch(exception.text)
     if question and denied and permit:
-        if (question["subject"] != denied["subject"]
+        if ((not permit["exclusive"] and permit["permit"] not in {"方可", "才可"})
+                or question["subject"] != denied["subject"]
                 or question["verb"] != denied["verb"] or question["verb"] != permit["verb"]
                 or question["authority"] != permit["authority"]
                 or any(_CAVEAT.search(question[key]) for key in ("subject", "verb", "authority", "reason"))
@@ -377,8 +480,10 @@ def _exception(text, clauses, scope):
         end, weekdays = _limit(permit)
         if workday != weekdays or (day > end and not question["nth"]):
             return _unknown("exception_time_unknown", replace(scope, time="unknown"))
-        allowed = (question["reason"] == permit["reason"] and day <= end
-                   and question["approval"] in {"已经获得", "已获得", "获得", "已获", "经"})
+        # Distinct descriptions of a cause need not describe disjoint events.
+        if question["reason"] != permit["reason"]:
+            return _unknown("exception_cause_unknown", replace(scope, conditions="unknown"))
+        allowed = day <= end and question["approval"] in _APPROVED
         return _permission(scope, allowed, clauses, question["verb"], conditional=True)
     question = re.fullmatch(rf"因({_NAME})错过截止日期[，,]还能(?:申请)?补交吗", text)
     permit = _LATE_EXCEPTION.fullmatch(exception.text)
@@ -391,27 +496,39 @@ def _exception(text, clauses, scope):
 
 
 _DUAL = rf"(?:兼具|兼有|同时具备|同时具有)(?P<first>{_NAME})(?:和|与|及)(?P<second>{_NAME})身份"
-_DUAL_QUERY = re.compile(
-    rf"(?P<campus>{_NAME}校区)(?P<project>{_NAME})[，,]{_DUAL}{_ASK}(?P<verb>{_NAME})吗?")
-_DUAL_RULE = re.compile(rf"{_DUAL}(?:者|的学生)(?P<modal>{_POLARITY})(?P<verb>{_NAME})")
-_CAMPUS = re.compile(rf"(?P<project>{_NAME})(?:限于|仅限|仅适用于)(?P<campus>{_NAME}校区)")
+_ROLES = rf"(?P<first>{_NAME})(?:兼任|兼|同时为|同时是|也是)(?P<second>{_NAME})"
+_DUAL_QUERIES = (
+    re.compile(rf"(?P<campus>{_NAME}校区)(?P<project>{_NAME})[，,]{_DUAL}{_ASK}(?P<verb>{_NAME})吗?"),
+    re.compile(rf"(?:我是|身为)?(?P<campus>{_NAME}校区)的{_ROLES}[，,]在(?P<project>{_NAME})"
+               rf"{_ASK}(?P<verb>{_NAME})吗?"),
+    re.compile(rf"(?:我是|身为)?{_ROLES}[，,]在(?P<campus>{_NAME}校区)(?:参加)?(?P<project>{_NAME})"
+               rf"{_ASK}(?P<verb>{_NAME})吗?"),
+)
+_DUAL_RULES = tuple(re.compile(rf"{pair}(?:者|的学生|的)[，,]?(?P<modal>{_POLARITY})(?P<verb>{_NAME})")
+                    for pair in (_DUAL, _ROLES))
+_CAMPUS = re.compile(rf"(?P<project>{_NAME})(?:本页|本规定|本次)?(?:限于|仅限|仅适用于|只对|仅对)"
+                     rf"(?P<campus>{_NAME}校区)(?:有效|适用)?")
 
 
 def _dual_identity(text, clauses, scope):
-    question = _DUAL_QUERY.fullmatch(text)
+    question = next((m for p in _DUAL_QUERIES if (m := p.fullmatch(text))), None)
     if not question or len(clauses) != 2:
         return None
     campus = _CAMPUS.fullmatch(clauses[0].text)
-    rule = _DUAL_RULE.fullmatch(clauses[1].text)
+    rule = next((m for p in _DUAL_RULES if (m := p.fullmatch(clauses[1].text))), None)
     if not campus or not rule:
         return _unknown("unresolved_identity_rule", replace(scope, audience="unknown"))
     if (question["project"] != campus["project"] or question["verb"] != rule["verb"]
             or {question["first"], question["second"]} != {rule["first"], rule["second"]}
-            or question["first"] == question["second"]):
+            or question["first"] == question["second"]
+            or any(_CAVEAT.search(question[k]) for k in ("first", "second", "verb", "project"))
+            or _CAVEAT.search(campus["campus"]) or _CAVEAT.search(question["campus"])):
         return _unknown("unresolved_dual_identity", replace(scope, audience="unknown"))
     if question["campus"] != campus["campus"]:
+        if question["campus"] in campus["campus"] or campus["campus"] in question["campus"]:
+            return _unknown("ambiguous_campus", replace(scope, subject="unknown"))
         return Reading("subject_mismatch", replace(scope, subject="mismatch", audience="match"),
-                       0, (clauses[0].as_role("campus"),), answer="校区")
+                       0, (clauses[0].as_role("campus"), clauses[1].as_role("audience")), answer="校区")
     return _permission(scope, rule["modal"] in _PERMIT, clauses, rule["verb"], "dual", conditional=True)
 
 
@@ -445,23 +562,26 @@ def _compound(text, clauses, scope):
 
 
 _SINGLE_QUERY = re.compile(
-    rf"(?P<subject>{_NAME})??(?:这边|这里|中|里)?{_ASK}(?P<verb>{_NAME})吗?")
+    rf"(?P<participate>报名|参加|在|有关)?(?P<subject>{_NAME})??(?:之后|后|这边|这里|中|里)?[，,]?"
+    rf"{_ASK}(?P<verb>{_NAME})吗?")
 _SINGLE_RULE = re.compile(
-    rf"(?:按|根据|依据)?(?P<subject>{_NAME})??(?:的)?(?:细则|规定|规则)?[，,：:]?"
-    rf"(?P<modal>{_POLARITY})(?P<verb>{_NAME})")
+    rf"(?:按|根据|依据|参加)?(?P<subject>{_NAME})??(?:的)?(?:细则|明确规定|规定是|规定|规则)?"
+    rf"(?P<role>参与人员|参与者|参加者|报名人员)?[，,：:]?(?:一律)?(?P<modal>{_POLARITY})(?P<verb>{_NAME})")
 _EXCLUSIONS = re.compile(
     rf"(?:本项目|本次招募)仅面向(?P<admitted>{_AUDIENCE})开放[，,]"
     rf"(?P<excluded>{_AUDIENCE}(?:(?:和|及|、){_AUDIENCE})*)不在招募范围内")
 
 
 def _access(text, clauses, title, scope):
-    multipart = re.fullmatch(r"([^？?]+)[，,](?:在哪里办|如何办理|办理渠道是什么|提交到哪里)", text)
+    multipart = re.fullmatch(r"([^？?]+)[，,？?](?:还想知道|应当|请问)?"
+                             r"(?:在哪里办(?:理)?|去哪里办(?:理)?|如何办理|办理渠道(?:是什么)?|"
+                             r"通过什么(?:途径|渠道)办理|提交到哪里)", text)
     if not multipart:
         return _access_core(text, clauses, title, scope)
     result = _access_core(multipart[1], clauses, title, scope)
     if result and result.kind == "access" and result.grade == 3:
         return replace(result, grade=2, findings=(*result.findings, "channel_missing"))
-    return result
+    return _unknown("unresolved_multipart_intent", scope)
 
 
 def _access_core(text, clauses, title, scope):
@@ -478,16 +598,7 @@ def _access_core(text, clauses, title, scope):
         who = re.fullmatch(rf"({_AUDIENCE}){_ASK}申请(?:这个|本|该)?({_NAME})?", text)
         rule = _EXCLUSIONS.fullmatch(clause.text)
         if who and rule and (who[2] in (None, "项目") or who[2] in title):
-            excluded = re.split(r"和|及|、", rule["excluded"])
-            if rule["admitted"] in excluded:
-                return _dispute("conflicting_audience", scope, (clause.as_role("audience"),))
-            if who[1].startswith("非全日制") and "非全日制学生" in excluded:
-                if rule["admitted"].startswith("非全日制"):
-                    return _dispute("conflicting_audience", scope, (clause.as_role("audience"),))
-                return _permission(scope, False, clauses, "申请", who[1])
-            if who[1] in excluded or who[1] == rule["admitted"]:
-                return _permission(scope, who[1] == rule["admitted"], clauses, "申请", who[1])
-            return _unknown("unresolved_audience", replace(scope, audience="unknown"))
+            return _eligibility(who[1], rule, clauses, scope)
 
     question = _SINGLE_QUERY.fullmatch(text)
     if not question:
@@ -495,7 +606,8 @@ def _access_core(text, clauses, title, scope):
     verb = question["verb"]
     subject = question["subject"] or ""
     who = subject if re.fullmatch(_AUDIENCE, subject) else ""
-    if _CAVEAT.search(verb) or (not who and _CAVEAT.search(subject)):
+    if (_CAVEAT.search(verb) or (not who and _CAVEAT.search(subject))
+            or (question["participate"] and not subject)):
         return _unknown("unresolved_access_qualification", scope)
     outcomes = {}
     for clause in clauses:
@@ -505,7 +617,7 @@ def _access_core(text, clauses, title, scope):
         actor = row["subject"] or ""
         if actor in {"本项目", "本次", "该项目"} and not subject:
             actor = ""
-        if actor != subject:
+        if actor != subject or (row["role"] and question["participate"] not in {"报名", "参加"}):
             return _unknown("unresolved_access_subject", scope)
         outcomes.setdefault(row["modal"] in _PERMIT, clause)
     if len(outcomes) > 1:
@@ -514,13 +626,20 @@ def _access_core(text, clauses, title, scope):
     allowed, proof = next(iter(outcomes.items()))
     return _permission(scope, allowed, (proof,), verb, who)
 
+_YEAR_PREFIX = r"(?:(?P<before>[0-9]{4})年(?:度)?的?)?"
+_YEAR_SUFFIX = r"(?:在?(?P<after>[0-9]{4})年度)?"
 _NAMED_QUESTION = re.compile(
-    rf"(?P<name>{_NAME})(?:(?P<year>[0-9]{{4}})年度)?(?:的)?"
-    r"(?:截止时间(?:能查到吗|是几点|是什么|是何时)?|(?:到底)?几点截止|什么时候截止)")
+    rf"(?:请告知|想了解)?{_YEAR_PREFIX}(?P<name>{_NAME}){_YEAR_SUFFIX}的?"
+    r"(?:(?:受理)?截止(?:时间)?(?:是|到)?(?:能查到吗|几点|什么时间|什么时候|什么|何时)?|"
+    r"(?:到底|哪天)?(?:几点|何时|什么时候)截止|受理到(?:什么时间|什么时候))")
 _NAMED_YEAR = re.compile(rf"({_NAME})(?:条款|规定)(?:只|仅)在([0-9]{{4}})年内有效")
 _NAMED_DATE = re.compile(
-    rf"(?P<fix>更正后以此为准[，,]|更正[：:])?(?P<name>{_NAME})??(?P<old>原载|原定)?"
-    rf"截止时间(?:为|是|[：:])(?P<value>{_STAMP})")
+    rf"(?P<fix>更正后以此为准[，,]|更正[：:]|原(?:时间|日期|期限)(?:取消|作废)[，,])?"
+    rf"(?:(?:同页|同一事项(?:的另一段)?)(?:也写道|称|还写明)[，,]?)?"
+    rf"{_YEAR_PREFIX}(?P<name>{_NAME})??{_YEAR_SUFFIX}[：:]?(?P<old>原载|原定)?"
+    rf"(?:(?:受理)?截止(?:时间)?(?:为|是|[：:])|受理(?:到|截至))(?P<value>{_STAMP})"
+    rf"(?:为止)?(?P<expires>[，,]次年失效)?")
+_SEPARATE_DATE = re.compile(rf"(?:另项|其他)(?:安排|事项)[：:]({_NAME})(?:报名|申请|缴费)截止时间为({_STAMP})")
 
 
 def _named_deadline(text, clauses, title, scope):
@@ -530,10 +649,16 @@ def _named_deadline(text, clauses, title, scope):
     annual = {}
     active = {}
     corrected = False
-    name, year = question["name"], question["year"]
+    if question["before"] and question["after"]:
+        return _unknown("ambiguous_annual_scope", replace(scope, time="unknown"))
+    name, year = question["name"], question["before"] or question["after"]
     antecedent = ()
     old = False
     for clause in clauses:
+        separate = _SEPARATE_DATE.fullmatch(clause.text)
+        if (separate and title.startswith(name) and name not in clause.text and separate[1] not in text
+                and not _CAVEAT.search(separate[1]) and _stamp(separate[2])):
+            continue
         period = _NAMED_YEAR.fullmatch(clause.text)
         if period and period[1] == name:
             annual[period[2]] = clause.as_role("annual_scope")
@@ -544,6 +669,13 @@ def _named_deadline(text, clauses, title, scope):
         stamp = _stamp(row["value"])
         if not stamp:
             return _unknown("invalid_deadline", replace(scope, time="unknown"))
+        stated_year = row["before"] or row["after"]
+        if (row["before"] and row["after"]) or (row["expires"] and not stated_year):
+            return _unknown("ambiguous_annual_scope", replace(scope, time="unknown"))
+        if stated_year:
+            if int(stated_year) != stamp[0]:
+                return _unknown("deadline_year_mismatch", replace(scope, time="unknown"))
+            annual[stated_year] = clause.as_role("annual_scope")
         if row["fix"]:
             if len(active) != 1:
                 return _unknown("replacement_target_ambiguous", replace(scope, version="unknown"))
@@ -572,19 +704,24 @@ def _named_deadline(text, clauses, title, scope):
     if not active or len(next(iter(active))) != 5:
         return _unknown("clock_time_missing", replace(scope, time="unknown"))
     value, deadline = next(iter(active.items()))
-    return Reading("deadline", scope, 3, (*annual.values(), *antecedent, deadline),
+    periods = tuple(loc for loc in annual.values() if loc.start != deadline.start)
+    return Reading("deadline", scope, 3, (*periods, *antecedent, deadline),
                    ("explicit_correction",) if corrected else (), (value, "time"))
 
 
 _MATERIALS = re.compile(
     rf"(?:(?P<who>{_AUDIENCE})?申请(?P<object>校内宿舍|宿舍)?(?:须|需要|应当)提交|"
-    rf"申请材料(?:包括|为|[：:])|(?P<project>{_NAME})[：:]材料清单(?:包括|为)|"
-    rf"(?:要)?申领(?P<claim>{_NAME})[，,](?:应当|须|需要)提交)"
+    rf"申请材料(?:包括|为|[：:])|(?:要)?(?:申领|申办|申请)?(?P<project>{_NAME})[，,：:]?(?:申请)?"
+    rf"(?:(?:所需)?材料(?:清单)?(?:包括|为)|(?:应当|须|需要|需|请|要求)(?:提交|提供|备好|备齐|交)))"
     r"(?P<items>[\u4e00-\u9fffA-Za-z0-9、]{1,200})")
+_MATERIAL_INTENT = r"(?:具体)?(?:(?:需要|要准备|要|交)(?:哪些|什么)材料|材料(?:有)?哪些|材料(?:清单|要求))"
+_CHANNEL_INTENT = r"(?:提交到哪里|在哪里办(?:理)?|办理渠道(?:是什么)?|如何递交|通过什么渠道办理)"
 _MATERIALS_QUERY = re.compile(
     rf"(?:(?P<who>{_AUDIENCE})?申请(?P<object>校内宿舍|宿舍)?(?:需要提交哪些材料|要准备哪些材料|材料有哪些)|"
-    rf"办理(?P<project>{_NAME})(?:具体)?要哪些材料)(?P<channel>[，,](?:提交到哪里|在哪里办|办理渠道是什么))?")
-_CHANNEL_FIRST = re.compile(rf"(?:请告知)?({_NAME})的办理渠道(?:与|和|及)(?:必需|所需)?材料")
+    rf"(?:办理|申领|申请)?(?P<project>{_NAME})的?{_MATERIAL_INTENT})"
+    rf"(?P<channel>[，,与和及]{_CHANNEL_INTENT}(?:能说一下吗)?)?")
+_CHANNEL_FIRST = re.compile(rf"(?:请告知)?({_NAME})的?{_CHANNEL_INTENT}[，,与和及]"
+                            rf"(?:{_MATERIAL_INTENT}|(?:必需|所需)?材料(?:有哪些)?)")
 
 
 def _materials(text, clauses, title, scope):
@@ -597,16 +734,23 @@ def _materials(text, clauses, title, scope):
     kind = question["object"] if question else None
     needs_channel = bool(reverse or question["channel"])
     row = _MATERIALS.fullmatch(clauses[0].text)
-    if (not row or (row["project"] or row["claim"]) != project
+    if (not row or row["project"] != project or (project and _CAVEAT.search(project))
             or row["who"] != who or row["object"] != kind):
         return _unknown("unresolved_materials_subject", scope)
-    if re.search(r"任选|或者|任一|必须|另|等|不|或|如|可能|之一|仅需|可选|无需", row["items"]):
+    if (re.search(r"任选|任一|必须|另|等|不|或|如|可能|之一|仅需|可选|无需|至|交|到|"
+                  r"通过|寄|发送|上传|办理|转|由|并|须|前往|线上|线下|渠道|地址|"
+                  r"窗口|平台|邮箱|送|办公室|教务处|网站|网上|线下|系统|受理|领取|递|截止", row["items"])
+            or any(not re.fullmatch(r"[\u4e00-\u9fffA-Za-z0-9]{0,24}"
+                                    r"(?:表|单|书|卡|件|证|信|条|回执|说明|记录|证明|简历|照片|报告)", item)
+                   for item in re.split(r"、|和|及|与", row["items"]))):
         return _unknown("unresolved_materials_qualifier", scope)
     basis = [clauses[0].as_role("materials")]
     for clause in clauses[1:]:
         if re.fullmatch(r"提交渠道(?:与具体联系人)?(?:将)?另行通知", clause.text) and needs_channel:
             basis.append(clause.as_role("missing_channel"))
-        elif clause.text != "材料缺一不可":
+        elif clause.text == "材料缺一不可":
+            basis.append(clause.as_role("mandatory_items"))
+        else:
             return _unknown("unresolved_materials_context", scope)
     scope = replace(scope, subject="match", audience="match" if who else "not_applicable")
     return Reading("materials", scope, 2 if needs_channel else 3, tuple(basis),
@@ -617,13 +761,17 @@ def _topic(text, clauses, title, scope):
     if len(clauses) != 1:
         return None
     clause = clauses[0]
-    question = re.fullmatch(rf"(?:有|如何查询)?({_NAME})的(?:退款|退费)(?:方式|流程|步骤)吗?", text)
+    question = re.fullmatch(
+        rf"(?:有|如何查询|关于|想知道|能否说明)?({_NAME})(?:的|[，,])"
+        r"((?:退款|退费|申请|报名|办理|参加|收费|资格)(?:方式|流程|步骤|时间|期限|限制|条件|标准))"
+        r"(?:是什么|吗)?", text)
     background = re.fullmatch(rf"({_NAME})(?:介绍|展示|讲述)(?:了)?"
                               r"[\u4e00-\u9fff]{0,24}(?:风俗|历史|历史沿革|概况|发展历程|背景|风光)", clause.text)
-    if question and background and not re.search(r"退款|退费|退回|收费|办理|申请", clause.text):
+    if (question and background and not _CAVEAT.search(clause.text)
+            and not re.search(r"退款|退费|退回|收费|办理|申请|条件|资格|期限|时间|通过|流程", clause.text)):
         if question[1] == background[1]:
             return Reading("background", replace(scope, subject="match"), 1, (clause.as_role("topic"),))
-        if (question[1] not in background[1] and background[1] not in question[1]
+        if (question[1] not in clause.text and question[1] not in title and background[1] not in question[1]
                 and not _CAVEAT.search(background[1])):
             return Reading("subject_mismatch", replace(scope, subject="mismatch"), 0,
                            (clause.as_role("subject"),), answer="项目")
@@ -699,11 +847,14 @@ def assess_rationale(reading: Reading, rationale: str) -> str:
         if items and reading.grade == 3 and items[1] == reading.answer:
             return "supported"
     if kind in {"background", "subject_mismatch"}:
-        scope = re.fullmatch(r"(项目|校区|事项)(相同|不同)[，,](适用范围不符|仅提供背景)", claim)
+        scope = re.fullmatch(r"(项目|校区|事项)(相同|不同)[，,](适用范围相符|适用范围不符|仅提供背景)", claim)
         expected = "项目" if kind == "background" else reading.answer
         if scope and scope[1] == expected:
-            return _judge((scope[2] == "相同") == (kind == "background")
-                          and (scope[3] == "仅提供背景") == (kind == "background"))
+            if (scope[2] == "相同") != (kind == "background"):
+                return "contradicted"
+            if scope[3] == "适用范围相符":
+                return "unknown" if kind == "background" else "contradicted"
+            return _judge((scope[3] == "仅提供背景") == (kind == "background"))
     if kind == "year_filter":
         match = re.fullmatch(r"发布(?:时间|日期)(不符合|符合)(?:年份|年度)筛选", claim)
         if match:

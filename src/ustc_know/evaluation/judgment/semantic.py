@@ -14,11 +14,9 @@ from ustc_know.corpus.snapshot import digest, encoded
 from .adapter import JudgeProposal, JudgeRequest, hold_judge_request
 from .permissions import AuthorizedView
 from .semantic_rules import Location, Reading, Scope, assess_rationale, read_policy
-from .verification import (
-    Check, EvidenceDiagnostics, _canonical_proposal, _covered, _inspect,
-)
+from .verification import Check, EvidenceDiagnostics, _canonical_proposal, _inspect
 
-VALIDATOR_ID = "semantic-review-1"
+VALIDATOR_ID = "semantic-review-2"
 Verdict = Literal["supported", "contradicted", "unknown", "disputed"]
 
 
@@ -74,7 +72,7 @@ def _checked(request, proposal, permission_sha, diagnostics=None):
     return proposal, checked
 
 
-def _compare(request: JudgeRequest, reading: Reading, proposal: JudgeProposal,
+def _compare(reading: Reading, proposal: JudgeProposal,
              diagnostics: EvidenceDiagnostics) -> SemanticReceipt:
     def report(verdict, *, rationale="unknown", grade="unknown", context="unknown",
                supporting=(), counterevidence=(), findings=()):
@@ -102,10 +100,12 @@ def _compare(request: JudgeRequest, reading: Reading, proposal: JudgeProposal,
 
     # Coverage of the decisive clauses is different from body coverage. A
     # counterexample can lie outside the proposer's selected evidence.
-    body = request.view["document"]["fields"]["body"]
-    spans = [(o["start"], o["end"]) for o in proposal.evidence_offsets
-             if o["field"] == "body" and o["role"] != "contradiction"]
-    cited = all(_covered(loc.start, loc.end, spans, body) for loc in reading.basis)
+    # Joining detached words can reconstruct exact text while presenting the
+    # negation after the action. Require an intact quote for each premise.
+    cited = all(any(o["field"] == loc.field and o["field_sha256"] == loc.field_sha256
+                    and o["paragraph"] == loc.paragraph and o["role"] != "contradiction"
+                    and o["start"] <= loc.start and loc.end <= o["end"]
+                    for o in proposal.evidence_offsets) for loc in reading.basis)
     rationale = assess_rationale(reading, proposal.rationale)
     grade = "supported" if proposal.grade == reading.grade else "contradicted"
     findings = []
@@ -134,7 +134,7 @@ def _review_projection(request: JudgeRequest, proposal: JudgeProposal,
         raise TypeError("semantic review requires EvidenceDiagnostics")
     reading = read_policy(request.view["query"], request.view["document"])
     proposal, checked = _checked(request, proposal, diagnostics.permission_sha256, diagnostics)
-    return _compare(request, reading, proposal, checked)
+    return _compare(reading, proposal, checked)
 
 
 def _require_binding(view, proposal, diagnostics):
@@ -187,9 +187,9 @@ def check_semantic_review(authorized_view: AuthorizedView, proposal: JudgePropos
         reading = read_policy(request.view["query"], request.view["document"])
         reviewer, review_diagnostics = _checked(
             other, reviewer_proposal, reviewer_view.decision.permission_sha256)
-        review = _compare(other, reading, reviewer, review_diagnostics)
+        review = _compare(reading, reviewer, review_diagnostics)
         primary, checked = _checked(request, proposal, diagnostics.permission_sha256, diagnostics)
-        result = _compare(request, reading, primary, checked)
+        result = _compare(reading, primary, checked)
     authorized_view.revalidate()
     reviewer_view.revalidate()
 
