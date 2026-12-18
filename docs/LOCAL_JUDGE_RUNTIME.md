@@ -59,8 +59,10 @@ systemd user scope with cgroup v2. No elevated service installation, user home,
 credential variables, network interfaces other than private loopback, GPU
 device, source cache or event store is provided to a worker. Runtime mounts
 are read-only. The worker gets an empty temporary filesystem and anonymous
-read-only copies of its runner and model. This first backend supports a maximum
-64 MiB model artifact, standard-library workers and no persistent model server.
+read-only copies of its runner and model. While the generic specification has
+a 64 MiB allocation guard, this tested profile enforces a stricter 1 MiB file
+limit during setup. The pilot uses compressed artifacts below that ceiling,
+standard-library workers and no persistent model server.
 
 The host verifies live memory, swap, process-count and CPU limits before any
 task bytes are sent. It samples CPU consumption and peak memory from the

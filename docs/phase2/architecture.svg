@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="530" viewBox="0 0 1080 530" role="img" aria-labelledby="title description">
+<title id="title">科大知道 V2 离线判断与证据回放</title>
+<desc id="description">注册计划和授权校验后执行隔离模型，独立核对原文和语义。只有合格记录进入受控评分。最终试验不具备真实材料准入资格。</desc>
+<style>
+text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;fill:#162532;font-size:18px}
+.name{font-weight:700;font-size:21px}.note{fill:#415568;font-size:16px}
+.node{stroke:#cfdae5;stroke-width:1.2;fill:#f7fafd}
+.line{stroke:#5f778b;stroke-width:2;fill:none;marker-end:url(#arr)}
+</style>
+<defs><marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L6 3.5L0 7" stroke="#5f778b" stroke-width="1.1" fill="none"/></marker></defs>
+<rect width="1080" height="530" fill="#fff" rx="16"/>
+<text x="31" y="45" style="font-size:27px;font-weight:700">科大知道 V2 · 离线判断流水线</text>
+<text x="1047" y="44" text-anchor="end" class="note">合成实验 · 不进入线上请求</text>
+<g transform="translate(32 82)"><rect class="node" width="292" height="91" rx="12"/><text x="18" y="36" class="name">冻结计划与样本</text><text x="18" y="67" class="note">固定模型、题集和调用次数</text></g>
+<g transform="translate(394 82)"><rect class="node" width="292" height="91" rx="12"/><text x="18" y="36" class="name">逐对核验授权</text><text x="18" y="67" class="note">查询、文档、字段和有效期</text></g>
+<g transform="translate(756 82)"><rect class="node" width="292" height="91" rx="12"/><text x="18" y="36" class="name">隔离运行本机模型</text><text x="18" y="67" class="note">限时、限额、可停止</text></g>
+<g transform="translate(756 228)"><rect class="node" width="292" height="91" rx="12"/><text x="18" y="36" class="name">验证引文</text><text x="18" y="67" class="note">原文字段、段落和位置</text></g>
+<g transform="translate(394 228)"><rect class="node" width="292" height="91" rx="12"/><text x="18" y="36" class="name">独立复核语义</text><text x="18" y="67" class="note">先读材料，再比对理由与等级</text></g>
+<g transform="translate(32 228)"><rect class="node" width="292" height="91" rx="12"/><text x="18" y="36" class="name">记录判断与复核</text><text x="18" y="67" class="note">保留未判、争议、受限及零级</text></g>
+<g transform="translate(32 376)"><rect class="node" width="292" height="91" rx="12"/><text x="18" y="36" class="name">受控导出</text><text x="18" y="67" class="note">最高仅标为单模型探索性判断</text></g>
+<g transform="translate(394 376)"><rect class="node" width="292" height="91" rx="12"/><text x="18" y="36" class="name">离线重评分</text><text x="18" y="67" class="note">复用排名，核对原始运行回执</text></g>
+<g transform="translate(756 376)"><rect class="node" width="292" height="91" rx="12"/><text x="18" y="36" class="name">审计与回放</text><text x="18" y="67" class="note">复验授权、证据链与报告摘要</text></g>
+<path class="line" d="M324 127H389"/>
+<path class="line" d="M686 127H751"/>
+<path class="line" d="M902 173V223"/>
+<path class="line" d="M756 273H691"/>
+<path class="line" d="M394 273H329"/>
+<path class="line" d="M178 319V371"/>
+<path class="line" d="M324 421H389"/>
+<path class="line" d="M686 421H751"/>
+<path d="M540 173V201H178V223" stroke="#b15e1c" fill="none" stroke-dasharray="5 4" stroke-width="1.6" marker-end="url(#arr)"/>
+<text x="193" y="195" style="fill:#8c4719;font-size:15px">拒绝时只留最小状态记录，不派发模型</text>
+<rect x="32" y="376" width="6" height="91" fill="#2a679d" rx="3"/>
+<text x="32" y="506" class="note">质量或授权不足时停止。文档可公开访问、模型意见相同，都不能替代授权或人工复核。</text>
+</svg>

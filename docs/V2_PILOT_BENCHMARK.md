@@ -54,7 +54,13 @@ normalized forms confined to correct or wrong-rationale proposals. Such
 wording can reveal the perturbation class. This pilot does not establish
 robustness to independent paraphrases or measure natural error prevalence.
 
-## Operator protocol
+## Library protocol
+
+The following calls describe the underlying library. For an actual experiment
+the [local runner](V2_LOCAL_PILOT.md) also requires
+[registration and one-time custody](PILOT_CUSTODY.md). The local manifest
+alone is insufficient. The [2026-12-18 batch](phase2/README.md) is retired.
+Never use a library call or a fresh directory to reopen it for selection.
 
 1. Import `ustc_know.evaluation.judgment.benchmark` as `pilot`.
    `pilot.training_examples()` provides only train inputs (`query`, `document`)

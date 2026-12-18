@@ -1,0 +1,161 @@
+{
+  "cases": {
+    "blocked_input": {
+      "count": 20,
+      "expected": "timeout",
+      "max_elapsed_ms": 411.885
+    },
+    "cancel": {
+      "count": 20,
+      "expected": "cancelled",
+      "max_elapsed_ms": 45.377,
+      "max_intervention_ms": 12.207
+    },
+    "control": {
+      "count": 20,
+      "expected": "ok",
+      "max_elapsed_ms": 52.416,
+      "max_intervention_ms": 0
+    },
+    "crash": {
+      "count": 20,
+      "expected": "worker_failed",
+      "max_elapsed_ms": 43.388,
+      "max_intervention_ms": 0
+    },
+    "descendant": {
+      "count": 20,
+      "expected": "timeout",
+      "max_elapsed_ms": 412.498,
+      "max_intervention_ms": 0
+    },
+    "exit_cancel": {
+      "count": 20,
+      "expected": "cancelled",
+      "max_elapsed_ms": 48.912,
+      "max_intervention_ms": 0
+    },
+    "expire": {
+      "count": 20,
+      "expected": "authorization_changed",
+      "max_elapsed_ms": 48.256,
+      "max_intervention_ms": 12.234
+    },
+    "host_exit": {
+      "count": 20,
+      "expected": "empty_scope",
+      "max_elapsed_ms": 6.647
+    },
+    "ignore_term": {
+      "count": 20,
+      "expected": "timeout",
+      "max_elapsed_ms": 412.49,
+      "max_intervention_ms": 0
+    },
+    "invalid_bytes": {
+      "count": 20,
+      "expected": "invalid",
+      "max_elapsed_ms": 57.903,
+      "max_intervention_ms": 0
+    },
+    "late": {
+      "count": 20,
+      "expected": "timeout",
+      "max_elapsed_ms": 411.969,
+      "max_intervention_ms": 0
+    },
+    "memory_limit": {
+      "count": 20,
+      "expected": "worker_failed",
+      "max_elapsed_ms": 124.055,
+      "max_intervention_ms": 0
+    },
+    "overlap": {
+      "count": 20,
+      "expected": "cancelled",
+      "max_elapsed_ms": 49.211,
+      "max_intervention_ms": 12.305
+    },
+    "partial_revoke": {
+      "count": 20,
+      "expected": "authorization_changed",
+      "max_elapsed_ms": 78.867,
+      "max_intervention_ms": 35.396
+    },
+    "recovery": {
+      "count": 20,
+      "expected": "ok",
+      "max_elapsed_ms": 49.198,
+      "max_intervention_ms": 0
+    },
+    "revoke": {
+      "count": 20,
+      "expected": "authorization_changed",
+      "max_elapsed_ms": 47.697,
+      "max_intervention_ms": 12.383
+    },
+    "revoke_stall": {
+      "count": 20,
+      "expected": "authorization_changed",
+      "max_elapsed_ms": 44.873,
+      "max_intervention_ms": 12.429
+    },
+    "rollback": {
+      "count": 20,
+      "expected": "authorization_changed",
+      "max_elapsed_ms": 46.222,
+      "max_intervention_ms": 12.271
+    },
+    "stall": {
+      "count": 20,
+      "expected": "timeout",
+      "max_elapsed_ms": 412.254,
+      "max_intervention_ms": 0
+    },
+    "startup_cancel": {
+      "count": 20,
+      "expected": "cancelled",
+      "max_elapsed_ms": 4.736,
+      "max_intervention_ms": 0
+    },
+    "stderr_flood": {
+      "count": 20,
+      "expected": "stderr_limit",
+      "max_elapsed_ms": 48.526,
+      "max_intervention_ms": 0
+    },
+    "stdout_flood": {
+      "count": 20,
+      "expected": "stdout_limit",
+      "max_elapsed_ms": 44.583,
+      "max_intervention_ms": 0
+    },
+    "task_limit": {
+      "count": 20,
+      "expected": "resource_limit",
+      "max_elapsed_ms": 47.191,
+      "max_intervention_ms": 0
+    }
+  },
+  "intervention_limit_ms": 200,
+  "kind": "synthetic-workers",
+  "limits": {
+    "cleanup_ms": 500,
+    "cpu_seconds": 2,
+    "error_bytes": 4096,
+    "input_bytes": 286720,
+    "ledger_bytes": 32768,
+    "memory_mib": 256,
+    "output_bytes": 65536,
+    "poll_ms": 10,
+    "tasks": 12,
+    "wall_ms": 400
+  },
+  "preflight_version": "pilot-faults-1",
+  "sources": {
+    "isolation.py": "b40fb12bfd28bdd2461c95e6b59eabfd41b8d71df501223f9d9a624d6deda9b3",
+    "permissions.py": "d806b0d7ffa5e47d5a0d1587754b66bb2623ba6d13ca3eebe096f7cf3dacbb2d",
+    "pilot_faults.py": "fee7a43b8a2559b529f08b335691bfe8a41105ea2cae55c8415b9e3c0d2d79ea",
+    "runtime.py": "a89f42f85e92c091c47c856f31aa9ee06b71b602b46e05d3edbe831ce9be297a"
+  }
+}

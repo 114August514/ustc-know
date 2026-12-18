@@ -1,5 +1,11 @@
 # ADR-017 local model experiment
 
+**This batch was consumed on 2026-12-18.** See the [results](phase2/README.md)
+and [pinned replay](phase2/replay.md). Use the replay operation only for the
+completed batch, within its valid authorization window. The fit-to-test
+sequence below documents the original protocol. A new selection experiment
+requires a fresh, independently reviewed bank.
+
 This is a **synthetic-only** CPU classification experiment. It measures the
 limits of fitted local predictors with a small claim vocabulary and an
 independent policy reader. It does not exercise a pretrained conversational

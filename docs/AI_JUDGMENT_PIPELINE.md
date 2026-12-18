@@ -227,12 +227,11 @@ relevant. Absence of risk flags does not establish correctness.
 The context pass is a deliberately narrow *coverage* assertion, not a semantic
 context pass for the event schema. Diagnostic `unknown` support must not be
 mapped to event `supported`. This module does not write EventStore decisions,
-promote trust tiers or invoke another model. Independent semantic verification,
-the attempt/decision writer, authenticated runtime identity, enforceable local
-execution budgets, and privacy/authorization review for real data remain
-separate gates. A permission lock serializes cooperating writers, not a
-sandbox; a hung adapter can still delay revocation, and a local adapter is
-trusted code until a process isolation boundary is implemented.
+promote trust tiers or invoke another model. The supervised pilot has a
+separate process, bounded semantic review, resource limits and private
+observation writer. The synchronous adapter remains a trusted test helper.
+The [trial results](phase2/README.md) describe the limits of those controls
+and the still outstanding real-material and human-review requirements.
 
 Regression tests exercise all 12 existing synthetic anchors and adversarial
 variants: clipped negation/exception, conflicting deadlines, partial source,
@@ -272,8 +271,8 @@ if not decision.allowed:
     # No judgment view, attempt, or model dispatch is created.
 else:
     authorized_view = gate.build_view(decision)
-    # A future local adapter may consume authorized_view.view here.
-    # No adapter is enabled in this phase.
+    # This offline grant does not authorize inference. The separate local
+    # pilot uses an exact local_model grant and a pinned worker.
 ```
 
 A completed attempt/decision event must be appended with the same
@@ -291,9 +290,11 @@ A completed attempt/decision event must be appended with the same
 - The current gate supports one verified snapshot for both source and
   evaluation data. Cross-snapshot/public-projection authorization needs a
   separately reviewed extension.
-- No production corpus, real judgment data, model weights, API key, or model
-  request is used by these tests. No model adapter or remote API integration is
-  implemented.
+- The ordinary contract tests run without real material or model inference.
+  The [opt-in experiment](V2_LOCAL_PILOT.md) fits small classifiers from
+  synthetic training data, then runs them offline. The [operator entry
+  point](OPERATOR_PILOT.md) requires separate authorization. There is no
+  remote model integration.
 - No AI judgment can become Gold automatically. Without independently
   verified human review, the Gold layer remains empty.
 
