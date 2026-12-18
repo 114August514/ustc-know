@@ -12,6 +12,10 @@ B：React/TypeScript/Vite、Material UI、TanStack Router/Query、PDF.js、OpenA
 
 不引入 Next.js 服务端职责重叠；V1 保底，先搜索阅读核心闭环，再高级工作区。
 
+## 2026-12-18 设计澄清
+
+复用 V1 的品牌、搜索优先、原文核对和阅读经验。具体版式与交互由学生任务、对应成熟产品的实际设计和 Material Design 3 共同指导。允许改进旧版布局和信息层级，按[设计契约](../../web/design-contract.md)用实际截图与任务验证。技术栈与数据边界不变。
+
 ## 关联任务
 
 #19 #22 #23 #29；统一实施、验收和变更流程见 [V2 优化共识蓝图](../V2_BLUEPRINT.md)。
