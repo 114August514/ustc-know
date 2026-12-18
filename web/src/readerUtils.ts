@@ -1,3 +1,4 @@
+import { isDocumentId } from "./state";
 import type { Context, Evidence } from "./api";
 import type { components } from "./api/schema";
 
@@ -9,14 +10,22 @@ export async function bodySha256(body: string) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+// The results view has no full document. Reject impossible references here,
+// then check the source body before highlighting or displaying an answer.
+export function validSpan(id: string, e: Evidence) {
+  return isDocumentId(id) && !!e && e.document_id === id &&
+    typeof e.body_sha256 === "string" && /^[a-f0-9]{64}$/.test(e.body_sha256) &&
+    Number.isSafeInteger(e.paragraph) && e.paragraph > 0 &&
+    Number.isSafeInteger(e.start) && Number.isSafeInteger(e.end) &&
+    e.start >= 0 && e.end > e.start && typeof e.quote === "string" &&
+    e.quote.trim().length > 0 && !/[\r\n]/.test(e.quote) && Array.from(e.quote).length === e.end - e.start;
+}
+
 // Server spans count Unicode code points in the original, unnormalised body.
 // Convert just the verified range to JS string indices. Never search by quote:
 // the same sentence may occur in several paragraphs, including other years.
 export function citationRange(doc: ReaderDocument, sha: string, e: Evidence) {
-  if (!e || doc.document_id !== e.document_id || !/^[a-f0-9]{64}$/.test(sha) || sha !== e.body_sha256 ||
-      !Number.isSafeInteger(e.start) || !Number.isSafeInteger(e.end) ||
-      e.start < 0 || e.end <= e.start || e.end > doc.body.length ||
-      typeof e.quote !== "string" || /[\r\n]/.test(e.quote)) return null;
+  if (!validSpan(doc.document_id, e) || sha !== e.body_sha256 || e.end > doc.body.length) return null;
 
   let index = 0;
   let start = 0;
@@ -59,7 +68,7 @@ export function readerLinks(context: Context, doc: ReaderDocument) {
 export function documentIds(values: unknown, self: string): string[] {
   if (!Array.isArray(values)) return [];
   return [...new Set(values.filter((id): id is string =>
-    typeof id === "string" && id !== self && /^[0-9a-f]{16}$/.test(id)))];
+    isDocumentId(id) && id !== self))];
 }
 
 export function canReadText(doc: ReaderDocument) {
