@@ -1,6 +1,19 @@
 # Phase 05: FastAPI / Pydantic contract
 
-## Status and release boundary
+## Course demonstration
+
+Run `PYTHONPATH=src uv run --offline --no-sync python scripts/serve_demo.py`
+after installing the locked API dependencies. It listens on 127.0.0.1:8000.
+If `web/dist` exists, it serves that build at the same origin. The separate
+demo entry point only accepts the bundled fictional fixture, checks its
+digest and exact snapshot identity and verifies the temporary SQLite index.
+There is no corpus argument, approval generator or switch on the operator API.
+The fixed demonstration date is 2026-12-18. Only this mode returns
+`demo: true` and `demo_date` from health. It exports one blank synthetic
+form as CSV from its verified text. This never exposes a source file path.
+Export the shared schema with `--openapi web/openapi.json`.
+
+## Operator status and release boundary
 
 The V2 HTTP adapter is implemented in `src/ustc_know/api/app.py`. It accepts
 only one explicitly configured retrieval backend, one immutable snapshot, the
@@ -54,8 +67,15 @@ stable document IDs and deterministic tie-breaking.
 | `POST /api/v2/selection/summary` | Exact ordered 1–12 distinct document IDs |
 | `GET /api/v2/feed` | Deadline, undated deadline or form feed |
 
-Search parameters: `q`, `source_id`, `department_type`, `format`, `year`,
-`attachments_only`, `sort`, `offset`, `limit`. Feed requires `as_of`.
+Search and feed accept `q`, `source_id`, `department_type`, `format`, `year`,
+`attachments_only`, `offset`, `limit`. Feed requires `as_of` and intersects
+the complete matching IDs before ordering, deduplication and paging.
+Broad filters may require multiple retrieval calls. Search also accepts
+`sort`. For each search page a single ordered batch loads display fields
+including the source, bounded snippet and first still-upcoming explicit deadline
+(otherwise last past explicit deadline). Links to newer candidates are hints
+only. A related blank form and the document's own form status are separate.
+Metadata-only results never return snippets. No remote model request is made.
 Every data endpoint also requires `backend` and `snapshot_id`.
 
 Errors use a uniform envelope with `error.code`, `error.message` and

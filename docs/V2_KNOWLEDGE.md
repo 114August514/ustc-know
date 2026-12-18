@@ -1,5 +1,14 @@
 # Phase 04 — snapshot-bound knowledge and document services
 
+The integrated [local demo](V2_API.md) uses the same extractive reader.
+Proposed questions come from actual passages. Material, procedure and
+deadline questions prioritize excerpts with corresponding cues over
+boilerplate and repeated titles. The original offsets and requested document
+order are preserved. Scans without text, restricted material and questions
+with insufficient lexical support receive no invented answer. Vocabulary
+mismatches may still cause abstention. The client must allow direct reading
+and label excerpts as excerpts.
+
 ## Contract
 
 Knowledge is a write-once local derived artifact, `data/knowledge/<kind>/<snapshot_id>/knowledge-8.json`. It is bound to corpus fingerprint, document count and snapshot identity, and has its own SHA-256 checksum. It does not modify the original corpus or retrieval index. Smoke and full remain isolated. A single explicit Retrieval instance supplies context and documents; SQLite/HBase domain behavior is tested against a synthetic HBase store. No implicit backend fallback.
