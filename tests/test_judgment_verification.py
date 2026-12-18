@@ -274,9 +274,35 @@ class AuthorizedVerificationTests(unittest.TestCase):
         self.assertEqual(verify_evidence(self.view, proposal).disposition, "abstained")
         altered = replace(proposal, reason_code="conflict")
         self.assertEqual(verify_evidence(self.view, altered).disposition, "invalid")
-        for error in (TimeoutError(), JudgeBudgetExceeded()):
-            no_response = run_judge(FakeLocalAdapter(error=error), self.view)
-            self.assertEqual(verify_evidence(self.view, no_response).disposition, "abstained")
+
+    def test_returned_timeout_or_budget_cannot_lose_its_fingerprint(self):
+        for reason in ("timeout", "budget"):
+            with self.subTest(reason=reason):
+                payload = dict(self.payload, status="unjudged", reason_code=reason, grade=None,
+                               confidence=None, rationale=None, evidence=[])
+                returned = run_judge(FakeLocalAdapter(payload), self.view)
+                self.assertEqual(verify_evidence(self.view, returned).findings, ("adapter_abstained",))
+                for fingerprint in (None, "f" * 64):
+                    damaged = replace(returned, raw_response_sha256=fingerprint)
+                    self.assertEqual(verify_evidence(self.view, damaged).disposition, "invalid")
+                spoofed = run_judge(FakeLocalAdapter(dict(payload, host_exception=reason)), self.view)
+                self.assertEqual(verify_evidence(self.view, spoofed).disposition, "invalid")
+
+    def test_host_exception_requires_matching_reason_and_no_response(self):
+        for reason, error in (("timeout", TimeoutError()), ("budget", JudgeBudgetExceeded())):
+            with self.subTest(reason=reason):
+                host = run_judge(FakeLocalAdapter(error=error), self.view)
+                report = verify_evidence(self.view, host)
+                self.assertEqual(report.disposition, "abstained")
+                self.assertEqual(report.findings, ("host_" + reason,))
+                replay = type(host)(**json.loads(encoded(vars(host))))
+                self.assertEqual(verify_evidence(self.view, replay), report)
+                other = "timeout" if reason == "budget" else "budget"
+                for changed in (replace(host, reason_code=other), replace(host, host_exception=None),
+                                replace(host, host_exception="other"),
+                                replace(host, raw_response_sha256="a" * 64),
+                                replace(self.proposal, host_exception=reason)):
+                    self.assertEqual(verify_evidence(self.view, changed).disposition, "invalid")
 
     def test_replay_uses_strict_derived_metadata(self):
         offset = self.proposal.evidence_offsets[0]

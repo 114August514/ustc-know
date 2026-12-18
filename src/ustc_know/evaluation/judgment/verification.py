@@ -17,7 +17,7 @@ from .adapter import (
 )
 from .permissions import AuthorizedView
 
-VALIDATOR_ID = "evidence-diagnostics-2"
+VALIDATOR_ID = "evidence-diagnostics-3"
 _OFFSET_KEYS = frozenset({"field", "field_sha256", "paragraph", "start", "end", "role"})
 Check = Literal["pass", "fail", "unknown", "not_checked"]
 
@@ -110,9 +110,13 @@ def _inspect(request, proposal, permission_sha):
         # JSON distinguishes paragraph 1 from true and 1.0, unlike Python equality.
         if encoded([dict(o) for o in checked.evidence_offsets]) != encoded(proposal.evidence_offsets):
             raise ValueError("derived citation metadata mismatch")
-        no_response = (proposal.status == "unjudged" and proposal.raw_response_sha256 is None
-                       and proposal.reason_code in ("timeout", "budget"))
-        if not no_response and proposal.raw_response_sha256 != checked.raw_response_sha256:
+        if proposal.host_exception is not None:
+            if (proposal.status != "unjudged" or proposal.host_exception not in ("timeout", "budget")
+                    or proposal.reason_code != proposal.host_exception or proposal.raw_response_sha256 is not None):
+                raise ValueError("inconsistent host exception")
+            findings.append("host_" + proposal.host_exception)
+            return report("not_checked", "not_checked", "not_checked", "not_checked", "abstained")
+        if proposal.raw_response_sha256 != checked.raw_response_sha256:
             raise ValueError("proposal differs from recorded response fingerprint")
     except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
         findings.append("invalid_proposal_or_citation" if fingerprint else "noncanonical_proposal")

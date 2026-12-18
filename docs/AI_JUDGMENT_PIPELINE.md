@@ -168,9 +168,15 @@ host-binds proposals (including abstentions) to that view and ledger. The
 verifier reconstructs the proposal payload, rechecks Unicode citations and
 host-derived field hashes/paragraph offsets, and compares the recorded
 canonical response fingerprint for returned proposals, including voluntary
-abstention. Host timeouts and exhausted budgets have no adapter response.
+abstention. A returned `timeout` or `budget` is an adapter claim and requires
+the same fingerprint as any other response. Only when the host catches
+`TimeoutError` or `JudgeBudgetExceeded` does it set `host_exception`. This
+host-only field must match the unjudged reason and have no response hash.
+Replay rejects legacy no-response records without this marker. The findings
+`host_timeout` and `host_budget` distinguish caught exceptions from
+`adapter_abstained`. They do not prove that a time or resource limit was enforced.
 
-Diagnostics version `evidence-diagnostics-2` normalizes in-memory evidence
+Diagnostics version `evidence-diagnostics-3` normalizes in-memory evidence
 sequences and JSON arrays to the same canonical bytes before hashing and
 validation. It compares derived offsets in that encoding, so a Boolean or
 floating-point number cannot stand in for an integer paragraph number.

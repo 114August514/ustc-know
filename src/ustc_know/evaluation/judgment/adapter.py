@@ -12,7 +12,7 @@ import json
 import math
 import re
 from types import MappingProxyType
-from typing import Mapping, Protocol
+from typing import Literal, Mapping, Protocol
 
 from ustc_know.corpus.snapshot import digest, encoded
 from .permissions import AuthorizedView
@@ -140,6 +140,8 @@ class JudgeProposal:
     validation_error: str | None = None
     input_view_sha256: str | None = None
     permission_sha256: str | None = None
+    # Set by the host only when judge() raised, never taken from adapter JSON.
+    host_exception: Literal["timeout", "budget"] | None = None
 
 
 class JudgeAdapter(Protocol):
@@ -276,7 +278,7 @@ def _validate_response(request, raw, identity):
     )
 
 
-def _abstention(reason_code, identity, validation_error=None, raw_response_sha256=None):
+def _abstention(reason_code, identity, *, validation_error=None, raw_response_sha256=None):
     return JudgeProposal(
         status="unjudged",
         grade=None,
@@ -289,6 +291,7 @@ def _abstention(reason_code, identity, validation_error=None, raw_response_sha25
         prompt_sha256=identity.prompt_sha256,
         raw_response_sha256=raw_response_sha256,
         validation_error=validation_error,
+        host_exception=reason_code if reason_code in ("timeout", "budget") else None,
     )
 
 
