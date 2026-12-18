@@ -82,7 +82,7 @@ class PilotTrustTests(unittest.TestCase):
         self.report = self.root / "pilot-report.json"
 
     def attempt(self, run_id="a", grade=3, *, q=0, doc=0, review_of=None, error=None,
-                invalid=False, abstention="insufficient", fields=("body", "published_date"), cited="body"):
+                invalid=False, abstention="insufficient", fields=("body", "title", "published_date"), cited="body"):
         actor = "model.other" if review_of else "model.local"
         view = self.gate.build_view(self.gate.authorize_pair(
             query_id=self.dataset.queries[q]["qid"], document_id=self.f.ids[doc],
@@ -262,6 +262,110 @@ class PilotTrustTests(unittest.TestCase):
             self.assertEqual(event["decision"]["status"], "unjudged")
             store.export(store.root / "export", expected_chain_sha256=head)
             self.assertEqual((store.root / "export" / "qrels.txt").read_bytes(), b"")
+
+    def test_no_heading_in_a_reduced_view_cannot_silently_omit_a_withdrawal(self):
+        for review in (False, True):
+            fields = ("body", "published_date")
+            attempts = [self.attempt(fields=fields)]
+            if review:
+                attempts.append(self.attempt("b", review_of="a", fields=fields))
+            store = self.store(*attempts, name=f"no-heading-{review}")
+            for item in attempts:
+                head = item.append(store)
+            event = store.replay(expected_chain_sha256=head)[-1]
+            self.assertIn("title_qualification", event["verification"]["semantic"]["findings"])
+            self.assertEqual(event["decision"]["status"], "unjudged")
+            store.export(store.root / "export", expected_chain_sha256=head)
+            self.assertEqual((store.root / "export" / "qrels.txt").read_bytes(), b"")
+
+    def test_withdrawn_heading_blocks_both_single_and_reviewed_exports(self):
+        from test_pilot_semantic import AuthorizedReviewTests, DENY, PERMIT
+        scenarios = (
+            ("本通知已撤销，请勿执行", "能否申请？", "本项目不得申请。", DENY, 3),
+            ("青松情况说明", "有青松社的退款方式吗？", "本通知自2026年1月1日起生效。青松地图介绍各地风俗。",
+             "项目不同，适用范围不符。", 0),
+            ("东校区公告", "城东校区商学院，兼有学员和领队身份能入场吗？",
+             "商学院限于城东校区。兼有学员和领队身份者可以入场。", PERMIT, 3),
+            ("申请材料补交期限", "申请材料截止日期是哪天？", "申请材料须于2026年5月3日前提交。",
+             "申请材料截止日期为2026年5月3日。", 3),
+            ("已停用的青松办法", "青松项目的申请方式是什么？", "已停用的青松办法规定可以在线申请。",
+             "可以在线申请。", 3),
+        )
+        for index, (title, query, body, claim, grade) in enumerate(scenarios):
+            fixture = AuthorizedReviewTests()
+            fixture.source_title, fixture.source_query, fixture.source_body = title, query, body
+            fixture.setUp()
+            self.addCleanup(fixture.doCleanups)
+            first = self.bound(fixture.primary, fixture.run_proposal(fixture.primary, claim, grade), "initial")
+            other = self.bound(fixture.reviewer, fixture.run_proposal(fixture.reviewer, claim, grade),
+                               "second", "initial")
+            for length, strict in ((1, False), (1, True), (2, False), (2, True)):
+                with self.subTest(title=title, length=length, strict=strict):
+                    batch = PilotBatch("heading", fixture.gate.manifest_sha256,
+                                       first.diagnostics.permission_sha256, (first.run, other.run)[:length],
+                                       require_support=strict)
+                    path = self.root / f"heading-{index}-{length}-{strict}"
+                    store = PilotStore(path, gate=fixture.gate, batch=batch)
+                    for item in (first, other)[:length]:
+                        head = item.append(store)
+                    event = store.replay(expected_chain_sha256=head)[-1]
+                    self.assertEqual(event["decision"]["status"], "unjudged")
+                    self.assertIn("title_qualification", event["verification"]["semantic"]["findings"])
+                    store.export(store.root / "export", expected_chain_sha256=head)
+                    self.assertEqual((store.root / "export" / "qrels.txt").read_bytes(), b"")
+
+    def test_either_actor_omitting_the_decisive_title_prevents_a_joint_grade(self):
+        self.check_title_evidence(year_filter=False)
+
+    def test_filter_mismatch_does_not_drop_eligibility_or_title_evidence(self):
+        self.check_title_evidence(year_filter=True)
+
+    def check_title_evidence(self, *, year_filter):
+        from test_pilot_semantic import AuthorizedReviewTests, PERMIT, _payload
+        fixture = AuthorizedReviewTests()
+        fixture.source_title = "宿舍申请资格"
+        fixture.source_query = "本科生能否申请宿舍？"
+        fixture.source_body = "本次招募仅面向本科生开放，研究生不在招募范围内。"
+        if year_filter:
+            fixture.source_body += "\n发布日期：2026-01-01。"
+            fixture.source_filters = {"year": 2025}
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+
+        grade = 0 if year_filter else 3
+
+        def attempt(view, evidence, actor, parent):
+            claim = "发布时间不符合年份筛选。" if year_filter else PERMIT
+            payload = _payload(fixture.body, claim, grade)
+            if evidence in ("date", "no_body"):
+                payload["evidence"] = payload["evidence"][-1:]
+            if evidence in ("complete", "no_body"):
+                title = fixture.source_title
+                payload["evidence"].append(dict(field="title", quote=title, start=0, end=len(title), role="topic"))
+            adapter = FakeLocalAdapter(payload)
+            adapter.identity = AdapterIdentity(view.decision.request.actor_id, digest(actor.encode()))
+            return self.bound(view, run_judge(adapter, view), actor, parent)
+
+        pairs = [("complete", "complete"), ("complete", "no_title"),
+                 ("no_title", "complete"), ("no_title", "no_title")]
+        if year_filter:
+            pairs += [("date", "date"), ("no_body", "complete"), ("complete", "no_body")]
+        for first_cites, other_cites in pairs:
+            first = attempt(fixture.primary, first_cites, "initial", None)
+            other = attempt(fixture.reviewer, other_cites, "second", "initial")
+            for strict in (False, True):
+                batch = PilotBatch("heading", fixture.gate.manifest_sha256, first.diagnostics.permission_sha256,
+                                   (first.run, other.run), require_support=strict)
+                path = self.root / f"eligibility-{first_cites}-{other_cites}-{strict}"
+                store = PilotStore(path, gate=fixture.gate, batch=batch)
+                first.append(store)
+                head = other.append(store)
+                event = store.replay(expected_chain_sha256=head)[-1]
+                expected = first_cites == other_cites == "complete"
+                self.assertEqual(event["decision"]["grade"], grade if expected else None)
+                self.assertEqual(event["decision"]["tier"], "ai_single_judge" if expected else None)
+                store.export(path / "export", expected_chain_sha256=head)
+                self.assertEqual(bool((path / "export" / "qrels.txt").read_bytes()), expected)
 
     def test_unknown_support_preserves_observations_without_exporting_hazardous_evidence(self):
         from ustc_know.evaluation.judgment.pilot_inputs import _build_synthetic

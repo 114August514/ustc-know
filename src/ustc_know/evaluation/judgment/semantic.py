@@ -16,7 +16,7 @@ from .permissions import AuthorizedView
 from .semantic_rules import Location, Reading, Scope, assess_rationale, read_policy
 from .verification import Check, EvidenceDiagnostics, _canonical_proposal, _inspect
 
-VALIDATOR_ID = "semantic-review-3"
+VALIDATOR_ID = "semantic-review-4"
 Verdict = Literal["supported", "contradicted", "unknown", "disputed"]
 
 

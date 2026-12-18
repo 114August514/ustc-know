@@ -128,12 +128,17 @@ proposal is screened separately, including the reviewer’s own citations.
 The trace preserves the original proposal and the actual diagnostic and
 semantic findings even when the final pair has no grade.
 
-- A partial source, a title-only citation, a missing publication date for
+- A missing or unresolved title, a partial source, a title-only citation,
+  a missing publication date for
   an as-of query, an instruction embedded in the source, a missing premise
   or an uncited decisive clause blocks a judged row. Splitting a premise
   across fragments is insufficient even if the fragments cover every
   character. A second model cannot repair a blocked first proposal, and
   a blocked review cannot ratify a first proposal.
+- If the title alone identifies the project in an eligibility rule, each
+  actor must cite it in full alongside the body. Neither the title nor the
+  applicable part of the body alone can justify an exported grade. Even
+  grade zero for a publication-year mismatch retains these obligations.
 - Ordinary unknown support remains visible as `unknown`. A proposal may
   retain its exploratory grade only if the sole finding is
   `outside_policy_grammar` or `rationale_unknown`, with full body coverage
