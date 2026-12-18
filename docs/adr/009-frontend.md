@@ -4,6 +4,8 @@
 - 日期：2026-12-17
 - 来源：USTC-Know V2 Grill Me Q9
 
+> V1 保留方式已由 [ADR-020](020-v2-main.md) 更新为版本标签。本文的技术栈和阅读要求继续适用。
+
 ## 决策与理由
 
 B：React/TypeScript/Vite、Material UI、TanStack Router/Query、PDF.js、OpenAPI 生成客户端、FastAPI/Pydantic；静态前端部署。复用 V1 视觉、PDF 阅读经验，不兼容旧 API；URL 全筛选、offset、请求取消、A→B→A 防竞态、文档 ID 精确选择。

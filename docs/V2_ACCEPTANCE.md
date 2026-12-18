@@ -1,5 +1,7 @@
 # GitHub issue acceptance matrix
 
+The [course delivery checklist](COURSE_DELIVERY.md) and [ADR-020](adr/020-v2-main.md) separate source promotion, course submission and production access.
+
 The historical matrix remains evidence and regression requirements. New priorities, architecture choices and merge/release gate separation follow [V2 Blueprint](V2_BLUEPRINT.md); no open issue is automatically closed.
 
 Source: https://github.com/114August514/ustc-know/issues (21 issues: 14 open, 7 closed at kickoff). Open issues remain open; these are acceptance gates, not completion claims.

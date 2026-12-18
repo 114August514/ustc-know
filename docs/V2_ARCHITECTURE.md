@@ -1,6 +1,6 @@
 # V2 architecture decisions
 
-> Historical foundation architecture. Future changes and priorities follow [V2 Blueprint](V2_BLUEPRINT.md) and [accepted ADRs](adr/README.md).
+> Historical foundation architecture. For the current React client, see [ADR-009](adr/009-frontend.md). [ADR-020](adr/020-v2-main.md) supersedes the migration condition in step 6. V2 uses `main` and the V1 baseline is `v1-final`.
 
 - V1 baseline: 0096e5e303521430062448a2ab4d095a3e60b3d5. Historical source and tests are available via Git. V2 has no runtime imports from V1; reuse vetted algorithms individually.
 - One-way import of raw corpus, not compatibility with old indexes. Preserve validated URL-derived identity to retain attachment linkage; change field names/contract freely. All snapshots private until a separate release audit.

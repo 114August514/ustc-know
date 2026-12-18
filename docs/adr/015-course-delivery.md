@@ -1,6 +1,6 @@
 # ADR-015：双轨并行，V2 优先，V1 保底
 
-- 状态：Accepted（设计决策，非实现完成）
+- 状态：Superseded，2026-12-18 由 [ADR-020](020-v2-main.md) 取代。以下保留决策原文。
 - 日期：2026-12-17
 - 来源：USTC-Know V2 Grill Me Q15
 
