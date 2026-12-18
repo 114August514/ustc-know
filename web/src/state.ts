@@ -33,6 +33,10 @@ export type View = {
   snapshot?: string; backend?: "sqlite" | "hbase"
 }
 
+export function isDocumentId(value: unknown): value is string {
+  return typeof value === "string" && /^[a-f0-9]{16}$/.test(value)
+}
+
 export function parseView(input: Record<string, unknown>): View {
   const text = (v: unknown) => typeof v === "string" ? v : ""
   const out: View = {}
@@ -50,7 +54,7 @@ export function parseView(input: Record<string, unknown>): View {
   if (input.undated === true && topic === "deadlines") out.undated = true
   const offset = Number(input.offset)
   if (Number.isSafeInteger(offset) && offset > 0) out.offset = offset
-  if (/^[a-f0-9]{16}$/.test(text(input.doc))) out.doc = text(input.doc)
+  if (isDocumentId(input.doc)) out.doc = input.doc
   if (/^[a-f0-9]{64}$/.test(text(input.snapshot))) out.snapshot = text(input.snapshot)
   if (input.backend === "sqlite" || input.backend === "hbase") out.backend = input.backend
   return out

@@ -1,3 +1,4 @@
+import { isDocumentId } from "./state";
 import type { Context, Evidence } from "./api";
 import type { components } from "./api/schema";
 
@@ -12,7 +13,7 @@ export async function bodySha256(body: string) {
 // The results view has no full document. Reject impossible references here,
 // then check the source body before highlighting or displaying an answer.
 export function validSpan(id: string, e: Evidence) {
-  return !!e && e.document_id === id &&
+  return isDocumentId(id) && !!e && e.document_id === id &&
     typeof e.body_sha256 === "string" && /^[a-f0-9]{64}$/.test(e.body_sha256) &&
     Number.isSafeInteger(e.paragraph) && e.paragraph > 0 &&
     Number.isSafeInteger(e.start) && Number.isSafeInteger(e.end) &&
@@ -67,7 +68,7 @@ export function readerLinks(context: Context, doc: ReaderDocument) {
 export function documentIds(values: unknown, self: string): string[] {
   if (!Array.isArray(values)) return [];
   return [...new Set(values.filter((id): id is string =>
-    typeof id === "string" && id !== self && /^[0-9a-f]{16}$/.test(id)))];
+    isDocumentId(id) && id !== self))];
 }
 
 export function canReadText(doc: ReaderDocument) {

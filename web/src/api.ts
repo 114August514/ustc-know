@@ -1,7 +1,7 @@
 import createClient from "openapi-fetch"
 import { validSpan } from "./readerUtils"
 import type { components, paths } from "./api/schema"
-import { PAGE, QUICK_QUERY, type View } from "./state"
+import { isDocumentId, PAGE, QUICK_QUERY, type View } from "./state"
 
 export const APP_NAME = "科大知道"
 type Models = components["schemas"]
@@ -192,6 +192,7 @@ export function verifySelection(ids: string[], data: Models["SelectionResponse"]
     ids.length !== data.items.length ||
     ids.some(
       (id, i) =>
+        !isDocumentId(id) ||
         data.selected_ids[i] !== id ||
         data.items[i]?.document_id !== id ||
         data.items[i].evidence.some((e) => !validSpan(id, e)),
@@ -252,7 +253,11 @@ export async function list(ctx: Context, v: View, signal: AbortSignal) {
       ctx,
       unpack(await client.GET("/api/v2/feed", { params: { query: { ...query, kind } }, signal })),
     )
-    if (data.items.some((d) => d.evidence != null && !validSpan(d.document_id, d.evidence)))
+    if (
+      data.items.some(
+        (d) => !isDocumentId(d.document_id) || (d.evidence != null && !validSpan(d.document_id, d.evidence)),
+      )
+    )
       throw new ApiError(409)
     const items: Listing[] = data.items.map((d) => ({
       id: d.document_id,
@@ -274,6 +279,15 @@ export async function list(ctx: Context, v: View, signal: AbortSignal) {
     ctx,
     unpack(await client.GET("/api/v2/search", { params: { query: { ...query, sort } }, signal })),
   )
+  if (
+    data.items.some(
+      (d) =>
+        !isDocumentId(d.document_id) ||
+        (d.form_id != null && !isDocumentId(d.form_id)) ||
+        (d.newer_version_id != null && !isDocumentId(d.newer_version_id)),
+    )
+  )
+    throw new ApiError(409)
   const items: Listing[] = data.items.map((d) => ({
     id: d.document_id,
     title: d.title,

@@ -91,7 +91,7 @@ test("do not accept stale responses, guessed sources or a changed selection orde
   expect(() => bound(ctx, { ...doc, backend: "hbase" })).toThrow()
   expect(() => bound(ctx, { ...doc, snapshot_id: "e".repeat(64) })).toThrow()
   expect(() => bound(ctx, doc, "a".repeat(16))).toThrow()
-  const ids = ["a", "b"]
+  const ids = ["a".repeat(16), "b".repeat(16)]
   const data = {
     backend: ctx.backend,
     snapshot_id: ctx.snapshot_id,
@@ -100,6 +100,14 @@ test("do not accept stale responses, guessed sources or a changed selection orde
     items: ids.map((document_id) => ({ document_id, title: "测试", evidence: [] })),
   }
   expect(verifySelection(ids, data)).toHaveLength(2)
+  const invalid = ["wrong"]
+  expect(() =>
+    verifySelection(invalid, {
+      ...data,
+      selected_ids: invalid,
+      items: [{ ...data.items[0], document_id: invalid[0] }],
+    }),
+  ).toThrow()
   const quote = { document_id: ids[0], paragraph: 1, body_sha256: "f".repeat(64), start: 0, end: 2, quote: "𠀋文" }
   const selectionWith = (patch: Partial<typeof quote>) => ({
     ...data,
