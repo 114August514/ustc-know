@@ -16,3 +16,20 @@ jobs:
         run: uv sync --locked --extra api --extra parsing --extra eval --extra llm
       - name: Contract tests (synthetic only)
         run: uv run --offline --no-sync python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - name: Install locked frontend dependencies
+        working-directory: web
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Match generated client to FastAPI
+        run: |
+          PYTHONPATH=src uv run --offline --no-sync python scripts/serve_demo.py --openapi web/openapi.json
+          (cd web && bun run api:types)
+          git diff --exit-code -- web/openapi.json web/src/api/schema.d.ts
+      - name: Web types, component contracts and offline production build
+        working-directory: web
+        run: bun run check

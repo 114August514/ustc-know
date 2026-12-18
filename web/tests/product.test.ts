@@ -1,0 +1,63 @@
+import { expect, test } from "bun:test"
+import { bound, searchParams, verifySelection, type Context } from "../src/api"
+import { filtered, parseView, remaining } from "../src/state"
+import { bodySha256, citationRange, readerLinks, normalizeReading, type ReaderDocument } from "../src/readerUtils"
+
+const ctx: Context = {demo:true, backend:"sqlite", snapshot_id:"f".repeat(64), asOf:"2026-12-18"}
+const id = "c".repeat(16)
+const doc: ReaderDocument = {
+  backend:ctx.backend, snapshot_id:ctx.snapshot_id, document_id:id, body:"𠀋 A\u0301\r\n\r\n同一句\n同一句",
+  source_id:"demo", source_name:"测试", title:"公告", format:"html", parent_url:null, department_type:"office",
+  published_date:null, parse_status:"complete", collected_at:"2026-12-10T08:00:00Z", access_note:null,
+  canonical_url:"https://teaching.example.invalid/notice",
+}
+
+test("typed filters survive navigation, but a change resets both paging and the reader",()=>{
+  const state = {q:"转专业",source:"demo",year:2026, format:"pdf",attachments:true,sort:"newest",offset:10,doc:id}
+  const view = parseView(state)
+  expect(view).toEqual(state)
+  const changed = filtered(view,{year:2025})
+  expect(changed).toEqual({q:"转专业",source:"demo",year:2025,format:"pdf",attachments:true,sort:"newest"})
+  expect(searchParams(ctx,view)).toMatchObject({q:"转专业",attachments_only:true,source_id:"demo",year:2026,offset:10})
+  expect(searchParams(ctx,filtered(view,{dept:"admin"})).department_type).toBe("office")
+  expect(parseView({q:2026,year:100,source:"?x",doc:"bad",offset:-1,sort:"null"})).toEqual({q:"2026"})
+})
+
+test("date display uses the supplied snapshot reference date",()=>{
+  expect(remaining("2026-12-22",ctx.asOf)).toBe("距截止 4 天")
+  expect(remaining("2026-12-16",ctx.asOf)).toBe("已截止")
+  expect(remaining(ctx.asOf,ctx.asOf)).toBe("今日截止")
+})
+
+test("do not accept stale responses, guessed sources or a changed selection order",()=>{
+  expect(()=>bound(ctx,{...doc,backend:"hbase"})).toThrow()
+  expect(()=>bound(ctx,{...doc,snapshot_id:"e".repeat(64)})).toThrow()
+  expect(()=>bound(ctx,doc,"a".repeat(16))).toThrow()
+  const ids=["a","b"]
+  const data={backend:ctx.backend,snapshot_id:ctx.snapshot_id,selected_ids:ids,
+    mode:"extractive" as const,items:ids.map(document_id=>({document_id,title:"测试",evidence:[]}))}
+  expect(verifySelection(ids,data)).toHaveLength(2)
+  expect(()=>verifySelection(ids,{...data,items:data.items.toReversed()})).toThrow()
+  expect(()=>verifySelection(["a"],data)).toThrow()
+})
+
+test("exact offsets remain associated with the second repeated line after an astral character",async()=>{
+  const sha=await bodySha256(doc.body)
+  const start=Array.from(doc.body.slice(0,doc.body.lastIndexOf("同一句"))).length
+  const e={document_id:id,body_sha256:sha,paragraph:4,start,end:start+3,quote:"同一句"}
+  const range=citationRange(doc,sha,e)!
+  expect(doc.body.slice(range.start,range.end)).toBe(e.quote)
+  expect(range.start).toBe(doc.body.lastIndexOf("同一句"))
+  for(const wrong of [{document_id:"other"},{quote:"另一句"},{paragraph:3},{start:0},{body_sha256:"0".repeat(64)}])
+    expect(citationRange(doc,sha,{...e,...wrong})).toBeNull()
+})
+
+test("PDF, official origin and blank-form links are not interchangeable",()=>{
+  expect(readerLinks(ctx,doc)).toEqual({})
+  expect(readerLinks(ctx,{...doc,format:"pdf",document_id:"4bf25fa902914288"}).pdf).toBe("/transfer-guide.pdf")
+  const form = {...doc,document_id:"9a0964c2f0b9d0c8",demo_download_url:"https://example.invalid/override"}
+  expect(readerLinks(ctx,form).csv).toBeUndefined()
+  expect(readerLinks({...ctx,demo:false},{...doc,canonical_url:"javascript:alert(1)"}).official).toBeUndefined()
+  expect(readerLinks(ctx,{...form,access_note:"requires_authentication"})).toEqual({})
+  expect(normalizeReading({...doc,body:"一、办理期限。学生须在窗口关闭前上传本人签字的申请表。"}).at(0)?.kind).toBe("para")
+})

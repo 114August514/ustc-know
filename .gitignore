@@ -11,3 +11,6 @@ __pycache__/
 *.log
 /web/node_modules/
 /web/dist/
+/web/public/assets/pdfjs/
+/web/output/
+/web/.playwright-cli/

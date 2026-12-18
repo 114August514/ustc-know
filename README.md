@@ -2,7 +2,19 @@
 
 Clean-slate rewrite on `rewrite/v2`. V1 remains at `main` (baseline 0096e5e). No backward-compatible API, index or runtime layer. Course delivery #7 remains independent until V2 passes all gates.
 
-**Current scope:** immutable corpus snapshots, SQLite reference retrieval and isolated pipeline contracts. Single-host real Kafka/HDFS/Spark/MR/Hive/HBase pipeline and snapshot-bound knowledge/document services verified; multi-host cluster testing and React UI are not yet complete. A FastAPI/Pydantic v2 adapter is implemented behind an explicit snapshot-bound release-receipt gate; public serving is not enabled.
+**Current scope.** The React client uses the FastAPI contract for search, deadline and form browsing, the document reader, source-linked answers and selected-document summaries. The [course demo](web/README.md) runs on loopback with a fixed fictional snapshot. The operator API still requires a reviewed snapshot-bound receipt. Public serving and multi-host validation remain out of scope for the demo.
+
+## Run the course demo
+
+Use Python 3.12, uv, Node.js 24 or newer and Bun 1.4.5. The source checkout needs one web build. The course archive includes a prebuilt `web/dist`.
+
+```sh
+uv sync --locked --extra api
+(cd web && bun install --frozen-lockfile --ignore-scripts && bun run build)
+PYTHONPATH=src uv run --offline --no-sync python scripts/serve_demo.py
+```
+
+Open [the local app](http://127.0.0.1:8000/). It does not read your corpus, require a database server, use model credits or need a running cluster. See [setup and optional AI](web/README.md) for the separate, explicitly authorized demonstration mode.
 
 **Accepted roadmap:** [V2 优化共识蓝图](docs/V2_BLUEPRINT.md) · [architecture decisions](docs/adr/README.md). Historical measurements remain valid for their original configurations.
 
