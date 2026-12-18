@@ -49,3 +49,66 @@
 ## 执行边界
 
 [固定评测器](../../tests/deadline_experiment.py)要求旧版的准确实现和已固定的合成题目。当前开发主线的语义回执可能已升级。正常自动化测试只运行公开开发反例，不打开独立题库。首次评分与复算均须在分离的副本中使用主实验提交 `4957dc9` 的源码和测试辅助函数。留出选型程序不参与本对照。
+
+## 首评结果
+
+**未达到验收要求。** [冻结登记](https://github.com/114August514/ustc-know/issues/67#issuecomment-7833141047)之后只进行了一次联合评分。[初次结果记录](https://github.com/114August514/ustc-know/issues/67#issuecomment-7833158460)保留全部失败。相关资料包括[出题说明](deadline-author.md)、[核定记录](deadline-review.md)、[退役合成题](../../tests/fixtures/judgment/deadline-revisions-v1.jsonl)和[汇总结果](deadline-results.json)。
+
+| 方法 | 正确时间获支持 | 错误时间明确被驳回 | 错误等级明确被驳回 | 双序综合通过 | 未知 |
+|---|---:|---:|---:|---:|---:|
+| 旧阅读器 | 0/120 | 0/120 | 0/120 | 0/60 | 600/600 |
+| 顺序法 | 0/120 | 0/120 | 0/120 | 0/60 | 600/600 |
+| 原值优先 | 0/120 | 0/120 | 0/120 | 0/60 | 600/600 |
+| 更正链 | 0/120 | 0/120 | 0/120 | 0/60 | 600/600 |
+
+四个可判类别的三项双向通过率均为 0/15。每种方法均有 600 个提议通过字面引用校验。各自的不应支持探针误放 0/480，其中无答案干扰项占 120 个。无答案样本中的确定推断为 0/120。全量未知时两项均不能证明安全。两个比较的点差值和 95% 重采样区间都为 0 [0, 0]。没有信息可判断哪种方法更适合实际通知。
+
+### 失败发生在哪一步
+
+新方法的共享抽取器在 240 个方向输入中未能交付一份完整事实。204 个输入没有匹配问题句式，21 个没有匹配完整声明，11 个无法确认各句作用范围，4 个被输入条件挡下。每个输入只计第一次停下的原因。旧阅读器有 210 个超出语法、26 个主体未解、4 个上下文缺失。
+
+举例来说，题目询问“按当前有效的安排，杏湾档案馆图册回收的截止时刻是哪年哪月哪日几点几分？”。文中的变更依次指向 12 月 22 日、21 日和 23 日。阅读器未识别这一问法，因而没有机会检查更正顺序。即使给正确的时刻并逐句引用全文，复核结果也保持未知。不能把零差异解释成不同推断算法等价。
+
+### 脱离语言后的推演检查
+
+既定的 17,472 个有限域测试全部通过。见到上述负面结果后，另作[事后穷举](../../tests/test_deadline_orders.py)，只使用四个抽象时刻，不读任何题面或参考标签。穷举在每个编辑序列的每个位置加入唯一原始声明。参考算法先独立列出所有无重复的时刻路径，再按原值和无序边集匹配。每种排列算一种有限输入，同一事实的不同排序相互相关。
+
+| 变更数 | 全部输入 | 可确定终点 | 顺序法算对 | 原值优先算对 | 更正链算对 |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 128 | 24 | 12 | 24 | 24 |
+| 2 | 3,072 | 144 | 24 | 72 | 144 |
+| 3 | 65,536 | 576 | 24 | 96 | 576 |
+| 总计 | 68,736 | 744 | 60 | 192 | 744 |
+
+68,736 种输入包含原有 17,472 种原值排在首位的情况，不能相加。其余 67,992 种无合法单链的输入中，三种方法均未推导确定时刻。这个结果只说明在精确结构化的有限关系上，可以避免顺序影响。语言盲测的准入决定保持失败。停止据此选型，不把该抽取器接入授权入口，不按这批题改写语法后重新估分。
+
+### 如何复算
+
+冻结时的[方法原件](https://github.com/114August514/ustc-know/blob/f3461d5d3621999ebe0c1adc31d665ecd9f459d1/docs/phase2/deadlines.md)与当前文档的内容指纹不同。当前版本追加了结果、事后检查和复算命令。首次评分程序和身份登记的三个测试文件保持原字节。
+
+在含本报告的干净检出中使用已安装的项目锁定环境。命令在新临时目录内提取原参考版本，叠加已发布的实验程序与退役合成题。它只运行本附加研究，不执行原分类试验。核对程序和题目摘要后逐字节比较结果。报告内容摘要为 `950d77fab0a5ba3b8f704cc56b4c16d3effbeeac6fe3630067ec81c98edc5b89`。
+
+```sh
+set -euo pipefail
+umask 077
+work=$(mktemp -d)
+git archive 4957dc90a91b9f390341326336c0902e966b3cd2 src tests | tar -x -C "$work"
+git archive HEAD \
+  tests/deadline_experiment.py tests/deadline_revisions.py \
+  tests/test_deadline_revisions.py tests/test_deadline_orders.py \
+  tests/fixtures/judgment/deadline-revisions-v1.jsonl | tar -x -C "$work"
+(
+  cd "$work"
+  sha256sum -c - <<'SHA'
+0fc018356d6874e37e6359f5ba366a9f72cbe3f01ba93600509fae49f6b97575  tests/deadline_revisions.py
+70cd572b4f0e35ab0ff5c751c0b5d872dd407f1687605834606b7981e8c1322d  tests/deadline_experiment.py
+23ba468521ac7ea843f6480cb3c4040fca359e73232d2a6e9a5896285fd410d9  tests/test_deadline_revisions.py
+ffb3aa858af59523388bc5bd03b18a185f8331168d19666a2fa222e93fd30e16  tests/fixtures/judgment/deadline-revisions-v1.jsonl
+SHA
+)
+export PYTHONPATH="$work/src:$work/tests"
+uv run --offline --no-sync python -B "$work/tests/deadline_experiment.py" > "$work/result.json"
+cmp "$work/result.json" docs/phase2/deadline-results.json
+sha256sum "$work/result.json"
+uv run --offline --no-sync python -B "$work/tests/test_deadline_orders.py"
+```
