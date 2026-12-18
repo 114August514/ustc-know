@@ -6,7 +6,9 @@ but does not claim semantic verification or write judgment events.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
+import json
 import math
 import re
 from types import MappingProxyType
@@ -19,6 +21,46 @@ from .schema import validate_object
 PROPOSAL_SCHEMA = "judge-proposal-v1.schema.json"
 MODEL_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+MAX_PROPOSAL_BYTES = 64 * 1024
+MAX_PROPOSAL_ITEMS = 128
+
+
+def proposal_bytes(value: Mapping) -> bytes:
+    """Bound the small v1 JSON tree before recursive encoding or schema validation."""
+    if not isinstance(value, Mapping) or len(value) > MAX_PROPOSAL_ITEMS:
+        raise ValueError("expected a bounded proposal object")
+    remaining = MAX_PROPOSAL_ITEMS
+    characters = MAX_PROPOSAL_BYTES
+
+    def check(item, depth):
+        nonlocal remaining, characters
+        remaining -= 1
+        if remaining < 0 or depth > 3:
+            raise ValueError("proposal exceeds structural limits")
+        if type(item) is dict:
+            for key, child in item.items():
+                if type(key) is not str or len(key) > 128:
+                    raise ValueError("invalid proposal key")
+                check(child, depth + 1)
+        elif type(item) is list:
+            for child in item:
+                check(child, depth + 1)
+        elif type(item) is str:
+            characters -= len(item)
+            if characters < 0:
+                raise ValueError("proposal exceeds string budget")
+        elif type(item) is int:
+            if item.bit_length() > 63:
+                raise ValueError("proposal integer out of range")
+        elif item is not None and type(item) not in (bool, float):
+            raise ValueError("invalid proposal value")
+
+    data = dict(value)
+    check(data, 0)
+    raw = encoded(data)
+    if len(raw) > MAX_PROPOSAL_BYTES:
+        raise ValueError("proposal exceeds byte budget")
+    return raw
 
 
 def _freeze(value):
@@ -117,6 +159,13 @@ class JudgeBudgetExceeded(Exception):
 
 def prepare_judge_request(authorized_view: AuthorizedView) -> JudgeRequest:
     """Revalidate and project a current local-model grant into the adapter contract."""
+    with hold_judge_request(authorized_view) as request:
+        return request
+
+
+@contextmanager
+def hold_judge_request(authorized_view: AuthorizedView):
+    """Use the gate's freshly reconstructed projection for the whole operation."""
     if not isinstance(authorized_view, AuthorizedView):
         raise TypeError("Judge Adapter requires an AuthorizedView from the permission gate")
     request = authorized_view.decision.request
@@ -126,18 +175,14 @@ def prepare_judge_request(authorized_view: AuthorizedView) -> JudgeRequest:
         raise PermissionError("Judge Adapter requires an exact local_model permission grant")
     if authorized_view.gate.rubric_version != RUBRIC_V1["version"]:
         raise ValueError("no adapter rubric implementation matches the authorized rubric version")
-    authorized_view.revalidate()
-    if digest(encoded(authorized_view.view)) != authorized_view.input_view_sha256:
-        raise PermissionError("authorized judgment view fingerprint mismatch")
-    view = _freeze(authorized_view.view)
-    rubric = _freeze(RUBRIC_V1)
-    return JudgeRequest(
-        protocol_version="judge-adapter-1",
-        rubric_version=authorized_view.gate.rubric_version,
-        rubric=rubric,
-        input_view_sha256=authorized_view.input_view_sha256,
-        view=view,
-    )
+    with authorized_view.hold() as projection:
+        yield JudgeRequest(
+            protocol_version="judge-adapter-1",
+            rubric_version=authorized_view.gate.rubric_version,
+            rubric=RUBRIC_V1,
+            input_view_sha256=authorized_view.input_view_sha256,
+            view=_freeze(projection),
+        )
 
 
 def _literal_evidence(request: JudgeRequest, items):
@@ -193,10 +238,12 @@ def _literal_evidence(request: JudgeRequest, items):
 
 def validate_proposal(request: JudgeRequest, payload, identity: AdapterIdentity) -> JudgeProposal:
     """Validate the adapter payload and bind every citation to the authorized view."""
+    return _validate_response(request, proposal_bytes(payload), identity)
+
+
+def _validate_response(request, raw, identity):
     identity.validate()
-    if not isinstance(payload, Mapping):
-        raise ValueError("adapter response must be a JSON object")
-    payload = dict(payload)
+    payload = json.loads(raw)
     validate_object(payload, schema_name=PROPOSAL_SCHEMA)
 
     status = payload["status"]
@@ -214,10 +261,6 @@ def validate_proposal(request: JudgeRequest, payload, identity: AdapterIdentity)
             raise ValueError("unjudged proposals must not assert supporting evidence")
 
     quotes, offsets = _literal_evidence(request, payload["evidence"])
-    try:
-        response_sha = digest(encoded(payload))
-    except (TypeError, ValueError):
-        response_sha = None
     return JudgeProposal(
         status=status,
         grade=payload["grade"],
@@ -228,7 +271,7 @@ def validate_proposal(request: JudgeRequest, payload, identity: AdapterIdentity)
         evidence_offsets=offsets,
         model_id=identity.model_id,
         prompt_sha256=identity.prompt_sha256,
-        raw_response_sha256=response_sha,
+        raw_response_sha256=digest(raw),
         input_view_sha256=request.input_view_sha256,
     )
 
@@ -263,29 +306,25 @@ def run_judge(adapter: JudgeAdapter, authorized_view: AuthorizedView) -> JudgePr
     identity.validate()
     if identity.model_id != authorized_view.decision.request.actor_id:
         raise PermissionError("adapter model identity does not match the granted local_model actor")
-    request = prepare_judge_request(authorized_view)
 
     def bind(proposal):
-        return replace(proposal, input_view_sha256=request.input_view_sha256,
+        return replace(proposal, input_view_sha256=authorized_view.input_view_sha256,
                        permission_sha256=authorized_view.decision.permission_sha256)
 
-    try:
-        # Keep revocation writers blocked for the complete local inference call.
-        with authorized_view.hold():
+    with hold_judge_request(authorized_view) as request:
+        try:
             payload = adapter.judge(request)
-    except TimeoutError:
-        return bind(_abstention("timeout", identity))
-    except JudgeBudgetExceeded:
-        return bind(_abstention("budget", identity))
+        except TimeoutError:
+            return bind(_abstention("timeout", identity))
+        except JudgeBudgetExceeded:
+            return bind(_abstention("budget", identity))
+    raw = None
     try:
-        response_sha = digest(encoded(dict(payload))) if isinstance(payload, Mapping) else None
-    except (TypeError, ValueError):
-        response_sha = None
-    try:
-        return bind(validate_proposal(request, payload, identity))
-    except (TypeError, ValueError):
+        raw = proposal_bytes(payload)
+        return bind(_validate_response(request, raw, identity))
+    except (TypeError, ValueError, OverflowError, RecursionError):
         # Keep a content fingerprint for diagnostics, never echo model text/errors.
         return bind(_abstention(
             "invalid_output", identity, validation_error="proposal_validation_failed",
-            raw_response_sha256=response_sha,
+            raw_response_sha256=digest(raw) if raw is not None else None,
         ))

@@ -1,6 +1,8 @@
 # AI Judgment Pipeline v1
 
-Status: Phase 1B foundation plus the runtime-neutral local Judge Adapter contract and synthetic anchor set implemented; no concrete model adapter is enabled.
+Status: Offline judgment foundations, local adapter contract, synthetic anchors
+and deterministic evidence diagnostics implemented. No concrete model adapter
+is enabled.
 
 This is an offline evaluation subsystem. It is not imported by the production
 retrieval or HTTP request path. Its job is to authorize an exact judgment view,
@@ -74,7 +76,14 @@ approve `offline` or `local_model`. There is no external API dispatch code in
 this package.
 
 An allowed check returns a short-lived `AuthorizedView`. Only then can the
-caller obtain the exact input view. The event store rechecks the grant and
+caller obtain the exact input view. The gate keeps private read-only indexes
+of canonical query and document bytes. It checks and projects the same pair
+under the ledger lock. The handle retains the projected bytes and query
+fingerprint, without exposing the source records. Each read of `.view` gives
+a detached copy. Dispatch, diagnostics and event append recheck the grant ID,
+ledger revision fingerprint, approved scope and validity, rebuild the projection
+from the gate, and compare its bytes and query fingerprint before use.
+The event store rechecks the grant and
 holds the shared permission-ledger lock through the append; a revocation writer
 uses the exclusive side of that lock. This closes the permission check/use race
 for updates made through the provided ledger writer.
@@ -158,7 +167,17 @@ local grant, view, ledger fingerprint and adapter actor. `run_judge` now
 host-binds proposals (including abstentions) to that view and ledger. The
 verifier reconstructs the proposal payload, rechecks Unicode citations and
 host-derived field hashes/paragraph offsets, and compares the recorded
-canonical response fingerprint for judged proposals.
+canonical response fingerprint for returned proposals, including voluntary
+abstention. Host timeouts and exhausted budgets have no adapter response.
+
+Diagnostics version `evidence-diagnostics-2` normalizes in-memory evidence
+sequences and JSON arrays to the same canonical bytes before hashing and
+validation. It compares derived offsets in that encoding, so a Boolean or
+floating-point number cannot stand in for an integer paragraph number.
+Metadata citations require a null paragraph. The adapter response and replay
+object each allow up to 64 KiB of canonical JSON, 128 values and three levels
+below the root. These bounds accommodate six 800-character citations. They
+apply to the adapter's returned object, not to model execution or transport.
 
 The diagnostic receipt contains the validator version, input-view hash,
 permission-ledger hash, proposal hash, four independent check outcomes,
@@ -173,8 +192,14 @@ integrity binding, not authentication or an attestation.
 | Scope | Always unknown at this layer; flag audience, filter, condition, explicit annual-scope mismatch, future publication and multiple explicit deadline risks for review. |
 | Support | Always unknown for literal-valid judged proposals. No general semantic entailment or verified relevance grade is inferred. |
 
-An adapter abstention remains `abstained`, not grade 0. A malformed proposal
-is `invalid`. A literal-valid judged proposal is always
+An adapter abstention remains `abstained`, not grade 0. An invalid adapter
+output retains `unjudged/invalid_output` on the proposal and produces an
+`invalid` diagnostic with `invalid_adapter_output`. A damaged proposal that
+cannot be canonicalized produces `invalid` with `noncanonical_proposal` and a
+null proposal hash. Never use that missing hash as a cache or replay key.
+Authorization failures still raise before inspecting the proposal.
+The multiple-deadline flag distinguishes calendar dates only. Different
+times on one date do not trigger it. A literal-valid judged proposal is always
 `needs_semantic_review`, regardless of its confidence. Rules flag potential
 omissions of negation, exceptions, time and conditions, but they do not
 automatically demote grades or determine policy applicability. A negative answer

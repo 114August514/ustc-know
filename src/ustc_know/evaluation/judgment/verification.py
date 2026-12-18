@@ -7,14 +7,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+import json
 import re
-from typing import Literal
+from typing import Literal, Mapping
 
 from ustc_know.corpus.snapshot import digest, encoded
-from .adapter import AdapterIdentity, JudgeProposal, prepare_judge_request, validate_proposal
+from .adapter import (
+    AdapterIdentity, JudgeProposal, hold_judge_request, proposal_bytes, validate_proposal,
+)
 from .permissions import AuthorizedView
 
-VALIDATOR_ID = "evidence-diagnostics-1"
+VALIDATOR_ID = "evidence-diagnostics-2"
+_OFFSET_KEYS = frozenset({"field", "field_sha256", "paragraph", "start", "end", "role"})
 Check = Literal["pass", "fail", "unknown", "not_checked"]
 
 # Indicators are deliberately one-way risk signals, not an exhaustive grammar.
@@ -33,7 +37,7 @@ class EvidenceDiagnostics:
     validator_id: str
     input_view_sha256: str
     permission_sha256: str
-    proposal_sha256: str
+    proposal_sha256: str | None
     literal: Check
     context: Check
     scope: Check
@@ -42,11 +46,18 @@ class EvidenceDiagnostics:
     disposition: Literal["invalid", "abstained", "needs_semantic_review"]
 
 
-def _proposal_hash(proposal):
-    # Include the entire proposal, not merely its adapter-supplied response hash.
-    values = vars(proposal).copy()
-    values["evidence_offsets"] = [dict(item) for item in proposal.evidence_offsets]
-    return digest(encoded(values))
+def _canonical_proposal(proposal):
+    """Snapshot the in-memory tuples/mappings and their JSON replay identically."""
+    quotes, offsets = proposal.evidence_quotes, proposal.evidence_offsets
+    if (type(quotes) not in (list, tuple) or type(offsets) not in (list, tuple)
+            or len(quotes) != len(offsets) or len(offsets) > 6):
+        raise ValueError("invalid evidence sequences")
+    for offset in offsets:
+        if (not isinstance(offset, Mapping) or len(offset) != len(_OFFSET_KEYS)
+                or offset.keys() != _OFFSET_KEYS):
+            raise ValueError("invalid derived evidence record")
+    return proposal_bytes(dict(vars(proposal), evidence_quotes=list(quotes),
+                               evidence_offsets=[dict(o) for o in offsets]))
 
 
 def _covered(start, end, spans, body):
@@ -68,7 +79,7 @@ def _covered(start, end, spans, body):
 def _inspect(request, proposal, permission_sha):
     """Internal pure function. Public callers use verify_evidence()."""
     findings = []
-    fingerprint = _proposal_hash(proposal)
+    fingerprint = None
 
     def report(literal, context, scope, support, disposition):
         return EvidenceDiagnostics(VALIDATOR_ID, request.input_view_sha256,
@@ -78,8 +89,12 @@ def _inspect(request, proposal, permission_sha):
     # Reconstruct and validate the untrusted proposal, including host-derived
     # field hashes and paragraph numbers. Do not trust a dataclass constructor.
     try:
-        if len(proposal.evidence_quotes) != len(proposal.evidence_offsets):
-            raise ValueError("cardinality")
+        raw = _canonical_proposal(proposal)
+        fingerprint = digest(raw)
+        proposal = JudgeProposal(**json.loads(raw))
+        if proposal.validation_error is not None or proposal.reason_code == "invalid_output":
+            findings.append("invalid_adapter_output")
+            return report("fail", "not_checked", "not_checked", "not_checked", "invalid")
         payload = {
             "schema_version": "judge-proposal-1", "status": proposal.status,
             "grade": proposal.grade, "confidence": proposal.confidence,
@@ -92,15 +107,15 @@ def _inspect(request, proposal, permission_sha):
         }
         checked = validate_proposal(request, payload,
                                     AdapterIdentity(proposal.model_id, proposal.prompt_sha256))
-        if checked.evidence_offsets != proposal.evidence_offsets:
+        # JSON distinguishes paragraph 1 from true and 1.0, unlike Python equality.
+        if encoded([dict(o) for o in checked.evidence_offsets]) != encoded(proposal.evidence_offsets):
             raise ValueError("derived citation metadata mismatch")
-        if proposal.status == "judged" and (
-            proposal.raw_response_sha256 is None
-            or proposal.raw_response_sha256 != checked.raw_response_sha256
-        ):
+        no_response = (proposal.status == "unjudged" and proposal.raw_response_sha256 is None
+                       and proposal.reason_code in ("timeout", "budget"))
+        if not no_response and proposal.raw_response_sha256 != checked.raw_response_sha256:
             raise ValueError("proposal differs from recorded response fingerprint")
-    except (KeyError, TypeError, ValueError):
-        findings.append("invalid_proposal_or_citation")
+    except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
+        findings.append("invalid_proposal_or_citation" if fingerprint else "noncanonical_proposal")
         return report("fail", "not_checked", "not_checked", "not_checked", "invalid")
     if proposal.status == "unjudged":
         findings.append("adapter_abstained")
@@ -163,8 +178,7 @@ def verify_evidence(authorized_view: AuthorizedView, proposal: JudgeProposal) ->
     """
     if not isinstance(authorized_view, AuthorizedView) or not isinstance(proposal, JudgeProposal):
         raise TypeError("verification requires an AuthorizedView and JudgeProposal")
-    with authorized_view.hold():
-        request = prepare_judge_request(authorized_view)
+    with hold_judge_request(authorized_view) as request:
         permission_sha = authorized_view.decision.permission_sha256
         if (proposal.input_view_sha256 != request.input_view_sha256
                 or proposal.permission_sha256 != permission_sha

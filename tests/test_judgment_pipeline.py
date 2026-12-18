@@ -4,7 +4,9 @@ import stat
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from test_snapshot import record
 from ustc_know.corpus.snapshot import build_snapshot, digest, encoded, verify_snapshot
@@ -24,6 +26,9 @@ QUOTE = "报名条件：本科生。"
 
 class JudgmentPipelineTests(unittest.TestCase):
     def setUp(self):
+        # Revalidation must see the same synthetic clock as initial authorization.
+        self.clock = self.enterContext(patch("ustc_know.evaluation.judgment.permissions._now",
+                                             return_value=datetime.fromisoformat(NOW)))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)

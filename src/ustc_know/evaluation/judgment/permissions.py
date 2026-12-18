@@ -7,7 +7,7 @@ Remote-model execution is intentionally disabled in v1.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import copy
 from datetime import datetime, timezone
 import fcntl
@@ -69,6 +69,10 @@ def _utc(value):
 
 def _iso(value):
     return _utc(value).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _now():
+    return datetime.now(timezone.utc)
 
 
 def _empty_ledger():
@@ -317,29 +321,33 @@ class GateDecision:
     event_sha256: str | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class AuthorizedView:
-    """A short-lived, revalidatable authorization plus the exact judge input."""
+    """A snapshot of the approved projection, without aliases to the gate's inputs."""
     gate: "EvaluationPermissionGate"
     decision: GateDecision
-    query: dict
-    record: dict
-    view: dict
-    input_view_sha256: str
+    query_sha256: str
+    _view_bytes: bytes = field(repr=False)
+
+    @property
+    def input_view_sha256(self):
+        return digest(self._view_bytes)
+
+    @property
+    def view(self):
+        """Return a detached JSON object for callers that need to inspect the view."""
+        return _loads(self._view_bytes)
 
     @contextmanager
     def hold(self):
         # A revocation writer uses the exclusive side of this same lock. Holding
         # the shared lock through the append closes the check/use race.
-        with locked_permission_ledger(self.gate.ledger_path) as ledger:
-            decision = self.gate._decide(self.decision.request, ledger=ledger,
-                                         now=datetime.now(timezone.utc), make_event=False)
-            if not decision.allowed or decision.permission_sha256 != self.decision.permission_sha256:
-                raise PermissionError("evaluation permission changed or expired before event append")
-            current, sha = self.gate._make_view(decision, self.query, self.record)
-            if sha != self.input_view_sha256 or current != self.view:
-                raise PermissionError("authorized judgment view changed before event append")
-            yield True
+        with self.gate._locked_ledger() as ledger:
+            current = self.gate._current_view(self.decision, ledger)
+            if (type(self._view_bytes) is not bytes or current._view_bytes != self._view_bytes
+                    or current.query_sha256 != self.query_sha256):
+                raise PermissionError("authorized judgment view changed")
+            yield current.view
 
     def revalidate(self):
         with self.hold():
@@ -369,11 +377,12 @@ class EvaluationPermissionGate:
             self.snapshot_manifest, self.dataset_metadata)
         if not re.fullmatch(r"[0-9a-f]{64}", self.manifest_sha256):
             raise ValueError("invalid judgment manifest fingerprint")
-        self.queries = {item["qid"]: item for item in queries}
-        if len(self.queries) != len(queries):
+        # Keep even nested data immutable. Decode only the requested pair for each check.
+        self._queries = MappingProxyType({item["qid"]: encoded(item) for item in queries})
+        if len(self._queries) != len(queries):
             raise ValueError("duplicate query identity")
-        self.records = {item["document_id"]: item for item in records}
-        if len(self.records) != len(records):
+        self._records = MappingProxyType({item["document_id"]: encoded(item) for item in records})
+        if len(self._records) != len(records):
             raise ValueError("duplicate document identity")
         self.ledger_path = Path(ledger_path)
         if not isinstance(rubric_version, str) or not ID_RE.fullmatch(rubric_version):
@@ -411,15 +420,20 @@ class EvaluationPermissionGate:
         request = GateRequest(query_id, document_id, actor_id, actor_role,
                               execution_location, tuple(sorted(fields)), purpose)
         with self._locked_ledger() as ledger:
-            return self._decide(request, ledger=ledger, now=now, make_event=True, event_id=event_id)
+            return self._decide(request, *self._pair(request), ledger=ledger, now=now,
+                                make_event=True, event_id=event_id)
 
-    def _decide(self, request, *, ledger, now=None, make_event, event_id=None):
-        query = self.queries.get(request.query_id)
-        record = self.records.get(request.document_id)
-        if query is None or record is None:
-            raise ValueError("judgment pair is not present in the verified query/snapshot inputs")
-        if record.get("document_id") != request.document_id:
-            raise ValueError("snapshot document identity mismatch")
+    def _pair(self, request):
+        try:
+            query = _loads(self._queries[request.query_id])
+            record = _loads(self._records[request.document_id])
+        except KeyError:
+            raise ValueError("judgment pair is not present in the verified query/snapshot inputs") from None
+        if query.get("qid") != request.query_id or record.get("document_id") != request.document_id:
+            raise ValueError("verified judgment pair identity mismatch")
+        return query, record
+
+    def _decide(self, request, query, record, *, ledger, now=None, make_event, event_id=None):
         if not isinstance(request.actor_id, str) or not ID_RE.fullmatch(request.actor_id):
             raise ValueError("invalid actor identity")
         if not isinstance(request.actor_role, str) or not ID_RE.fullmatch(request.actor_role):
@@ -430,7 +444,7 @@ class EvaluationPermissionGate:
             raise ValueError("unsupported evaluation purpose")
         if not request.fields or len(set(request.fields)) != len(request.fields) or not set(request.fields) <= ALLOWED_FIELDS or "body" not in request.fields:
             raise ValueError("requested fields must be unique, allowlisted, and include body")
-        checked = _utc(now or datetime.now(timezone.utc))
+        checked = _utc(now if now is not None else _now())
         checked_text = _iso(checked)
         reason = None
         reason_code = None
@@ -485,17 +499,20 @@ class EvaluationPermissionGate:
                             checked_text, request, event, digest(encoded(event)) if event is not None else None)
 
     def build_view(self, decision):
+        with self._locked_ledger() as ledger:
+            return self._current_view(decision, ledger)
+
+    def _current_view(self, decision, ledger):
+        """Check and project the same private pair under the caller's ledger lock."""
         if not decision.allowed:
             raise PermissionError("cannot build a judgment view without an approved grant")
-        with self._locked_ledger() as ledger:
-            current = self._decide(decision.request, ledger=ledger,
-                                   now=datetime.now(timezone.utc), make_event=False)
-            if not current.allowed or current.permission_sha256 != decision.permission_sha256 or current.grant_id != decision.grant_id:
-                raise PermissionError("evaluation permission changed or expired before view creation")
-            query = self.queries[decision.request.query_id]
-            record = self.records[decision.request.document_id]
-            view, sha = self._make_view(current, query, record)
-            return AuthorizedView(self, current, query, record, view, sha)
+        query, record = self._pair(decision.request)
+        current = self._decide(decision.request, query, record, ledger=ledger, make_event=False)
+        if (not current.allowed or current.permission_sha256 != decision.permission_sha256
+                or current.grant_id != decision.grant_id):
+            raise PermissionError("evaluation permission changed or expired")
+        return AuthorizedView(self, current, query_fingerprint(query),
+                              self._make_view(current, query, record))
 
     def _make_view(self, decision, query, record):
         fields = {}
@@ -533,7 +550,7 @@ class EvaluationPermissionGate:
         raw_view = encoded(view)
         if len(raw_view) > 256 * 1024:
             raise PermissionError("judgment view exceeds the v1 serialized size limit")
-        return view, digest(raw_view)
+        return raw_view
 
     def _denial_event(self, request, query, permission_sha256, timestamp, reason_code, event_id):
         return {

@@ -159,10 +159,10 @@ class JudgeAdapterContractTests(unittest.TestCase):
 
         @contextmanager
         def tracked_hold(view):
-            with original_hold(view):
+            with original_hold(view) as projection:
                 active["value"] = True
                 try:
-                    yield True
+                    yield projection
                 finally:
                     active["value"] = False
 
