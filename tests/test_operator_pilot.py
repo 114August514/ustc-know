@@ -7,6 +7,7 @@ from functools import lru_cache
 from datetime import datetime
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -77,6 +78,8 @@ class OperatorPilotTests(unittest.TestCase):
         self.inputs.mkdir(mode=0o700)
         self.output = self.root / "private-output"
         self.approval = self.root / "operator.json"
+        self.claim_home = self.root / "custodian"
+        self.enterContext(patch.dict(os.environ, {"XDG_STATE_HOME":str(self.claim_home)}))
         self.clock = self.enterContext(patch.object(pilot.permissions, "_now",
                                                      return_value=datetime.fromisoformat(NOW)))
         self.supervisor = self.enterContext(patch.object(runtime, "supervise", side_effect=self.simulate))
@@ -125,7 +128,8 @@ class OperatorPilotTests(unittest.TestCase):
                                           model_family="multinomial NB" if name == "multinomial-nb" else "softmax",
                                           model_sha256=digest(inert) if name == ID else digest(name.encode()),
                                           model_bytes=len(inert), prompt_sha256=prompt, training_sha256="b"*64,
-                                          config_sha256=spec.config_sha256 if name == ID else digest(("fixture"+name).encode()),
+                                          config_sha256=spec.config_sha256 if name == ID else pilot.configuration_digest(
+                                              name, digest(name.encode()), runner, prompt, pilot.Limits()),
                                           quantization="fixture",
                                           sampling="fixture", inference_version=pilot.pilot_plan.VERSION)
                                      for name in pilot.train_local.VARIANTS])
@@ -218,6 +222,9 @@ class OperatorPilotTests(unittest.TestCase):
         manifest = json.loads((self.output / "export" / "manifest.json").read_bytes())
         self.assertEqual(manifest["judgment_type"], "ai_single_judge")
         self.assertEqual(manifest["run_count"], 1)
+        self.assertTrue(receipt["batch"]["require_support"])
+        self.assertEqual(manifest["pair_counts"]["unjudged"], 1)
+        self.assertEqual((self.output / "export" / "qrels.txt").read_bytes(), b"")
         self.assertEqual(self.ledger.read_bytes(), original)
         with self.assertRaises(PermissionError):
             self.invoke()
@@ -409,12 +416,73 @@ class OperatorPilotTests(unittest.TestCase):
             self.invoke()
         self.supervisor.assert_not_called()
 
+    def test_approval_path_is_checked_before_opening_material(self):
+        for source in (self.inputs / "queries.jsonl", self.snap / "documents.jsonl", self.ledger,
+                       self.experiment / "plan.json"):
+            with self.subTest(name=source.name), patch.object(
+                    pilot, "_private_fd", side_effect=AssertionError("unapproved read")):
+                with self.assertRaises(PermissionError):
+                    pilot.run(approval=source, approval_sha256="0" * 64, **self.paths)
+        self.supervisor.assert_not_called()
+
+    def test_moving_output_never_renews_approval(self):
+        self.invoke()
+        self.output.rename(self.root / "archived")
+        with self.assertRaises(PermissionError):
+            self.invoke()
+        self.supervisor.assert_called_once()
+        self.assertFalse(self.output.exists())
+
+    def test_expiry_while_opening_query_or_document_precedes_read(self):
+        for source in (self.inputs / "queries.jsonl", self.snap / "documents.jsonl"):
+            with self.subTest(name=source.name):
+                original = pilot._private_fd
+                def expire(path, flags):
+                    fd = original(path, flags)
+                    if path == source:
+                        self.clock.return_value = datetime.fromisoformat(END)
+                    return fd
+                with patch.object(pilot, "_private_fd", side_effect=expire), \
+                        patch.object(pilot.permissions, "_loads", wraps=pilot.permissions._loads) as parse, \
+                        self.assertRaises(PermissionError):
+                    self.invoke()
+                self.assertNotIn(source.read_bytes(), [c.args[0] for c in parse.call_args_list])
+                self.output.rename(self.root / ("blocked-" + source.name))
+                self.clock.return_value = datetime.fromisoformat(NOW)
+                self.auth["approval_id"] += "-next"
+                self.pin = self.put(self.approval, self.auth)
+        self.supervisor.assert_not_called()
+
     def test_model_substitution_does_not_start_a_worker(self):
         self.put(self.model, b"replaced")
         with self.assertRaises(PermissionError):
             self.invoke()
         self.supervisor.assert_not_called()
         self.assertEqual(list(self.output.iterdir()), [])
+
+    def test_changed_schedule_or_measurements_cannot_be_certified(self):
+        from ustc_know.evaluation.judgment.provenance import PilotStore
+        original = PilotStore.export
+        def changed(store, *args, **kwargs):
+            result = original(store, *args, **kwargs)
+            (self.output / "trace/schedule.json").write_bytes(b"[]")
+            return result
+        with patch.object(PilotStore, "export", changed), self.assertRaises(PermissionError):
+            self.invoke()
+        self.assertFalse((self.output / "receipt.json").exists())
+
+    def test_clock_rollback_before_receipt_is_not_authorized(self):
+        from ustc_know.evaluation.judgment.provenance import PilotStore
+        original = PilotStore.export
+        def rollback(store, *args, **kwargs):
+            result = original(store, *args, **kwargs)
+            self.clock.return_value = datetime.fromisoformat("2026-12-18T01:30:00Z")
+            return result
+        self.auth["not_before"] = "2026-12-18T01:45:00Z"
+        self.pin = self.put(self.approval, self.auth)
+        with patch.object(PilotStore, "export", rollback), self.assertRaises(PermissionError):
+            self.invoke()
+        self.assertFalse((self.output / "receipt.json").exists())
 
     def test_expiry_keeps_the_reservation_but_no_observation_or_export(self):
         def late(*args):

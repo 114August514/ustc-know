@@ -107,6 +107,9 @@ the externally retained original log digest. This returns a
 `legacy_unverified` envelope, still checks view bytes, citations, parent
 links and original role rules, and cannot append or rescore. Keep that log
 intact. Resolve data-access authorization separately before archival inspection.
+The operator-only batch pins an extra `require_support` flag and omits
+semantically unconfirmed grades. Synthetic diagnostic batches retain
+their original identity without this flag.
 
 ## Export policy
 

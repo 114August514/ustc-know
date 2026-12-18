@@ -7,10 +7,10 @@ from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
-import tempfile
 
 from ustc_know.corpus.snapshot import PRIVATE_SOURCES, digest, encoded
-from . import benchmark, benchmark_metrics, linear_worker, permissions, pilot_plan, train_local
+from . import benchmark, benchmark_custody, benchmark_metrics, linear_worker, permissions, pilot_plan, train_local
+from .runtime import configuration_digest
 from .adapter import SHA_RE, _RUBRIC_V1
 from .isolation import Limits
 from .pilot_chain import append_runs
@@ -29,15 +29,30 @@ def _require(ok):
         raise PermissionError("operator pilot not admitted")
 
 
-def _read(path, limit, *, pin=None, single_row=False):
+def _read(path, limit, *, pin=None, single_row=False, guard=None):
     """Read private regular files only. Never read a second corpus row."""
+    if guard:
+        guard()
     _private_directory(path.parent)
     with os.fdopen(_private_fd(path, os.O_RDONLY), "rb", buffering=0) as stream:
         size = os.fstat(stream.fileno()).st_size
         _require(size <= limit)
-        raw = stream.readline(limit + 1) if single_row else stream.read(limit + 1)
-        _require(len(raw) == size and (pin is None or digest(raw) == pin))
-        return raw
+        raw = bytearray()
+        while len(raw) < size:
+            if guard:
+                guard()
+            read = stream.readline if single_row else stream.read
+            chunk = read(min(size - len(raw), 8192))
+            if not chunk:
+                break
+            raw.extend(chunk)
+            if single_row and chunk.endswith(b"\n"):
+                break
+        if guard:
+            guard()
+        _require(len(raw) == size == os.fstat(stream.fileno()).st_size
+                 and (pin is None or digest(raw) == pin))
+        return bytes(raw)
 
 
 def _json(path, pin, *, limit=65536):
@@ -48,6 +63,11 @@ def _json(path, pin, *, limit=65536):
 
 
 def _approval(path, sha, paths):
+    # Refuse detectable role collisions before opening even the approval.
+    locations = (path, *paths.values())
+    _require(all(p.is_absolute() and p.resolve() == p for p in locations)
+             and all(not a.is_relative_to(b) for i, a in enumerate(locations)
+                     for j, b in enumerate(locations) if i != j))
     a = _json(path, sha)
     pins = {name + "_sha256" for name in _PINS}
     _require(set(a) == pins | set(_REFS) | {
@@ -57,10 +77,7 @@ def _approval(path, sha, paths):
              and all(SHA_RE.fullmatch(a[key]) for key in pins)
              and a["operator_sha256"] == digest(Path(__file__).read_bytes())
              and a["model_id"] in train_local.VARIANTS and a["approved_by"] != a["model_id"])
-    _require(all(p.is_absolute() and p.resolve() == p for p in paths.values())
-             and a["paths"] == {name: str(p) for name, p in paths.items()}
-             and len(set(paths.values())) == len(paths)
-             and not any(path.resolve().is_relative_to(p) for p in paths.values()))
+    _require(a["paths"] == {name: str(p) for name, p in paths.items()})
     g = a["grant"]
     _require(g["actor_id"] == a["model_id"] and g["actor_role"] == "local_model"
              and g["execution_location"] == "local_model" and g["purpose"] == "relevance_judgment"
@@ -71,10 +88,11 @@ def _approval(path, sha, paths):
     return a
 
 
-def _window(a):
+def _window(a, *, dispatch=True):
     now, utc = permissions._now(), permissions._utc
+    margin = _MARGIN if dispatch else timedelta()
     _require(utc(a["not_before"]) <= now and utc(a["grant"]["not_before"]) <= now
-             and now + _MARGIN < utc(a["grant"]["expires_at"]) <= utc(a["expires_at"])
+             and now + margin < utc(a["grant"]["expires_at"]) <= utc(a["expires_at"])
              <= utc(a["retain_until"]))
 
 
@@ -228,8 +246,14 @@ def _qualification(root, a):
              and plan["verifier_sha256"] == digest(encoded([code["semantic.py"], code["semantic_rules.py"]]))
              and seal["seed"] == benchmark.SEED and seal["rubric_sha256"] == digest(encoded(_RUBRIC_V1)))
     # The common verifier checks every required fault, program digest and budget.
-    _json(root / "preflight.json", plan["preflight_sha256"], limit=2**20)
-    pilot_plan.verify_preflight(root / "preflight.json", plan["preflight_sha256"])
+    for candidate in plan["candidates"]:
+        _require(candidate["prompt_sha256"] == a["prompt_sha256"]
+                 and candidate["inference_version"] == plan["version"]
+                 and candidate["config_sha256"] == configuration_digest(
+                     candidate["model_id"], candidate["model_sha256"], plan["runner_sha256"],
+                     candidate["prompt_sha256"], Limits()))
+    proof = _read(root / "preflight.json", 2**20, pin=plan["preflight_sha256"])
+    pilot_plan.verify_preflight_bytes(proof, plan["preflight_sha256"])
     return model
 
 
@@ -253,11 +277,13 @@ def _grant(a, ledger):
                 _require(start >= end or start > now + _MARGIN or end <= now)
 
 
-def _view(root, ledger_path, output, a, ledger):
+def _view(root, ledger_path, a, ledger):
+    def guard():
+        _grant(a, ledger)
     g = a["grant"]
     sid = g["source_snapshot_id"]
-    manifest = _read(root / sid / "manifest.json", 65536)
-    metadata = _read(root / "metadata.json", 65536)
+    manifest = _read(root / sid / "manifest.json", 65536, guard=guard)
+    metadata = _read(root / "metadata.json", 65536, guard=guard)
     snap, meta = permissions._loads(manifest), permissions._loads(metadata)
     _require(permissions.evaluation_manifest_sha256(snap, meta) == g["manifest_sha256"]
              and digest(encoded({k: v for k, v in snap.items() if k != "snapshot_id"})) == sid
@@ -268,27 +294,25 @@ def _view(root, ledger_path, output, a, ledger):
              and snap["corpus_sha256"] == meta["corpus_sha256"]
              and meta["dataset_id"] == g["dataset_id"] and meta["evaluation_protocol"] == "diagnostic_v1"
              and encoded([meta["query_count"], meta["qrel_count"]]) == encoded([1, 0])
-             and meta["qrels_sha256"] == digest(b"") and not _read(root / "qrels.txt", 0))
+             and meta["qrels_sha256"] == digest(b"") and not _read(root / "qrels.txt", 0, guard=guard))
     _grant(a, ledger)
-    queries = _read(root / "queries.jsonl", 8192, pin=meta["queries_sha256"], single_row=True)
+    queries = _read(root / "queries.jsonl", 8192, pin=meta["queries_sha256"], single_row=True, guard=guard)
     query = permissions._loads(queries)
     _require(query["kind"] == "retrieval" and query["split"] == "dev" and query["qid"] == g["query_id"]
              and permissions.query_fingerprint(query) == g["query_sha256"])
     _grant(a, ledger)
-    data = _read(root / sid / "documents.jsonl", 256*1024, pin=snap["corpus_sha256"], single_row=True)
+    data = _read(root / sid / "documents.jsonl", 256*1024, pin=snap["corpus_sha256"],
+                 single_row=True, guard=guard)
     doc = permissions._loads(data)
     _require(doc["document_id"] == g["document_id"] and doc["source_id"] not in PRIVATE_SOURCES
              and doc["source_type"] in ("public_website", "public_api") and doc["parse_status"] == "complete")
     # Verify the very same bounded bytes through the normal gate. Reopening
     # the original paths here could import an unrelated replacement snapshot.
-    with tempfile.TemporaryDirectory(dir=output) as temporary:
-        stage = Path(temporary)
-        for name, raw in (("queries", queries), ("metadata", metadata), ("qrels", b""),
-                          (f"{sid}/manifest.json", manifest), (f"{sid}/documents.jsonl", data)):
-            _write_private(stage / name, raw, before_write=lambda: _grant(a, ledger))
-        gate = permissions.EvaluationPermissionGate.from_verified_files(
-            snapshot_path=stage / sid, queries_path=stage / "queries", qrels_path=stage / "qrels",
-            metadata_path=stage / "metadata", ledger_path=ledger_path, protocol="diagnostic_v1")
+    guard()
+    gate = permissions.EvaluationPermissionGate.from_single_pair_bytes(
+        snapshot_id=sid, manifest=manifest, document=data, metadata=metadata, query=queries,
+        ledger_path=ledger_path)
+    guard()
     decision = gate.authorize_pair(**{k: g[k] for k in (
         "query_id", "document_id", "actor_id", "actor_role", "execution_location", "purpose", "fields")})
     _require(decision.allowed and decision.grant_id == g["grant_id"]
@@ -296,8 +320,9 @@ def _view(root, ledger_path, output, a, ledger):
     return gate.build_view(decision)
 
 
-def _worker(root, a, model):
-    raw = _read(root / (a["model_id"] + ".zlib"), model["model_bytes"], pin=a["model_sha256"])
+def _worker(root, a, model, grants):
+    raw = _read(root / (a["model_id"] + ".zlib"), model["model_bytes"], pin=a["model_sha256"],
+                guard=lambda: _grant(a, grants))
     _require(len(raw) == model["model_bytes"])
     spec = train_local.pinned(a["model_id"], raw, expected_model_sha256=a["model_sha256"],
                               expected_runner_sha256=a["runner_sha256"], expected_prompt_sha256=a["prompt_sha256"])
@@ -306,28 +331,51 @@ def _worker(root, a, model):
     return spec
 
 
+def _reserve(approval_id, pin):
+    home = benchmark_custody.default_directory().parent / "operator-claims"
+    with benchmark_custody._directory(home, create=True) as fd:
+        try:
+            benchmark_custody._write_once(fd, digest(encoded(approval_id)) + ".json",
+                                          {"version": VERSION, "approval_sha256": pin})
+        except FileExistsError:
+            raise PermissionError("operator approval already consumed") from None
+
+
 def run(*, approval, approval_sha256, experiment, inputs, ledger, output):
     """Execute once in an approved private destination. Nothing issues or broadens a grant."""
     a = _approval(approval, approval_sha256, dict(experiment=experiment, inputs=inputs, ledger=ledger, output=output))
     _private_directory(output.parent)
     _require(not output.exists() and not output.is_relative_to(pilot_plan.ROOT.resolve()))
-    model = _qualification(experiment, a)
     _require(ledger.is_file() and ledger.with_name(ledger.name + ".lock").is_file())
     with permissions.locked_permission_ledger(ledger, nonblocking=True, max_bytes=Limits().ledger_bytes) as grants:
         _grant(a, grants)
-        output.mkdir(mode=0o700, exist_ok=False)
-        view = _view(inputs, ledger, output, a, grants)
+    model = _qualification(experiment, a)
+    with permissions.locked_permission_ledger(ledger, nonblocking=True, max_bytes=Limits().ledger_bytes) as grants:
         _grant(a, grants)
-        spec = _worker(experiment, a, model)
+        _reserve(a["approval_id"], approval_sha256)
+        output.mkdir(mode=0o700, exist_ok=False)
+        view = _view(inputs, ledger, a, grants)
+        _grant(a, grants)
+        spec = _worker(experiment, a, model, grants)
     # The real runtime holds short revocable leases during dispatch. Do not
     # keep the admission lock while a worker is running.
     _window(a)
     run_id = a["approval_id"]
-    store, head = append_runs(output / "trace", view.gate, [(run_id, view, spec, None)], run_id)
+    def active():
+        _window(a, dispatch=False)
+        _require(permissions._now() >= permissions._utc(view.decision.checked_at))
+    store, head, expected = append_runs(output / "trace", view.gate, [(run_id, view, spec, None)],
+                                        run_id, require_support=True, check=active)
+    active()
     export = store.export(output / "export", expected_chain_sha256=head)
     with view.lease() as (_, deadline):
-        schedule = _read(output / "trace" / "schedule.json", 65536)
-        metrics = _read(output / "trace" / (run_id + ".metrics.json"), 65536)
+        def commit_guard():
+            active()
+            _require(permissions._now() < deadline)
+        schedule = _read(output / "trace" / "schedule.json", 65536, guard=commit_guard,
+                         pin=expected["schedule.json"])
+        name = run_id + ".metrics.json"
+        metrics = _read(output / "trace" / name, 65536, guard=commit_guard, pin=expected[name])
         _require(permissions._loads(metrics)["receipt_sha256"] == store.batch.runs[0].receipt_sha256)
         receipt = encoded(dict(version=VERSION, approval_sha256=approval_sha256,
                                plan_sha256=a["plan_sha256"], seal_sha256=a["seal_sha256"],
@@ -335,8 +383,7 @@ def run(*, approval, approval_sha256, experiment, inputs, ledger, output):
                                schedule_sha256=digest(schedule), metrics_sha256=digest(metrics),
                                retain_until=a["retain_until"], batch=asdict(store.batch),
                                head=head, export_sha256=export))
-        _write_private(output / "receipt.json", receipt,
-                       before_write=lambda: _require(permissions._now() < deadline))
+        _write_private(output / "receipt.json", receipt, before_write=commit_guard)
     return digest(receipt)
 
 

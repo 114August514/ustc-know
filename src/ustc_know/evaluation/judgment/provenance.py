@@ -62,12 +62,14 @@ class PilotBatch:
     permission_sha256: str
     runs: tuple[PilotRun, ...]
     denied_requests: tuple[GateRequest, ...] = ()
+    require_support: bool = False
 
     def __post_init__(self):
         _check_string(self.batch_id, ID_RE)
         _check_string(self.manifest_sha256, SHA_RE)
         _check_string(self.permission_sha256, SHA_RE)
-        if (type(self.runs) is not tuple or type(self.denied_requests) is not tuple
+        if (type(self.require_support) is not bool
+                or type(self.runs) is not tuple or type(self.denied_requests) is not tuple
                 or not (self.runs or self.denied_requests)
                 or any(type(r) is not PilotRun for r in self.runs)
                 or any(type(r) is not GateRequest or type(r.fields) is not tuple
@@ -87,7 +89,10 @@ class PilotBatch:
 
     @property
     def sha256(self):
-        return digest(encoded({"schema_version": "pilot-batch-1", **asdict(self)}))
+        values = asdict(self)
+        if not self.require_support:
+            del values["require_support"]  # Preserve the synthetic v1 experiment identity.
+        return digest(encoded({"schema_version": "pilot-batch-1", **values}))
 
 
 def _private_directory(path, *, create=False):
@@ -328,6 +333,8 @@ class PilotStore:
             _check_invalid(proposal)
         semantic = verify_semantic(view, proposal, diagnostics)
         outcome = _single_decision(view, proposal, diagnostics, semantic)
+        if self.batch.require_support and semantic.verdict != "supported" and outcome[0] == "judged":
+            outcome = "unjudged", None, "requires_semantic_support", "policy_rules"
         parent = prior.get(run.review_of)
         review = None
         if run.review_of is not None:

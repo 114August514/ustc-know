@@ -51,7 +51,10 @@ def _code():
 
 
 def verify_preflight(path, expected):
-    raw = Path(path).read_bytes()
+    return verify_preflight_bytes(Path(path).read_bytes(), expected)
+
+
+def verify_preflight_bytes(raw, expected):
     if digest(raw) != expected:
         raise ValueError("unrecognized preflight receipt")
     flight = json.loads(raw)
@@ -102,14 +105,15 @@ def _revision():
 
 def create_bundle(root, preflight, preflight_sha256):
     """Keep model weights and working artifacts outside the source checkout."""
-    verify_preflight(preflight, preflight_sha256)
+    proof = Path(preflight).read_bytes()
+    verify_preflight_bytes(proof, preflight_sha256)
     if root.resolve().is_relative_to(ROOT.resolve()):
         raise ValueError("store the experiment outside the repository")
     if os.getenv("OPENBLAS_NUM_THREADS") != "1" or os.getenv("OMP_NUM_THREADS") != "1":
         raise ValueError("fit with OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1")
     revision = _revision()
     root.mkdir(mode=0o700, exist_ok=False)
-    _private_write(root / "preflight.json", Path(preflight).read_bytes())
+    _private_write(root / "preflight.json", proof)
     files = _code()
     runner_sha = _hash(linear_worker.__file__)
     plan = {

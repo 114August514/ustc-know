@@ -46,10 +46,15 @@ class WorkerSpec:
 
     @property
     def config_sha256(self):
-        return digest(encoded({"protocol": RUNTIME_VERSION, "limits": asdict(self.limits),
-                               "model": self.model_sha256, "runner": self.runner_sha256,
-                               "prompt": self.prompt_sha256, "actor": self.model_id,
-                               "rubric": _plain(RUBRIC_V1)}))
+        return configuration_digest(self.model_id, self.model_sha256, self.runner_sha256,
+                                    self.prompt_sha256, self.limits)
+
+
+def configuration_digest(actor, model, runner, prompt, limits):
+    """Check a proposed binding before loading its artifact or any document."""
+    return digest(encoded({"protocol": RUNTIME_VERSION, "limits": asdict(limits),
+                           "model": model, "runner": runner, "prompt": prompt,
+                           "actor": actor, "rubric": _plain(RUBRIC_V1)}))
 
 
 @dataclass(frozen=True)

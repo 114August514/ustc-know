@@ -152,6 +152,13 @@ def read_manifest(path: Path) -> dict:
     This is not a corpus verification or an authorization to publish/serve data.
     """
     manifest = json.loads((path / "manifest.json").read_bytes())
+    _check_manifest(manifest, path.name)
+    if not (path / "documents.jsonl").is_file():
+        raise SnapshotError("snapshot corpus missing")
+    return manifest
+
+
+def _check_manifest(manifest, snapshot_id):
     if not isinstance(manifest, dict):
         raise SnapshotError("invalid snapshot manifest")
     if manifest.get("schema_version") != SCHEMA_VERSION or manifest.get("kind") not in KINDS:
@@ -175,16 +182,17 @@ def read_manifest(path: Path) -> dict:
     if type(manifest["source_count"]) is not int or manifest["source_count"] != len(manifest["source_counts"]):
         raise SnapshotError("invalid source count")
     payload = {k: v for k, v in manifest.items() if k != "snapshot_id"}
-    if digest(encoded(payload)) != manifest["snapshot_id"] or path.name != manifest["snapshot_id"]:
+    if digest(encoded(payload)) != manifest["snapshot_id"] or snapshot_id != manifest["snapshot_id"]:
         raise SnapshotError("snapshot manifest mismatch")
-    if not (path / "documents.jsonl").is_file():
-        raise SnapshotError("snapshot corpus missing")
-    return manifest
 
 
 def verify_snapshot(path: Path) -> dict:
     manifest = read_manifest(path)
-    corpus = (path / "documents.jsonl").read_bytes()
+    _check_records(manifest, (path / "documents.jsonl").read_bytes())
+    return manifest
+
+
+def _check_records(manifest, corpus):
     records = [json.loads(line) for line in corpus.splitlines()]
     ids = [r["document_id"] for r in records]
     urls = [r["canonical_url"] for r in records]
@@ -195,9 +203,16 @@ def verify_snapshot(path: Path) -> dict:
             raise SnapshotError("body fingerprint mismatch")
     expected = manifest_payload(records, manifest["input_sha256"], digest(corpus), manifest["kind"])
     snapshot_id = digest(encoded(expected))
-    if manifest != {**expected, "snapshot_id": snapshot_id} or path.name != snapshot_id:
+    if manifest != {**expected, "snapshot_id": snapshot_id}:
         raise SnapshotError("snapshot manifest mismatch")
-    return manifest
+    return records
+
+
+def verify_snapshot_bytes(snapshot_id: str, manifest: bytes, corpus: bytes):
+    """Verify previously bounded bytes without reopening private source files."""
+    value = json.loads(manifest)
+    _check_manifest(value, snapshot_id)
+    return value, _check_records(value, corpus)
 
 
 def build_snapshot(source: Path, root: Path, kind: str) -> Path:

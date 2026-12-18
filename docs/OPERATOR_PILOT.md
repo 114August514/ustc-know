@@ -13,7 +13,7 @@ The trusted operator must already have all of the following.
    against every scheduled observation and preserve the pins independently.
 2. An explicit decision covering this model's applicability to this
    particular question and document, including privacy review, the
-   temporary private staging copy, inference, trace, local export and
+   bounded private in-memory staging, inference, trace, local export and
    retention deadline. Never reuse approval for synthetic inputs.
 3. A separately issued, current permission grant for the exact pair,
    projected fields, purpose and local model actor. The permission ledger,
@@ -47,11 +47,15 @@ Use the original input byte fingerprints, the full query fingerprint and
 the evaluation manifest digest from the [permission contract](AI_JUDGMENT_PIPELINE.md).
 The command checks the one-document manifest before reading query text,
 then checks the single query before reading document content. It reads at
-most the first row of either file and rejects trailing rows. The normal
-snapshot verifier and permission gate run on those exact bytes in a
-temporary owner-only directory beneath the approved output. The temporary
-copy is removed on normal exit and handled exceptions. The custodian is
-responsible for cleanup after interruption and at the retention deadline.
+most the first row of either file and rejects trailing rows. The trusted
+host checks the grant after opening the file, before each bounded read and
+again after reading. The snapshot and dataset validators consume exactly
+those bytes in memory, without reopening a copy. A read already issued
+cannot be retracted. Expiry during a read blocks further use. The custodian
+is responsible for cleanup after interruption and at the retention deadline.
+The system checks path roles before opening the approval. The operator must
+keep actual documents out of the approval and synthetic receipt directories.
+An approval digest alone cannot identify misfiled content before a read.
 
 ## Independent approval contract
 
@@ -86,7 +90,10 @@ file must be separate from the experiment, input files and ledger. The
 output directory must be new, in a private parent, and outside the source
 checkout. The command reserves it exclusively before material processing.
 A failure after reservation consumes that destination. Do not delete or
-rename it to retry an approval.
+rename it to retry an approval. A second exclusive claim is bound to the
+approval identifier under the trusted state home's
+`ustc-know/operator-claims` directory. It persists even if the output is
+relocated. Do not restore or change that state directory between operations.
 
 ## Admission and execution
 
@@ -125,6 +132,10 @@ and private trace](V2_PILOT_TRACE.md) process one projection under current
 permission. The worker receives no labels, ranking, identifiers or
 approval records. There is no retry, second model, automatic expansion
 or production integration. The maximum export tier is AI Single-Judge.
+The operator batch additionally requires a positive semantic check before
+including a grade. Ordinary unknowns remain private observations without
+a qrel even when the full body is quoted. This operator rule is stricter
+than the synthetic diagnostic comparison.
 
 The command prints only the receipt fingerprint on success. Retain that
 pin independently. The private output includes `trace/`, `export/` and
