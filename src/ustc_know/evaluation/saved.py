@@ -10,7 +10,7 @@ from pathlib import Path
 
 from ustc_know.corpus.snapshot import digest, encoded
 from ustc_know.evaluation.ir import (
-    DOCID_RE, GRADE_SCALE, VerifiedDataset, _parse_qrels, declared_judgments, diagnostic_audit,
+    DOCID_RE, GRADE_SCALE, LEGACY_SCALE, VerifiedDataset, _parse_qrels, declared_judgments, diagnostic_audit,
     score_run_rows,
 )
 
@@ -169,7 +169,7 @@ def _report(queries, qrels, run_path, manifest_path, manifest, manifest_sha, exe
         "top_k": manifest["top_k"],
         "query_count": len(queries),
         "qrel_count": len(qrels),
-        "qrels_grade_scale": GRADE_SCALE,
+        "qrels_grade_scale": LEGACY_SCALE if manifest["evaluation_protocol"] == "silver_v14_legacy" else GRADE_SCALE,
         "dataset_id": manifest["dataset_id"],
         "corpus_sha256": manifest["corpus_sha256"],
         "queries_sha256": manifest["queries_sha256"],
@@ -257,6 +257,7 @@ def score_pilot_run(dataset, *, store, export_dir, expected_export_sha256,
                          manifest_sha, execution)
         report.update(
             judgment_type=export["judgment_type"],
+            qrels_grade_scale=GRADE_SCALE,
             verified_judgment_type=export["judgment_type"],
             judgment_provenance="pilot_replay",
             strict_design=False,

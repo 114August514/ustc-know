@@ -69,7 +69,7 @@ class PilotTrustTests(unittest.TestCase):
                         "evaluation_snapshot_id": self.f.snapshot.name,
                         "query_id": query["qid"], "query_sha256": query_fingerprint(query),
                         "document_id": docid, "actor_id": model, "actor_role": "local_model",
-                        "fields": ["body"], "execution_location": "local_model",
+                        "fields": ["body", "title"], "execution_location": "local_model",
                         "purpose": "relevance_judgment", "not_before": NOW, "expires_at": EXPIRY,
                     })
         self.permission_sha = write_permission_ledger(self.ledger_path, self.ledger)
@@ -82,13 +82,13 @@ class PilotTrustTests(unittest.TestCase):
         self.report = self.root / "pilot-report.json"
 
     def attempt(self, run_id="a", grade=3, *, q=0, doc=0, review_of=None, error=None,
-                invalid=False, abstention="insufficient"):
+                invalid=False, abstention="insufficient", fields=("body",), cited="body"):
         actor = "model.other" if review_of else "model.local"
         view = self.gate.build_view(self.gate.authorize_pair(
             query_id=self.dataset.queries[q]["qid"], document_id=self.f.ids[doc],
             actor_id=actor, actor_role="local_model", execution_location="local_model",
-            fields=("body",)))
-        body = view.view["document"]["fields"]["body"]
+            fields=fields))
+        body = view.view["document"]["fields"][cited]
         payload = {
             "schema_version": "judge-proposal-1",
             "status": "unjudged" if grade is None else "judged",
@@ -96,7 +96,7 @@ class PilotTrustTests(unittest.TestCase):
             "reason_code": abstention if grade is None else "supported",
             "rationale": None if grade is None else "Synthetic private rationale",
             "evidence": [] if grade is None else [{
-                "field": "body", "start": 0, "end": len(body), "role": "topic",
+                "field": cited, "start": 0, "end": len(body), "role": "topic",
                 "quote": "fabricated" if invalid else body,
             }],
         }
@@ -113,6 +113,8 @@ class PilotTrustTests(unittest.TestCase):
                         prompt_sha256=proposal.prompt_sha256,
                         runner_sha256="4" * 64, config_sha256="5" * 64)
         receipt = dict(identity, grant_id=view.decision.grant_id,
+                       authorized_at=view.decision.checked_at, started_at=view.decision.checked_at,
+                       finished_at=view.decision.checked_at,
                        input_view_sha256=view.input_view_sha256, permission_sha256=view.decision.permission_sha256,
                        proposal_sha256=diagnostics.proposal_sha256)
         run = PilotRun(**identity, receipt_sha256=digest(encoded(receipt)), review_of=review_of)
@@ -231,6 +233,35 @@ class PilotTrustTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate primary"):
             duplicate.append(extra)
 
+    def test_title_only_review_cannot_ratify_body_evidence(self):
+        for first_field, second_field in (("title", "body"), ("body", "title")):
+            with self.subTest(first=first_field, second=second_field):
+                first = self.attempt(fields=("body", "title"), cited=first_field)
+                other = self.attempt("b", review_of="a", fields=("body", "title"), cited=second_field)
+                store = self.store(first, other, name="trace-" + first_field)
+                first.append(store)
+                head = other.append(store)
+                output = self.root / ("out-" + first_field)
+                store.export(output, expected_chain_sha256=head)
+                self.assertEqual((output / "qrels.txt").read_bytes(), b"")
+                pair = json.loads((output / "pairs.jsonl").read_bytes())
+                self.assertEqual((pair["status"], pair["grade"]), ("unjudged", None))
+
+    def test_expired_during_open_cannot_append(self):
+        item = self.attempt()
+        store = self.store(item)
+        original = provenance._private_fd
+        def expired(path, flags):
+            fd = original(path, flags)
+            if path == store.events_path and flags & os.O_APPEND:
+                self.clock.return_value = datetime.fromisoformat(EXPIRY)
+            return fd
+
+        with patch.object(provenance, "_private_fd", side_effect=expired):
+            with self.assertRaises(PermissionError):
+                item.append(store)
+        self.assertFalse(store.events_path.exists() and store.events_path.stat().st_size)
+
     def test_receipt_fields_diagnostics_and_proposal_must_all_be_bound(self):
         item = self.attempt()
         store = self.store(item)
@@ -252,6 +283,23 @@ class PilotTrustTests(unittest.TestCase):
         other = PilotStore(store.root, gate=self.gate, batch=replace(store.batch, batch_id="different"))
         with self.assertRaisesRegex(ValueError, "replay"):
             other.replay()
+
+    def test_execution_times_cannot_be_replaced_by_a_fresh_authorization(self):
+        first = self.attempt()
+        self.clock.return_value = datetime.fromisoformat("2026-12-17T00:00:01Z")
+        fresh = self.attempt()
+        store = self.store(first)
+        self.assertEqual(first.view.input_view_sha256, fresh.view.input_view_sha256)
+        with self.assertRaises(PermissionError):
+            replace(first, view=fresh.view).append(store)
+        for i, field in enumerate(("started_at", "finished_at")):
+            receipt = dict(first.receipt, **{field:"2026-12-16T00:00:00Z"})
+            invalid = replace(first, receipt=receipt,
+                              run=replace(first.run, receipt_sha256=digest(encoded(receipt))))
+            with self.assertRaises(PermissionError):
+                invalid.append(self.store(invalid, name=f"timing-{i}"))
+        head = first.append(store)
+        self.assertEqual(len(store.replay(expected_chain_sha256=head)), 1)
 
     def test_canonical_replay_rejects_forged_observations_or_truncated_log(self):
         item = self.attempt()
@@ -345,6 +393,42 @@ class PilotTrustTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 score_pilot_run(self.dataset, **kwargs)
         self.assertFalse(self.report.exists())
+
+    def test_expired_during_view_rebuild_cannot_open_saved_proposal(self):
+        item = self.attempt()
+        store = self.store(item)
+        head = item.append(store)
+        rebuild = self.gate._current_view
+        opened = provenance._private_fd
+
+        def expire(*args):
+            view = rebuild(*args)
+            self.clock.return_value = datetime.fromisoformat(EXPIRY)
+            return view
+
+        def no_proposal(path, flags):
+            self.assertNotEqual(path.parent, store.proposals)
+            return opened(path, flags)
+
+        with patch.object(self.gate, "_current_view", side_effect=expire), \
+                patch.object(provenance, "_private_fd", side_effect=no_proposal):
+            with self.assertRaises(PermissionError):
+                store.replay(expected_chain_sha256=head)
+
+    def test_expired_during_manifest_open_cannot_publish_export(self):
+        item = self.attempt()
+        store = self.store(item)
+        head = item.append(store)
+        original = provenance._private_fd
+        def expire(path, flags):
+            fd = original(path, flags)
+            if path.name == "manifest.json":
+                self.clock.return_value = datetime.fromisoformat(EXPIRY)
+            return fd
+        with patch.object(provenance, "_private_fd", side_effect=expire):
+            with self.assertRaises(PermissionError):
+                store.export(self.export_dir, expected_chain_sha256=head)
+        self.assertFalse((self.export_dir / "manifest.json").exists())
 
     def test_expiry_during_proposal_write_or_scoring_cannot_commit(self):
         item = self.attempt()

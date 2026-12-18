@@ -84,6 +84,11 @@ def validate_event_evidence(event, view):
 
 def validate_event_relations(event, prior_events, *, identity_registry=None):
     """Validate parent lineage, view identity, source tiers, and supersession."""
+    return _check_relations(event, prior_events, identity_registry, archived=False)
+
+
+def _check_relations(event, prior_events, identity_registry, *, archived):
+    """Prior v1 semantics apply only to an independently pinned read-only archive."""
     prior = {item["event_id"]: item for item in prior_events}
     if event["event_id"] in prior:
         raise ValueError("duplicate judgment event ID")
@@ -115,7 +120,8 @@ def validate_event_relations(event, prior_events, *, identity_registry=None):
                 raise ValueError("disputed decision requires at least two independent attempts")
             grades = {parent["relevance_grade"] for parent in parents}
             judges = {parent["judge_id"] for parent in parents}
-            if len(grades) == 1 or len(judges) == 1:
+            missing = (len(grades) == 1, len(judges) == 1)
+            if all(missing) or (not archived and any(missing)):
                 raise ValueError("disputed decision requires distinct judges and a grade disagreement")
         elif status == "judged" and tier == "ai_judged":
             model_parents = [parent for parent in parents if parent["judge_kind"] == "model"]
@@ -124,7 +130,10 @@ def validate_event_relations(event, prior_events, *, identity_registry=None):
             if event["evidence_validation"]["support_method"] == "independent_model":
                 # V1 has no fields for execution or model artifact receipts.
                 # Distinct user-supplied names cannot establish independence.
-                raise ValueError("independent-model verification requires execution receipts absent from v1")
+                if not archived:
+                    raise ValueError("independent-model verification requires execution receipts absent from v1")
+                if len({parent["judge_model"] for parent in model_parents}) < 2:
+                    raise ValueError("archived claim requires two distinct model labels")
         elif status == "judged" and tier == "human_calibrated":
             human_parents = [parent for parent in parents if parent["judge_kind"] == "human"]
             if not human_parents:
@@ -142,7 +151,7 @@ def validate_event_relations(event, prior_events, *, identity_registry=None):
                 raise ValueError("Gold reviewer identity is not present in the trusted identity registry")
             if len(set(people)) != len(people):
                 raise ValueError("Gold reviewers are aliases for the same underlying person")
-        if status == "judged" and any(
+        if not archived and status == "judged" and any(
                 p["relevance_grade"] != event["relevance_grade"] for p in parents):
             raise ValueError("changing or arbitrating parent grades requires proof absent from v1")
 
@@ -153,7 +162,8 @@ def validate_event_relations(event, prior_events, *, identity_registry=None):
         previous = prior.get(supersedes)
         if previous is None or previous["record_type"] != "decision":
             raise ValueError("supersedes must reference an existing decision")
-        if any(previous[field] != event[field] for field in SUPERSEDES_FIELDS):
+        fields = PAIR_FIELDS[:7] if archived else SUPERSEDES_FIELDS
+        if any(previous[field] != event[field] for field in fields):
             raise ValueError("superseded decision belongs to a different pair, view, rubric, permission or tier")
         if _timestamp(previous["judgment_timestamp"]) > _timestamp(event["judgment_timestamp"]):
             raise ValueError("superseding decision predates the decision it replaces")
@@ -247,11 +257,15 @@ class EventStore:
         validate_event_evidence(event, view)
         return view
 
-    def _load_locked(self):
+    def _load_locked(self, *, archive_pin=None):
         self._private_file(self.events_path)
         if not self.events_path.exists():
+            if archive_pin is not None:
+                raise FileNotFoundError("missing v1 archive")
             return []
         raw = self.events_path.read_bytes()
+        if archive_pin is not None and digest(raw) != archive_pin:
+            raise ValueError("unexpected v1 archive fingerprint")
         if raw and not raw.endswith(b"\n"):
             raise ValueError("event log ends with a partial record")
         events = []
@@ -262,7 +276,7 @@ class EventStore:
             if encoded(event).rstrip(b"\n") != line:
                 raise ValueError(f"non-canonical event record at line {lineno}")
             validate_event(event)
-            validate_event_relations(event, events, identity_registry=self.identity_registry)
+            _check_relations(event, events, self.identity_registry, archived=archive_pin is not None)
             self._read_view(event)
             events.append(event)
         return events
@@ -420,6 +434,18 @@ class EventStore:
         lock_fd = self._locked()
         try:
             return self._load_locked()
+        finally:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            os.close(lock_fd)
+
+    def read_v1_archive(self, *, expected_log_sha256):
+        """Read a frozen legacy log without interpreting its claims as trusted tiers."""
+        if type(expected_log_sha256) is not str or not SHA_RE.fullmatch(expected_log_sha256):
+            raise ValueError("required v1 archive fingerprint")
+        lock_fd = self._locked()
+        try:
+            return {"provenance": "legacy_unverified", "verified_judgment_type": None,
+                    "events": self._load_locked(archive_pin=expected_log_sha256)}
         finally:
             fcntl.flock(lock_fd, fcntl.LOCK_UN)
             os.close(lock_fd)

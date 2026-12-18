@@ -23,6 +23,7 @@ JUDGMENT_TYPES=("silver","gold","mixed")
 DIAGNOSTIC_JUDGMENT_TYPES=("silver","ai_single_judge","ai_verified","human_calibrated","gold")
 EVALUATION_PROTOCOLS=("silver_v14_legacy","diagnostic_v1")
 GRADE_SCALE = "0=no meaningful match,1=background/weak,2=material answer,3=direct answer"
+LEGACY_SCALE = "0=irrelevant,1=stale/weak,2=relevant,3=authoritative"
 
 
 def declared_judgments(label):
@@ -462,7 +463,8 @@ def _evaluate(engine,*,snapshot_id,backend,queries,qrels,run_path,report_path,ta
     write_trec_run(run_path,run_rows,tag)
     metrics=score_run_rows(queries,qrels,run_rows,result_counts,no_answer_totals=no_answer_totals)
     report={"snapshot_id":snapshot_id,"backend":backend,"run_tag":tag,"top_k":top_k,
-        "query_count":len(queries),"qrel_count":len(qrels),"qrels_grade_scale":GRADE_SCALE,
+        "query_count":len(queries),"qrel_count":len(qrels),
+        "qrels_grade_scale":GRADE_SCALE if protocol=="diagnostic_v1" else LEGACY_SCALE,
         **declared_judgments(judgment_type),"strict_design":strict_design,"metrics":metrics,
         "no_answer_totals":no_answer_totals,
         "execution_receipt":{"executed_queries":len(result_counts),

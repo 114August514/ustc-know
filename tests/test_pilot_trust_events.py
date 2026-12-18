@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import test_judgment_pipeline as fixture
 from ustc_know.evaluation.judgment.events import EventStore
+from ustc_know.corpus.snapshot import digest, encoded
 
 
 class LegacyEventBoundaryTests(unittest.TestCase):
@@ -60,6 +61,21 @@ class LegacyEventBoundaryTests(unittest.TestCase):
         decision["evidence_validation"]["support_method"] = "independent_model"
         with self.assertRaisesRegex(ValueError, "receipts"):
             self.store.append(decision, authorized_view=self.resolver)
+
+        # Materialize a synthetic historical row admissible before the pilot.
+        archived = self.store.events_path.read_bytes() + encoded(decision)
+        self.store.events_path.write_bytes(archived)
+        with self.assertRaisesRegex(ValueError, "receipts"):
+            self.store.read_events()
+        history = self.store.read_v1_archive(expected_log_sha256=digest(archived))
+        self.assertEqual(history["provenance"], "legacy_unverified")
+        self.assertIsNone(history["verified_judgment_type"])
+        self.assertEqual(history["events"][-1], decision)
+        self.assertEqual(self.store.events_path.read_bytes(), archived)
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            self.store.read_v1_archive(expected_log_sha256="f" * 64)
+        with self.assertRaisesRegex(ValueError, "receipts"):
+            self.store.append(self.attempt, authorized_view=self.view)
 
     def test_no_arbitration_without_proof_or_superseding_across_tiers(self):
         self.store.append(self.attempt, authorized_view=self.view)

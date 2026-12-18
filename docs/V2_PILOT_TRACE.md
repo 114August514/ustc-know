@@ -20,7 +20,11 @@ The batch identity uses SHA-256 over the project's canonical JSON encoding,
 including its trailing newline. The host pins each exact execution receipt
 separately. It contains `run_id`, `model_id`, `model_sha256`, `prompt_sha256`,
 `runner_sha256`, `config_sha256`, `grant_id`, `input_view_sha256`,
-`permission_sha256` and `proposal_sha256`. The proposal digest covers the
+`permission_sha256`, `proposal_sha256`, `authorized_at`, `started_at` and
+`finished_at`. The host timestamps are ordered from ledger issuance through
+authorization, task start, completion and observation. Reacquiring an identical
+projection later cannot replace the original grant check in the execution receipt.
+The proposal digest covers the
 canonical bound proposal, including derived offsets. It differs from the
 digest of the decoded adapter response. The model cannot select its receipt,
 batch or output tier.
@@ -94,6 +98,15 @@ record fails closed.
 The historical v1 EventStore remains a separate structural record. It
 cannot prove independent model execution or arbitrate a changed grade.
 Its events and its human labels are ineligible as pilot export evidence.
+Before this pilot the v1 writer allowed a model label to stand in for an
+execution identity, and recorded some decisions with changed parent grades
+or differing scopes. The strict writer and its normal read path reject such
+records. To inspect a previously reviewed private log under its historical
+structural checks, use `store.read_v1_archive(expected_log_sha256=pin)` with
+the externally retained original log digest. This returns a
+`legacy_unverified` envelope, still checks view bytes, citations, parent
+links and original role rules, and cannot append or rescore. Keep that log
+intact. Resolve data-access authorization separately before archival inspection.
 
 ## Export policy
 
@@ -109,7 +122,7 @@ a new directory.
 
 A literal-valid model grade can enter only the exploratory
 `ai_single_judge` view. Unknown semantic support remains recorded as unknown.
-A partial source or metadata-only citation cannot produce a judged row.
+A partial source or metadata-only citation in either attempt cannot produce a judged row.
 Contradictions, semantic disputes and different grades are disputed. A
 reviewer's abstention cannot ratify a judged proposal. Two agreeing models
 never confer AI Verified, Human-Calibrated or Gold.

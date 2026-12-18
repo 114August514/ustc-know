@@ -117,6 +117,7 @@ class PermissionLedger:
             sequences.add(item["sequence"])
             revoked[item["grant_id"]] = item
         self._payload = payload
+        self.issued_at = _utc(payload["issued_at"])
         self.sha256 = digest(encoded(payload))
         self.grants = MappingProxyType({key: MappingProxyType(value) for key, value in by_id.items()})
         self.revocations = MappingProxyType({key: MappingProxyType(value) for key, value in revoked.items()})
@@ -463,7 +464,9 @@ class EvaluationPermissionGate:
         reason_code = None
         grant_id = None
         valid_until = None
-        if record.get("source_type") == "restricted":
+        if checked < ledger.issued_at:
+            reason, reason_code = "ledger revision not yet issued", "denied"
+        elif record.get("source_type") == "restricted":
             reason, reason_code = "restricted source is quarantined for all judgment modes", "denied"
         elif request.execution_location == "remote_model":
             reason, reason_code = "remote-model execution is disabled in judgment v1", "denied"

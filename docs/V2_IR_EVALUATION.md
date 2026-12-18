@@ -109,6 +109,9 @@ judgments against people.
 ### Explicit diagnostic protocol
 
 `silver_v14_legacy` remains the default and keeps the original strict v14
+grade descriptions in historical reports. The explicit diagnostic protocol
+interprets grade 1 as background/weak and grade 3 as a direct answer. Only
+the legacy protocol retains the original strict v14
 loader: 60-query design, positive qrels for every retrieval query, and
 cross-split document isolation. Do not weaken it to import new judgment data.
 

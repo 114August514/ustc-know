@@ -109,8 +109,10 @@ def _private_fd(path, flags):
     return fd
 
 
-def _read_private(path):
+def _read_private(path, *, before_read=None):
     with os.fdopen(_private_fd(path, os.O_RDONLY), "rb") as stream:
+        if before_read:
+            before_read()
         return stream.read()
 
 
@@ -123,10 +125,21 @@ def _write_private(path, raw, *, append=False, before_write=None):
     try:
         fd = _private_fd(path, flags)
     except FileExistsError:
-        if not append and _read_private(path) == raw:
+        if not append and _read_private(path, before_read=before_write) == raw:
+            if before_write is not None:
+                before_write()
             return False
         raise ValueError("existing pilot artifact differs from replay") from None
     with os.fdopen(fd, "ab" if append else "wb") as stream:
+        # Opening the target can block. Recheck at the first write, while
+        # holding the ledger lock. Only roll back an empty file we just created.
+        if before_write is not None:
+            try:
+                before_write()
+            except Exception:
+                if not append:
+                    path.unlink(missing_ok=True)
+                raise
         stream.write(raw)
         stream.flush()
         os.fsync(stream.fileno())
@@ -161,6 +174,8 @@ def _decision(primary, diagnostics, semantic, review=None, reviewer=None):
     if review is not None:
         if reviewer.status != "judged":
             return "unjudged", None, "review_abstained", "review"
+        if not any(o["field"] == "body" for o in reviewer.evidence_offsets):
+            return "unjudged", None, "insufficient_source", "review"
         if (reviewer.grade != primary.grade or review.verdict in ("disputed", "contradicted")
                 or review.reviewer_verdict in ("disputed", "contradicted")):
             return "disputed", None, "review_conflict", "review"
@@ -228,17 +243,19 @@ class PilotStore:
         query, document = self.gate._pair(request)
         if query["kind"] != "retrieval":
             raise ValueError("no-answer queries cannot receive pilot judgments")
-        if not (permissions._utc(ledger.payload["issued_at"]) <= permissions._utc(checked_at)
-                <= permissions._utc(recorded_at) <= permissions._utc(permissions._now())):
+        checkpoints = (checked_at, receipt["started_at"], receipt["finished_at"], recorded_at)
+        timeline = [ledger.issued_at, *map(permissions._utc, checkpoints), permissions._now()]
+        if checked_at != receipt["authorized_at"] or timeline != sorted(timeline):
             raise PermissionError("invalid pilot authorization or observation time")
-        for when in (checked_at, recorded_at):
+        for when in checkpoints:
             decision = self.gate._decide(request, query, document, ledger=ledger,
                                          now=when, make_event=False)
             if (not decision.allowed or decision.grant_id != receipt["grant_id"]
                     or decision.valid_until is None or permissions._utc(recorded_at) >= decision.valid_until):
                 raise PermissionError("pilot execution does not match the historical grant")
         view = self.gate._current_view(decision, ledger)
-        if (view.input_view_sha256 != receipt["input_view_sha256"]
+        if (permissions._now() >= view.decision.valid_until
+                or view.input_view_sha256 != receipt["input_view_sha256"]
                 or view.decision.permission_sha256 != receipt["permission_sha256"]
                 or request.actor_id != receipt["model_id"]):
             raise PermissionError("pilot receipt does not match the authorized input, ledger or actor")
@@ -256,6 +273,7 @@ class PilotStore:
         expected = {key: getattr(run, key) for key in (
             "run_id", "model_id", "model_sha256", "prompt_sha256", "runner_sha256", "config_sha256")}
         if (set(receipt) != set(expected) | {
+                "authorized_at", "started_at", "finished_at",
                 "grant_id", "input_view_sha256", "permission_sha256", "proposal_sha256"}
                 or any(receipt[k] != v for k, v in expected.items())):
             raise ValueError("run identity or configuration mismatch")
@@ -268,7 +286,13 @@ class PilotStore:
             raise ValueError("duplicate primary pair in pilot batch")
 
         if raw is None:
-            raw = _read_private(self.proposals / (receipt["proposal_sha256"] + ".json"))
+            def check_read():
+                now = permissions._now()
+                if not permissions._utc(recorded_at) <= now < view.decision.valid_until:
+                    raise PermissionError("pilot permission changed before proposal read")
+            check_read()
+            raw = _read_private(self.proposals / (receipt["proposal_sha256"] + ".json"),
+                                before_read=check_read)
         if digest(raw) != receipt["proposal_sha256"]:
             raise ValueError("pilot proposal fingerprint differs from the host receipt")
         proposal = JudgeProposal(**_loads(raw))
@@ -357,6 +381,7 @@ class PilotStore:
             authorized_view.revalidate()
             receipt = _loads(encoded(receipt))
             if (authorized_view.decision.grant_id != receipt.get("grant_id")
+                    or authorized_view.decision.checked_at != receipt.get("authorized_at")
                     or authorized_view.input_view_sha256 != receipt.get("input_view_sha256")):
                 raise PermissionError("execution receipt belongs to another authorization")
             prior = self._load(ledger)
@@ -476,8 +501,11 @@ class PilotStore:
         # All views were freshly rebuilt under this ledger lock. Check the
         # first invalid instant across the entire transaction before writing.
         if prior:
+            now = permissions._now()
             deadline = min(item.view.decision.valid_until for item in prior.values())
-            if permissions._now() >= deadline:
+            if (now >= deadline or any(
+                    now < permissions._utc(item.event["proposal_observed"]["recorded_at"])
+                    for item in prior.values())):
                 raise PermissionError("pilot authorization expired during processing")
 
     def _recheck(self, ledger, prior, files):
@@ -496,7 +524,7 @@ class PilotStore:
             directory = Path(directory)
             _private_directory(directory)
             for name, raw in files.items():
-                if _read_private(directory / name) != raw:
+                if _read_private(directory / name, before_read=lambda: self._check_current(prior)) != raw:
                     raise ValueError("pilot export does not match deterministic replay")
             def recheck():
                 self._recheck(ledger, prior, files)
