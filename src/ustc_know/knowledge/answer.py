@@ -6,7 +6,7 @@ from .evidence import paragraphs, window, check_evidence, clean
 from .extract import extract
 from ustc_know.retrieval.analyzer import SYNONYMS, terms, normalize
 
-STOP = set(("什么 什么时候 何时 如何 怎么 请问 是否 可以 这个 那个 有哪些 哪些 哪里 关于 需要 要准备 "
+STOP = set(("什么 如何 怎么 请问 是否 可以 这个 那个 有哪些 哪些 哪里 关于 需要 要准备 期间 "
             "相关 情况 内容 具体 问题 文件 通知 我想 应该 多少 准备 的 了 吗 呢 是 有 和 与 及 在 为 能").split())
 ACTIONS = set("申请 办理 报名 申报 提交 登记".split())
 MAX_INPUT = 6000
@@ -95,6 +95,11 @@ def _uncovered(query, supported):
 
 def _rank(record, question, knowledge):
     text = normalize(question)
+    # Retain the requested field when removing generic question words.
+    text = re.sub("什么时候|何时|几点|哪天|几号", " 时间 ", text)
+    text = re.sub("谁|哪些人|什么人", " 条件 ", text)
+    if "时间" in text:
+        text = re.sub("提交材料|材料提交", "提交", text)
     for word in sorted(STOP, key=len, reverse=True):
         text = text.replace(word, " ")
     q = {t for t in terms(text) if len(t) >= 2}
@@ -114,6 +119,8 @@ def _rank(record, question, knowledge):
             vocab.update(terms("截止时间"))
         if "联系" in cues:
             vocab.update(terms("联系方式"))
+        if "面向" in e.quote:
+            vocab.add("条件")
         if "流程" in cues:
             vocab.update(ACTIONS)
         shared = q & vocab
@@ -123,7 +130,9 @@ def _rank(record, question, knowledge):
             target = direct if "流程" in cues else other
             score = (len(vocab & ACTIONS), "附件" not in cues, len(shared))
         elif shared & focus:
-            target = direct if focus & cues.keys() else other
+            field_match = (bool(focus & cues.keys()) or ("时间" in focus and "截止" in cues)
+                           or ("条件" in focus and "面向" in e.quote))
+            target = direct if field_match else other
             score = (len(shared & focus),)
         else:
             continue

@@ -242,7 +242,7 @@ def _page_items(knowledge: Knowledge, hits, query: str, as_of: date) -> list[Hit
 
 def _matching_document_ids(engine, text, source_id, as_of, **filters):
     """Intersect before the feed's own ordering, deduplication and pagination."""
-    if not text.strip() and not any(filters.values()):
+    if not text.strip() and all(v is None or v is False for v in filters.values()):
         return None
     result = set()
     start = 0

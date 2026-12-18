@@ -131,6 +131,23 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(self.client.get(serve_demo.DOWNLOAD, params=stale).status_code, 409)
         self.assertEqual(self.client.get("/api/v2/demo/other.csv", params=self.context).status_code, 404)
 
+    def test_question_words_choose_the_field_even_when_the_title_matches(self):
+        def paragraphs(key, q):
+            r = self.client.post("/api/v2/documents/" + key + "/questions",
+                                 params=self.context, json={"question": q})
+            self.assertEqual(r.status_code, 200)
+            return [e["paragraph"] for e in r.json()["evidence"]]
+
+        transfer = "8db8bda82d7c99b8"
+        for q in ("什么时候可以申请？", "何时申请转专业？", "何时提交材料？"):
+            self.assertEqual(paragraphs(transfer, q), [2])
+        for q in ("谁可以申请？", "哪些人可以申请？"):
+            self.assertIn(1, paragraphs(transfer, q))
+            self.assertNotIn(7, paragraphs(transfer, q))
+        self.assertEqual(paragraphs(transfer, "如何申请？"), [7])
+        self.assertEqual(paragraphs(transfer, "面谈是什么时候？"), [])
+        self.assertEqual(paragraphs("0ce40f2533c7b187", "寒假期间如何续借图书？"), [3])
+
     def test_feed_intersection_precedes_sorting_and_pagination(self):
         anchor = {"as_of": "2026-12-18"}
         self.assertEqual(self.get("feed", kind="form", **anchor)["total"], 5)
@@ -159,6 +176,9 @@ class DemoTests(unittest.TestCase):
         forms = self.get("feed", kind="form", source_id="teaching", q="转专业", **anchor)
         self.assertEqual([item["title"] for item in forms["items"]], ["本科生转专业申请表"])
         self.assertEqual(self.get("feed", q="未匹配的关键词", **anchor)["total"], 0)
+        for key in ("format", "department_type"):
+            self.assertEqual(self.get("feed", **anchor, **{key: ""})["total"],
+                             self.get("search", **{key: ""})["total"])
         for route in ("feed", "search"):
             response = self.client.get("/api/v2/" + route, params={**self.context, **anchor, "q": '"'})
             self.assertEqual(response.status_code, 422)
