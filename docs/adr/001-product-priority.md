@@ -4,6 +4,8 @@
 - 日期：2026-12-17
 - 来源：USTC-Know V2 Grill Me Q1
 
+> 课程任务书已于 2026-12-18 核对，要求及证据见[课程交付说明](../COURSE_DELIVERY.md)。以下保留决策当日的说明。
+
 ## 决策与理由
 
 B：长期校园检索产品。真实 Kafka/HDFS/Spark/MapReduce/Hive/HBase 课程路径必须保留；日常产品不依赖全部集群组件。课程原始评分细则尚未核验。

@@ -4,6 +4,8 @@
 - 日期：2026-12-17
 - 来源：USTC-Know V2 Grill Me Q16
 
+> 下文中的合并目标和切换时点已由 [ADR-020](020-v2-main.md) 取代。保留工作线规划，生产发布另行验收。
+
 ## 决策与理由
 
 B：Phase 0 蓝图和 PR34，Phase 1 权限/安全/完整性/接口边界，Phase 2A Retrieval/2B Ingestion/2C API-Web/2D Intelligence 并行，Phase 3 集成验收，Phase 4 正式发布。Core、Retrieval、Ingestion、Web、Intelligence、QA/Delivery 分工；小 PR squash 到 rewrite/v2。

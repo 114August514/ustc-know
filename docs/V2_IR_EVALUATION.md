@@ -244,6 +244,12 @@ qid, document ID and an empty relevance cell. It is an annotation input, not
 qrels until grades are reviewed and converted to standard TREC qrels. Keep
 both files local until privacy and relevance review.
 
+## Historical v13 baseline (2026-12-17)
+
+The private v13 Silver set contained 60 queries (36 Dev, 24 Held-Out) and 271 qrels (10 grade 1, 84 grade 2, 177 grade 3). Labels used title aliases, selected body-policy evidence, valid publication dates and the retrieval deduplication key. Restricted and excluded documents were outside the label pool.
+
+SQLite Dev/Held-Out nDCG@10 was 0.926/0.923 and standalone HBase 2.6.7 scored 0.919/0.942. Judged@50 was 49.2%/47.1%. Both returned nonempty results for 0/10 no-answer probes. The oral-synonym Held-Out family was the weakest slice. These are proxy measurements. See the v14 correction and reused candidate sets below before comparing results.
+
 ## Current v14 baseline (2026-12-17)
 
 Dataset ID: ustc-campus-silver-60-v14.

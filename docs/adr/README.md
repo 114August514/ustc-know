@@ -16,8 +16,9 @@
 - [ADR-012：小步交付与自动化门禁](012-quality-gates.md)
 - [ADR-013：分级开放，不代理校内认证](013-privacy.md)
 - [ADR-014：自适应优化与资源预算](014-performance.md)
-- [ADR-015：双轨并行，V2 优先，V1 保底](015-course-delivery.md)
-- [ADR-016：契约先行，多工作线并行](016-roadmap.md)
+- [ADR-015：原双轨交付策略](015-course-delivery.md)（已由 ADR-020 取代）
+- [ADR-016：契约先行，多工作线并行](016-roadmap.md)（主线切换规则见 ADR-020）
 - [ADR-017：版本化离线 AI 相关性判断与重评分](017-ai-judgment-pipeline.md)
 - [ADR-018：合成材料的远程单模型评审](018-synthetic-llm-screen.md)
 - [ADR-019：演示资料的文档问答](019-demo-reading.md)
+- [ADR-020：V2 单主线、V1 保留与恢复](020-v2-main.md)
