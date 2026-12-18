@@ -4,7 +4,9 @@ Clean-slate rewrite on `rewrite/v2`. V1 remains at `main` (baseline 0096e5e). No
 
 **Current scope:** immutable corpus snapshots, SQLite reference retrieval and isolated pipeline contracts. Single-host real Kafka/HDFS/Spark/MR/Hive/HBase pipeline and snapshot-bound knowledge/document services verified; multi-host cluster testing and React UI are not yet complete. A FastAPI/Pydantic v2 adapter is implemented behind an explicit snapshot-bound release-receipt gate; public serving is not enabled.
 
-**Accepted roadmap:** [V2 优化共识蓝图](docs/V2_BLUEPRINT.md) · [16 architecture decisions](docs/adr/README.md). This supersedes conflicting future plans; historical measurements remain valid for their original configurations.
+**Accepted roadmap:** [V2 优化共识蓝图](docs/V2_BLUEPRINT.md) · [17 architecture decisions](docs/adr/README.md). Historical measurements remain valid for their original configurations.
+
+**Offline local model pilot:** [Phase 2 acceptance and limits](docs/phase2/README.md) · [synthetic experiment](docs/V2_LOCAL_PILOT.md) · [review evidence](docs/phase2/engineering.md). No real-material pilot, human calibration, production model integration or launch approval.
 
 ## Local validation (Python 3.12)
 
