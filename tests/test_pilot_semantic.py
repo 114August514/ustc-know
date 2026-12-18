@@ -221,6 +221,27 @@ class PolicyProofTests(unittest.TestCase):
                          ("unknown", "pass", "supported"))
         self.assertEqual(_review(text, later, "报名截止日期为2026年5月1日。").verdict, "unknown")
 
+    def test_deadline_corrections_preserve_the_application_object(self):
+        original = "报名截止日期为2026年5月1日。"
+        corrected = "报名截止日期为2026年5月3日。"
+        other = "报名材料须于2026年5月3日前提交。"
+        q = "报名截止日期是哪天？"
+        self.assertEqual(_review(q, original + "更正：" + other, corrected).verdict, "unknown")
+        self.assertEqual(_review(q, other, corrected).verdict, "unknown")
+        self.assertEqual(_review(q, original + "更正：" + corrected, corrected).verdict, "supported")
+        materials = "报名材料截止日期为2026年5月3日。"
+        self.assertEqual(_review("报名材料截止日期是哪天？", other, materials).verdict, "supported")
+        self.assertEqual(_review("报名材料截止日期是哪天？", other, corrected).verdict, "unknown")
+
+    def test_title_substrings_do_not_identify_an_eligibility_subject(self):
+        body = "本次招募仅面向本科生开放，研究生不在招募范围内。"
+        for title in ("宿舍管理员招募", "宿舍管理员招募通知", "研究生宿舍服务", "校内宿舍志愿者"):
+            with self.subTest(title=title):
+                self.assertEqual(_review("本科生能否申请宿舍？", body, "本科生可以申请。",
+                                         title=title).verdict, "unknown")
+        self.assertEqual(_review("本科生能否申请本项目？", body, "本科生可以申请。").verdict,
+                         "supported")
+
     def test_request_for_both_date_and_clock_cannot_be_resolved_with_only_a_date(self):
         body = "报名截止时间为2026年5月1日11时。"
         date_only = "报名截止日期为2026年5月1日。"
@@ -265,7 +286,10 @@ class PolicyProofTests(unittest.TestCase):
         self.assertEqual((stale.scope, stale.verdict), ("fail", "supported"))
         self.assertEqual(_review(text, source, claim, 3).verdict, "contradicted")
         current = source.replace("2025", "2026")
-        self.assertEqual(_review(text, current, "申请截止日期为2026年10月20日。").verdict, "supported")
+        # A document collection deadline does not establish the application cutoff.
+        self.assertEqual(_review(text, current, "申请截止日期为2026年10月20日。").verdict, "unknown")
+        explicit = current.replace("申请材料须于2026年10月20日前提交", "申请截止日期为2026年10月20日")
+        self.assertEqual(_review(text, explicit, "申请截止日期为2026年10月20日。").verdict, "supported")
         self.assertEqual(_review("现在还能申请吗？", current, PERMIT).verdict, "unknown")
         self.assertEqual(_review(text, current, claim, title="2025年度奖学金评审").verdict, "unknown")
 

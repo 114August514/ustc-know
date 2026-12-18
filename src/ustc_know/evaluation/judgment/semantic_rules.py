@@ -84,7 +84,7 @@ _MISSING = re.compile(r"详见附件|以附件为准|缺页|附件缺失|扫描�
 _DATE = r"[0-9]{4}年[0-9]{1,2}月[0-9]{1,2}日"
 _STAMP = rf"{_DATE}(?:[0-9]{{1,2}}(?:[:：][0-9]{{2}}|时(?:[0-9]{{1,2}}分)?))?"
 _AUDIENCE = r"(?:(?:非全日制|全日制)?(?:本科生|研究生|硕士生|博士生|学生)|留学生|教职工)"
-_MATTER = r"(?:申请|报名|缴费|补交|提交|办理)"
+_MATTER = r"(?:申请|报名|缴费|补交|提交|办理)(?:材料)?"
 
 
 def _clauses(document):
@@ -287,17 +287,17 @@ def read_policy(query, document) -> Reading:
 # Deadline claims are keyed by action and audience, never by date alone.
 _DEADLINE_QUERY = re.compile(
     rf"(?:(?P<year>[0-9]{{4}})年度)?(?P<topic>奖学金|宿舍)?(?P<who>{_AUDIENCE})?"
-    rf"(?P<action>{_MATTER})(?:材料)?(?:的)?(?:截止|截至)(?P<precision>日期|时间|日)?"
+    rf"(?P<action>{_MATTER})(?:的)?(?:截止|截至)(?P<precision>日期|时间|日)?"
     r"(?:为|是|在)?(?:什么时间|何时|哪(?:一)?天(?:的?几点)?|几点|什么时候|多少|哪日)?")
 _DEADLINE_ROW = re.compile(
     rf"(?P<fix>更正(?:通知)?[：:]?|现更正[：:]?)?(?:(?:后续)?(?:说明|通知)中(?:又)?(?:写明|注明))?"
-    rf"(?P<who>{_AUDIENCE})?(?P<action>{_MATTER})(?:材料)?(?:的)?"
+    rf"(?P<who>{_AUDIENCE})?(?P<action>{_MATTER})(?:的)?"
     rf"(?:(?:截止|截至)(?:日期|时间|日)?(?:为|是|至|到|[：:]|于)?|须于)"
     rf"(?P<first>{_STAMP})(?:前提交)?"
     rf"(?:[，,](?:现)?(?:改为|更正为|调整为)(?P<second>{_STAMP}))?"
     r"(?P<uncertain>，未(?:注明|说明)更正关系(?:或适用范围)?)?")
 _REPLACE_DEADLINE = re.compile(
-    rf"(?:(?:现)?将)?(?P<who>{_AUDIENCE})?(?P<action>{_MATTER})(?:材料)?(?:的)?"
+    rf"(?:(?:现)?将)?(?P<who>{_AUDIENCE})?(?P<action>{_MATTER})(?:的)?"
     rf"截止(?:日期|时间|日)?(?:由|从)(?P<first>{_STAMP})(?:改为|更正为|调整为)(?P<second>{_STAMP})")
 _ANNUAL = re.compile(r"(?:本通知|本规定|本办法)(?:仅)?适用于([0-9]{4})年度(奖学金|宿舍)(?:评审|申请)?")
 
@@ -320,6 +320,8 @@ def _deadlines(text, clauses, title, scope):
         if not row or ("须于" in clause.text and "前提交" not in clause.text):
             return _unknown("unresolved_deadline_context", replace(scope, version="unknown"))
         if row["action"] != action:
+            if row.groupdict().get("fix") or row["second"]:
+                return _unknown("unresolved_correction_subject", replace(scope, version="unknown"))
             continue
         if row["who"] != who:
             # "Graduate" and "part-time graduate" are not disjoint sets.
@@ -597,7 +599,12 @@ def _access_core(text, clauses, title, scope):
                 return _permission(scope, False, clauses, "补交")
         who = re.fullmatch(rf"({_AUDIENCE}){_ASK}申请(?:这个|本|该)?({_NAME})?", text)
         rule = _EXCLUSIONS.fullmatch(clause.text)
-        if who and rule and (who[2] in (None, "项目") or who[2] in title):
+        if who and rule:
+            subject = who[2]
+            if subject not in (None, "项目") and title not in {
+                subject + suffix for suffix in ("申请资格", "申请条件", "招募范围")
+            }:
+                return _unknown("unresolved_eligibility_subject", scope)
             return _eligibility(who[1], rule, clauses, scope)
 
     question = _SINGLE_QUERY.fullmatch(text)

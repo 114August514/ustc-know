@@ -1,6 +1,6 @@
 # Restricted semantic review for the offline synthetic pilot
 
-`semantic-review-2` tests whether a checked proposal follows from the authorized
+`semantic-review-3` tests whether a checked proposal follows from the authorized
 query and document under a small Chinese policy grammar. It does not run a
 model or retrieve documents. Its output is diagnostic. It cannot create an
 event, authorize export, grant AI Verified or Gold, or measure real user
