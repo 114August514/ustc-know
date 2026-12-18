@@ -423,6 +423,20 @@ class EvaluationPermissionGate:
                    queries=dataset.queries, records=records, ledger_path=ledger_path,
                    rubric_version=rubric_version, _verified_token=_VERIFIED_INPUTS)
 
+    @classmethod
+    def from_single_pair_bytes(cls, *, snapshot_id, manifest, document, metadata, query, ledger_path):
+        """Run full snapshot and dataset checks over the operator's exact bounded buffers."""
+        from ustc_know.corpus.snapshot import verify_snapshot_bytes
+        from ustc_know.evaluation.ir import diagnostic_from_text
+        verified, records = verify_snapshot_bytes(snapshot_id, manifest, document)
+        dataset = diagnostic_from_text(verified, query.decode("utf-8"), "", metadata.decode("utf-8"))
+        if (verified["kind"] != "smoke" or len(records) != 1 or len(dataset.queries) != 1
+                or dataset.queries[0]["split"] != "dev" or dataset.queries[0]["kind"] != "retrieval"):
+            raise ValueError("expected exactly one development pair")
+        return cls(dataset_metadata=dataset.metadata, snapshot_manifest=verified,
+                   queries=dataset.queries, records=records, ledger_path=ledger_path,
+                   _verified_token=_VERIFIED_INPUTS)
+
     @contextmanager
     def _locked_ledger(self):
         with locked_permission_ledger(self.ledger_path) as ledger:

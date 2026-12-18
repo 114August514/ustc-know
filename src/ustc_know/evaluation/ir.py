@@ -173,7 +173,14 @@ def load_dataset(manifest, queries_path, qrels_path, metadata_path):
 
 def load_diagnostic_dataset(manifest, queries_path, qrels_path, metadata_path):
     """Load a fingerprinted diagnostic dataset without legacy split/positive rules."""
-    metadata=json.loads(Path(metadata_path).read_text(encoding="utf-8"))
+    return diagnostic_from_text(manifest, Path(queries_path).read_text(encoding="utf-8"),
+                                Path(qrels_path).read_text(encoding="utf-8"),
+                                Path(metadata_path).read_text(encoding="utf-8"))
+
+
+def diagnostic_from_text(manifest, queries_text, qrels_text, metadata_text):
+    """Validate the same buffers even when the caller cannot reopen input paths."""
+    metadata=json.loads(metadata_text)
     if not isinstance(metadata,dict) or any(
         metadata.get(key)!=manifest[key] for key in ("snapshot_id","corpus_sha256")
     ):
@@ -184,8 +191,6 @@ def load_diagnostic_dataset(manifest, queries_path, qrels_path, metadata_path):
         raise ValueError("missing dataset_id")
     if metadata.get("judgment_type") not in DIAGNOSTIC_JUDGMENT_TYPES:
         raise ValueError("invalid diagnostic judgment type")
-    queries_text=Path(queries_path).read_text(encoding="utf-8")
-    qrels_text=Path(qrels_path).read_text(encoding="utf-8")
     for key,actual in input_fingerprints(queries_text,qrels_text).items():
         if key not in metadata:
             raise ValueError(f"missing {key}; regenerate the dataset with fingerprints")

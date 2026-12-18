@@ -11,13 +11,14 @@ from .pilot_inputs import _build_synthetic
 from .pilot_eval import _check_measurements
 from .pilot_plan import load_bundle
 from .provenance import PilotBatch, PilotRun, PilotStore, _write_private, _read_private
+from . import permissions
 from .permissions import ID_RE, AuthorizedView
 from .runtime import WorkerSpec
 from .runtime import execute
 from .semantic import verify_semantic
 
 
-def append_runs(directory, gate, jobs, batch_id):
+def append_runs(directory, gate, jobs, batch_id, *, require_support=False, check=None):
     """Pin each supervisor receipt before giving anything to the event writer."""
     jobs = tuple(jobs)
     if not jobs or not ID_RE.fullmatch(batch_id):
@@ -53,35 +54,50 @@ def append_runs(directory, gate, jobs, batch_id):
 
     # One reservation covers the complete immutable schedule, including failed runs.
     directory.mkdir(mode=0o700, exist_ok=False)
-    _write_private(directory / "schedule.json", encoded([
+    schedule = encoded([
         dict(run_id=key, review_of=parent, config_sha256=spec.config_sha256,
              grant_id=view.decision.grant_id, input_view_sha256=view.input_view_sha256,
              permission_sha256=view.decision.permission_sha256)
-        for key, (view, spec, parent) in planned.items()]))
+        for key, (view, spec, parent) in planned.items()])
+    _write_private(directory / "schedule.json", schedule, before_write=check)
+    file_pins = {"schedule.json":digest(schedule)}
     runs = []
     items = []
     for run_id, view, spec, review_of in jobs:
+        if check:
+            check()
         execution = execute(view, spec, run_id=run_id)
         _check_measurements(execution.metrics, spec.limits, success=True)
-        _write_private(directory / (run_id + ".metrics.json"), encoded({
+        metrics = encoded({
             "receipt_sha256":digest(encoded(execution.receipt)),
-            "measurements":asdict(execution.metrics)}))
+            "measurements":asdict(execution.metrics)})
+        name = run_id + ".metrics.json"
+        with view.lease() as (_, until):
+            def validate_write():
+                if check:
+                    check()
+                if permissions._now() >= until:
+                    raise PermissionError("grant expired before host measurement commit")
+            _write_private(directory / name, metrics, before_write=validate_write)
+        file_pins[name] = digest(metrics)
         pins = PilotRun(run_id, spec.model_id, spec.model_sha256, spec.prompt_sha256,
                         spec.runner_sha256, spec.config_sha256,
                         digest(encoded(execution.receipt)), review_of)
         items.append((view, execution))
         runs.append(pins)
     batch = PilotBatch(batch_id, gate.manifest_sha256, jobs[0][1].decision.permission_sha256,
-                       tuple(runs))
+                       tuple(runs), require_support=require_support)
     store = PilotStore(directory, gate=gate, batch=batch)
     for view, result in items:
+        if check:
+            check()
         semantic = verify_semantic(view, result.proposal, result.diagnostics)
         head = store.append(view, result.proposal, result.diagnostics, receipt=result.receipt,
                             semantic=semantic)
     events = store.replay(expected_chain_sha256=head)
     if len(events) != len(runs):
         raise ValueError("incomplete pilot execution trace")
-    return store, head
+    return store, head, file_pins
 
 
 def _smoke_anchor(scenario="keyword"):
@@ -126,9 +142,11 @@ def smoke(root, plan_sha256, *, replay_pin=None, scenario="keyword"):
         jobs = [(scenario + ".primary", inputs.view(actors[0]), specs[actors[0]], None)]
         if len(actors) == 2:
             jobs.append((scenario + ".review", inputs.view(actors[1]), specs[actors[1]], jobs[0][0]))
-        store, head = append_runs(trace, inputs.gate, jobs, "synthetic-" + scenario)
+        store, head, measurements = append_runs(trace, inputs.gate, jobs, "synthetic-" + scenario)
+        if measurements != {p.name:digest(_read_private(p)) for p in trace.glob("*.json")}:
+            raise ValueError("unexpected integration measurement records")
         pins.update(batch=asdict(store.batch), head=head,
-                    runtime_files={p.name:digest(_read_private(p)) for p in trace.glob("*.json")},
+                    runtime_files=measurements,
                     export=store.export(export, expected_chain_sha256=head))
         _write_private(pins_path, encoded(pins))
     else:

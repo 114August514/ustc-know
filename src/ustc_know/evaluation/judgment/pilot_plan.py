@@ -1,7 +1,6 @@
 """Pre-registration for a synthetic, offline CPU-only model experiment."""
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
-import json
 import os
 from pathlib import Path
 import platform
@@ -12,6 +11,7 @@ from ustc_know.evaluation.ir import _git_identity
 from . import linear_worker
 from .benchmark import _private_write, cases
 from .isolation import Limits
+from .permissions import _loads
 from .train_local import VARIANTS, INSTRUCTION, fit_candidates, pinned
 
 HERE = Path(__file__).parent
@@ -51,10 +51,13 @@ def _code():
 
 
 def verify_preflight(path, expected):
-    raw = Path(path).read_bytes()
+    return verify_preflight_bytes(Path(path).read_bytes(), expected)
+
+
+def verify_preflight_bytes(raw, expected):
     if digest(raw) != expected:
         raise ValueError("unrecognized preflight receipt")
-    flight = json.loads(raw)
+    flight = _loads(raw)
     expected_sources = {p.name:_hash(p) for p in (HERE / "isolation.py", HERE / "runtime.py",
                         HERE / "permissions.py", ROOT / "tests/pilot_faults.py")}
     if (flight["kind"] != "synthetic-workers" or flight["preflight_version"] != "pilot-faults-1"
@@ -102,14 +105,15 @@ def _revision():
 
 def create_bundle(root, preflight, preflight_sha256):
     """Keep model weights and working artifacts outside the source checkout."""
-    verify_preflight(preflight, preflight_sha256)
+    proof = Path(preflight).read_bytes()
+    verify_preflight_bytes(proof, preflight_sha256)
     if root.resolve().is_relative_to(ROOT.resolve()):
         raise ValueError("store the experiment outside the repository")
     if os.getenv("OPENBLAS_NUM_THREADS") != "1" or os.getenv("OMP_NUM_THREADS") != "1":
         raise ValueError("fit with OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1")
     revision = _revision()
     root.mkdir(mode=0o700, exist_ok=False)
-    _private_write(root / "preflight.json", Path(preflight).read_bytes())
+    _private_write(root / "preflight.json", proof)
     files = _code()
     runner_sha = _hash(linear_worker.__file__)
     plan = {
@@ -170,7 +174,7 @@ def load_bundle(root, plan_sha256):
     raw = (root / "plan.json").read_bytes()
     if digest(raw) != plan_sha256:
         raise ValueError("unexpected experiment plan")
-    plan = json.loads(raw)
+    plan = _loads(raw)
     check_window(plan)
     if (plan["version"] != VERSION or plan["synthetic_only"] is not True
             or plan["code_revision"] != _revision() or encoded(plan["schedule"]) != encoded(_schedule())
