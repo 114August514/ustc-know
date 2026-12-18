@@ -67,7 +67,7 @@ _TIME = (r" *(?P<daypart>上午|下午|晚上|中午)? *(?P<h>[0-9]{1,2})"
          r"(?:(?:[:：](?P<mm>[0-9]{2}))|(?:时|点)(?:(?P<min>[0-9]{1,2})分|(?P<on>整))?)")
 _CLOCK = re.compile(_DATE + _TIME)
 _LABEL = r"(?:截止|截至)(?:日期(?:和|及)(?:时间|时刻)|日期|时间|时刻|日|期限)?|最后期限|最后时限"
-_PREFIX = r"(?:原(?:通知|公告|规定|文)|(?:现)?更正(?:通知|公告)?|调整(?:通知)?)[:：，,]?"
+_PREFIX = r"(?:原(?:通知|公告|规定|文)|(?:现)?更正(?:通知|公告)?|调整(?:通知)?)[:：，,]"
 _QUESTION = re.compile(
     rf"(?P<subject>.+?)(?:(?:{_LABEL})(?:是|为|在|于|到|至)?"
     r"(?:哪天|哪一天|何日|几月几日|什么日期|什么时候|什么时间|何时|多少|什么|具体是哪天)?"
@@ -93,15 +93,13 @@ def _instant(match):
     elif match["sep2"] != match["sep"] or match["end"] == "日":
         return None
     hour = int(match["h"])
-    if match["daypart"]:
-        if not 1 <= hour <= 12:
-            return None
-        if match["daypart"] == "中午" and hour != 12:
-            return None
-        if match["daypart"] in ("下午", "晚上") and hour < 12:
+    part = match["daypart"]
+    if part:
+        allowed = {"上午": range(1, 12), "中午": (12,), "下午": range(1, 7), "晚上": range(6, 12)}
+        if hour not in allowed[part]:
+            return None  # ambiguous day boundary, e.g. 晚上 1 点
+        if part in ("下午", "晚上"):
             hour += 12
-        elif hour == 12 and match["daypart"] != "中午":
-            return None
     try:
         return datetime(int(match["y"]), int(match["m"]), int(match["d"]), hour,
                         int(match["mm"] or match["min"] or 0))
@@ -111,7 +109,8 @@ def _instant(match):
 
 def _name(text):
     text = text.strip().removesuffix("的")
-    if not re.fullmatch(r"[\u4e00-\u9fffA-Za-z0-9]{1,40}", text) or _UNBOUND.search(text):
+    if (not re.fullmatch(r"[\u4e00-\u9fffA-Za-z0-9]{1,40}", text)
+            or _UNBOUND.search(text) or "非" in re.sub(_AUDIENCE, "", text)):
         return None
     return text
 
@@ -131,7 +130,8 @@ def _fact(clause):
     if len(stamps) == 2 and not _LINK.fullmatch(link):
         return None
     start = re.sub("^" + _PREFIX, "", start, count=1)
-    start = re.sub(r"^(?:现将|将|原定|原载)", "", start, count=1)
+    if link and start.endswith(("从", "由")):
+        start = start.removeprefix("现将")
     match = _CLAUSE.fullmatch(start)
     if match and _TAIL.fullmatch(tail):
         name = match["subject"]
@@ -152,13 +152,17 @@ def _fact(clause):
 
 
 def _distinct(wanted, other):
-    # Only partition unambiguously separate activities or disjoint audiences.
-    a, b = re.findall(_AUDIENCE, wanted), re.findall(_AUDIENCE, other)
-    if (len(a) == len(b) == 1 and _disjoint_groups(a[0], b[0])
-            and wanted.replace(a[0], "") == other.replace(b[0], "")):
-        return True
+    # "Undergraduate advisers" and "graduate advisers" may be the same
+    # people. Only use disjoint enrollment groups as the entire actor.
+    student_action = rf"({_AUDIENCE})({_ACTIONS.pattern})"
+    left, right = re.fullmatch(student_action, wanted), re.fullmatch(student_action, other)
+    if left and right and left[2] == right[2]:
+        return _disjoint_groups(left[1], right[1])
+    # Only a small number of actions are explicitly separate in this grammar.
+    # Submission vs. late submission, for example, is not a partition.
     x, y = _ACTIONS.findall(wanted), _ACTIONS.findall(other)
-    return (len(x) == len(y) == 1 and x != y and wanted.endswith(x[0]) and other.endswith(y[0])
+    return (len(x) == len(y) == 1 and {x[0], y[0]} == {"报名", "缴费"}
+            and wanted.endswith(x[0]) and other.endswith(y[0])
             and wanted.removesuffix(x[0]) == other.removesuffix(y[0]))
 
 

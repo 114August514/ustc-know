@@ -169,6 +169,9 @@ def summarize(rows):
     checks = {key: all(groups[f]["chain"][key] >= 12 for f in GRADABLE)
               for key in ("correct_both", "foil_both", "wrong_grade_both")}
     checks["no_false_support"] = total["chain"]["false_supports"] == 0
+    # A wrong inferred date can differ from the one preselected foil.
+    # Reject it even if the verifier happens to contradict that foil.
+    checks["no_unjustified_resolution"] = total["chain"]["unsupported_resolution"] == 0
     checks["positive_lower_bound"] = intervals["sequential"]["ci95"][0] > 0
     return dict(bank_sha256=PIN, reference_reader=VALIDATOR_ID, seed=SEED, bootstrap=DRAWS,
                 by_family=groups, extracted_views=extracted, overall=total, checks=checks,

@@ -59,6 +59,13 @@ class RevisionControls(unittest.TestCase):
         self.assertEqual(report["chain_minus"]["sequential"]["ci95"], [1, 1])
         self.assertEqual(report["chain_minus"]["origin_first"]["ci95"], [0, 0])
         self.assertFalse(report["all_checks"])
+        for row in rows:
+            row["foil"] = "2028-04-02T17:00"
+        report = summarize(rows)
+        self.assertTrue(report["checks"]["no_false_support"])
+        self.assertEqual(report["overall"]["chain"]["unsupported_resolution"], 120)
+        self.assertFalse(report["checks"]["no_unjustified_resolution"])
+        self.assertFalse(report["all_checks"])
         with self.assertRaises(ValueError):
             summarize(rows[1:])
 
@@ -124,3 +131,32 @@ class RevisionControls(unittest.TestCase):
                 for order in (rows, rows[::-1]):
                     _, _, readings = blind_read(Q, order)
                     self.assertIsNone(readings["chain"].grade)
+
+    def test_only_disjoint_groups_in_the_same_slot_can_be_set_aside(self):
+        for who, other in (("非本科生", "非硕士生"), ("本科生", "留学生"), ("学生", "硕士生"),
+                           ("本科生及校友", "研究生及校友"), ("本科生导师", "研究生导师"),
+                           ("曾为本科生", "曾为研究生"),
+                           ("全日制研究生", "博士生"), ("非全日制研究生", "研究生")):
+            rows = [who + ORIGINAL, who + CHANGE, other + ORIGINAL]
+            for order in (rows, rows[::-1]):
+                self.assertIsNone(blind_read(who + Q, order)[2]["chain"].grade)
+        who = "非全日制研究生"
+        rows = [who + ORIGINAL, who + CHANGE, "全日制研究生" + ORIGINAL]
+        self.assertEqual(blind_read(who + Q, rows)[2]["chain"].grade, 3)
+
+    def test_action_prefixes_and_subsets_cannot_be_ignored(self):
+        for origin, edit, other in (("提交", "原文提交", None), ("材料提交", "材料提交", "材料补交")):
+            question = Q.replace("报名", origin)
+            rows = [ORIGINAL.replace("报名", origin), CHANGE.replace("报名", edit)]
+            if other:
+                rows.append(ORIGINAL.replace("报名", other))
+            for order in (rows, rows[::-1]):
+                self.assertIsNone(blind_read(question, order)[2]["chain"].grade)
+
+    def test_uncertain_dayparts_do_not_resolve_to_the_afternoon(self):
+        for part, expected in (("下午1点", 13), ("晚上1点", None), ("晚上2时", None),
+                               ("晚上12点", None), ("晚上8点", 20), ("中午12点", 12)):
+            rows = [ORIGINAL, CHANGE.replace("5日17:00", "5日" + part)]
+            for order in (rows, rows[::-1]):
+                r = blind_read(Q, order)[2]["chain"]
+                self.assertEqual(r.answer[0][3] if r.answer else None, expected)
